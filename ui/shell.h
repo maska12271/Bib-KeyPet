@@ -45,6 +45,7 @@ void apps_init(void);                  /* background work that outlives an open 
 /* the Settings app's link to the device: the host owns the panel's brightness and keeps the settings (firmware: NVS);
    without one (the web simulator) the app keeps brightness itself and saves nothing */
 void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void));
+const char *apps_dice_report(void);    /* the last roll, e.g. "2d6:3+5=8", "d20adv:7,15=15"; "" while rolling or before */
 void shell_home(void);                 /* back to Pip */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel is about to flash */
 int64_t shell_local_time(void);        /* seconds, already shifted to the local zone: feed it to gmtime_r */

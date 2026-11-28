@@ -10,6 +10,7 @@
 #include "voice.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -1445,7 +1446,7 @@ static void games_open(lv_obj_t *scr)
     th_header(scr, "пип-01 // игры", 40);
     int n = 0;
     for (int i = app_count; i < app_total; i++) n += apps[i].group && !strcmp(apps[i].group, "games");
-    int pitch = n > 5 ? 52 : 60, y = SCR / 2 - n * pitch / 2 + 8, k = 0;
+    int pitch = n > 6 ? 46 : n > 5 ? 52 : 60, y = SCR / 2 - n * pitch / 2 + 8, k = 0;
     for (int i = app_count; i < app_total; i++) {
         if (!apps[i].group || strcmp(apps[i].group, "games")) continue;
         lv_obj_t *r = th_box(scr, 40, y + k * pitch, SCR - 80, pitch - 4, th->radius, th->bg);
@@ -1860,36 +1861,256 @@ static void cn_open(lv_obj_t *scr)
     lv_obj_add_event_cb(scr, cn_tap, LV_EVENT_CLICKED, NULL);
 }
 
-/* ================= a die in a cup: a shake drops it in, it knocks about and stops, then rises to show its face ================= */
+/* ================= dice: a D&D set in a cup ================= */
 /* Looking down into a cup: x right, y down, d the depth below the rim (into the screen); faces toward you have normals
-   with z < 0. Nearer is bigger: scale = (F + D_REST) / (F + d). The cube is drawn by hand into a small ARGB image
-   (three faces at most, flat-shaded, pips by distance), a few ms a frame. */
+   with z < 0. Nearer is bigger: scale = (F + D_REST) / (F + d). Each die is a convex polyhedron drawn by hand into its
+   own ARGB image while it moves (orthographic, flat-shaded faces with a bevel). The numbers are masks drawn once from
+   the theme's font and mapped onto the faces; the d6 keeps its pips. A shake, a tap or the top button throws.
+   Three versions share it for now: the type only, how many too, and D&D advantage (one will stay). */
 
-#define DIE_H 40.0f      /* half the edge at rest on the floor, px */
+#define DIE_H 40.0f      /* px per die unit at rest on the floor */
+#define DIE_R 1.6f       /* every die's corners lie on this sphere, die units */
 #define DIE_IMG 248
 #define CUP_F 300.0f     /* perspective */
 #define CUP_FLOOR 260.0f /* the floor's depth */
 #define D_REST (CUP_FLOOR - DIE_H)
-#define D_SHOW 12.0f     /* where it rises to, just under the rim: big, to be read */
 #define CUP_R 165.0f     /* the wall */
+#define DICE_MAX 4
+#define DM_W 72          /* a number's mask */
+#define DM_H 56
+#define THUMB 84         /* a die in the picker */
 enum { DC_SHOW, DC_FALL, DC_REST, DC_RISE };
+enum { DK_D4, DK_D6, DK_D8, DK_D10, DK_D12, DK_D20, DK_D100, DK_COUNT }; /* what you pick; d100 is two d10s */
+enum { SH_D4, SH_D6, SH_D8, SH_D10, SH_D12, SH_D20, SH_COUNT };          /* the shapes */
+enum { ADV_NONE, ADV_HIGH, ADV_LOW };
+static const char *const dk_name[DK_COUNT] = {"d4", "d6", "d8", "d10", "d12", "d20", "d100"};
 
-static struct {
+typedef struct {
+    int nv, nf;
+    float v[20][3], n[20][3], c[20][3], up[20][3]; /* corners; per face: its normal, middle, and the number's up */
+    uint8_t fv[20][5], fn[20], val[20], vval[20];  /* per face: corners in order, how many, its number; d4: per corner */
+    float cdir[20][3][2];                          /* d4: each face's corners as directions in its (right, up) plane */
+    uint8_t cvert[20][3];
+    float glyph;                                   /* the numbers' height, die units */
+} shape_t;
+static shape_t *shapes; /* malloc'd: over 2 KB, so in PSRAM on the board */
+
+static struct { lv_draw_buf_t *buf; float cx, cy, h; } dmask[31]; /* 0..20, then "00".."90" */
+static const lv_font_t *dmask_font;
+static lv_draw_buf_t *dthumb[DK_COUNT], *dbuf[DICE_MAX];
+static int dthumb_theme = -1;
+
+typedef struct {
+    float x, y, d, vx, vy, vd, w[3], R[3][3], t, from[3], to[3];
+    int phase, ext, kind, result; /* result: the face (d4: the corner) on top */
+    bool dirty, units;            /* units: the d100's second die, 0..9 */
     lv_obj_t *img, *shadow;
     lv_draw_buf_t *buf;
+} die_t;
+
+static struct {
+    die_t die[DICE_MAX];
+    int n, mode;
+    lv_obj_t *scr, *chip, *total, *picker;
     lv_timer_t *timer;
-    float x, y, d, vx, vy, vd, w[3], R[3][3], rest, t, from[3];
-    int phase, ext, face;
-    bool dirty;
+    float rest;
+    bool pending; /* thrown: the result comes when they all show */
+    char report[48];
 } dc;
+static struct { int kind, count, adv; } dc_sel[3] = {{DK_D6, 1, 0}, {DK_D6, 1, 0}, {DK_D6, 1, 0}}; /* per version */
 
-/* local axes: +z 1, -z 6, +x 2, -x 5, +y 3, -y 4 (opposite faces add up to 7) */
-static const int8_t dc_axes[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
-static const uint8_t dc_value[6] = {1, 6, 2, 5, 3, 4};
-/* pips on the 3x3 spots: bit (row * 3 + col), rows and columns -1..1 */
-static const uint16_t dc_pips[7] = {0, 0x010, 0x101, 0x111, 0x145, 0x155, 0x16D};
+static float v3dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static void v3norm(float *a)
+{
+    float l = sqrtf(v3dot(a, a));
+    if (l > 0) a[0] /= l, a[1] /= l, a[2] /= l;
+}
+static void v3cross(const float *a, const float *b, float *o)
+{
+    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
+}
 
-static void dc_rotate(float ax, float ay, float az, float ang) /* R = rot(axis, ang) * R, axis normalised */
+/* a convex shape from its corners and its faces' directions: each face is the corners furthest along its normal */
+static void sh_make(shape_t *s, int nv, const float (*v)[3], int nf, const float (*n)[3], float glyph)
+{
+    memset(s, 0, sizeof *s);
+    s->nv = nv, s->nf = nf, s->glyph = glyph;
+    float r = 0;
+    for (int i = 0; i < nv; i++) r = fmaxf(r, sqrtf(v3dot(v[i], v[i])));
+    for (int i = 0; i < nv; i++)
+        for (int k = 0; k < 3; k++) s->v[i][k] = v[i][k] * DIE_R / r;
+    for (int f = 0; f < nf; f++) {
+        float *nn = s->n[f], c[3] = {0, 0, 0}, best = -1e9f;
+        memcpy(nn, n[f], sizeof s->n[f]);
+        v3norm(nn);
+        for (int i = 0; i < nv; i++) best = fmaxf(best, v3dot(s->v[i], nn));
+        uint8_t idx[5];
+        int k = 0;
+        for (int i = 0; i < nv && k < 5; i++)
+            if (v3dot(s->v[i], nn) > best - 1e-3f) {
+                idx[k++] = (uint8_t)i;
+                for (int j = 0; j < 3; j++) c[j] += s->v[i][j];
+            }
+        for (int j = 0; j < 3; j++) c[j] /= k;
+        memcpy(s->c[f], c, sizeof c);
+        /* round the normal in order */
+        float e1[3] = {s->v[idx[0]][0] - c[0], s->v[idx[0]][1] - c[1], s->v[idx[0]][2] - c[2]}, e2[3], ang[5];
+        v3norm(e1);
+        v3cross(nn, e1, e2);
+        for (int i = 0; i < k; i++) {
+            float d[3] = {s->v[idx[i]][0] - c[0], s->v[idx[i]][1] - c[1], s->v[idx[i]][2] - c[2]};
+            ang[i] = atan2f(v3dot(d, e2), v3dot(d, e1));
+        }
+        for (int i = 1; i < k; i++)
+            for (int j = i; j > 0 && ang[j] < ang[j - 1]; j--) {
+                float ta = ang[j];
+                uint8_t ti = idx[j];
+                ang[j] = ang[j - 1], idx[j] = idx[j - 1], ang[j - 1] = ta, idx[j - 1] = ti;
+            }
+        memcpy(s->fv[f], idx, (size_t)k);
+        s->fn[f] = (uint8_t)k;
+    }
+}
+
+/* numbers (opposite faces add up to n + 1; the d10's 0..9 to 9) and which way each number reads */
+static void sh_finish(shape_t *s, int sh)
+{
+    if (sh == SH_D4)
+        for (int i = 0; i < s->nv; i++) s->vval[i] = (uint8_t)(i + 1);
+    else {
+        uint32_t done = 0;
+        int k = 0, first = sh == SH_D10 ? 0 : 1, top = sh == SH_D10 ? 9 : s->nf + 1;
+        for (int f = 0; f < s->nf; f++) {
+            if (done >> f & 1) continue;
+            int g = f;
+            for (int j = 0; j < s->nf; j++)
+                if (v3dot(s->n[f], s->n[j]) < -0.99f) g = j;
+            s->val[f] = (uint8_t)(first + k), s->val[g] = (uint8_t)(top - first - k);
+            done |= 1u << f | 1u << g, k++;
+        }
+    }
+    for (int f = 0; f < s->nf; f++) {
+        const float *c = s->c[f], *a = s->v[s->fv[f][0]], *b = s->v[s->fv[f][1]];
+        float u[3] = {0, 0, 0};
+        if (sh == SH_D6) /* toward an edge: the pips run square to it */
+            for (int j = 0; j < 3; j++) u[j] = (a[j] + b[j]) / 2 - c[j];
+        else if (sh == SH_D10) { /* toward the kite's far point */
+            float far = -1;
+            for (int i = 0; i < s->fn[f]; i++) {
+                const float *p = s->v[s->fv[f][i]];
+                float d[3] = {p[0] - c[0], p[1] - c[1], p[2] - c[2]}, l = v3dot(d, d);
+                if (l > far) far = l, memcpy(u, d, sizeof u);
+            }
+        } else
+            for (int j = 0; j < 3; j++) u[j] = a[j] - c[j];
+        float along = v3dot(u, s->n[f]);
+        for (int j = 0; j < 3; j++) u[j] -= along * s->n[f][j];
+        v3norm(u);
+        memcpy(s->up[f], u, sizeof u);
+        if (sh != SH_D4) continue;
+        float rt[3];
+        v3cross(u, s->n[f], rt);
+        for (int j = 0; j < 3; j++) {
+            const float *p = s->v[s->fv[f][j]];
+            float d[3] = {p[0] - c[0], p[1] - c[1], p[2] - c[2]}, x = v3dot(d, rt), y = v3dot(d, u), l = hypotf(x, y);
+            s->cdir[f][j][0] = x / l, s->cdir[f][j][1] = y / l, s->cvert[f][j] = s->fv[f][j];
+        }
+    }
+}
+
+static void shapes_init(void)
+{
+    if (shapes) return;
+    shapes = malloc(sizeof(shape_t) * SH_COUNT);
+    LV_ASSERT_MALLOC(shapes);
+    const float p = 1.6180340f, q = 0.6180340f, z = 0.1056f, c36 = 0.8090170f;
+    float cube[8][3], axes[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    float dode[20][3], ico[12][3], t4[4][3] = {{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}}, n4[4][3];
+    int k = 0, m = 0;
+    for (int i = 0; i < 8; i++) cube[i][0] = i & 1 ? -1 : 1, cube[i][1] = i & 2 ? -1 : 1, cube[i][2] = i & 4 ? -1 : 1;
+    for (int i = 0; i < 8; i++) memcpy(dode[k++], cube[i], sizeof cube[i]);
+    for (int a = -1; a <= 1; a += 2)
+        for (int b = -1; b <= 1; b += 2) {
+            float d1[3] = {0, a * q, b * p}, d2[3] = {a * q, b * p, 0}, d3[3] = {a * p, 0, b * q};
+            memcpy(dode[k++], d1, sizeof d1), memcpy(dode[k++], d2, sizeof d2), memcpy(dode[k++], d3, sizeof d3);
+            float i1[3] = {0, a * p, (float)b}, i2[3] = {a * p, (float)b, 0}, i3[3] = {(float)a, 0, b * p}; /* the dodecahedron's dual */
+            memcpy(ico[m++], i1, sizeof i1), memcpy(ico[m++], i2, sizeof i2), memcpy(ico[m++], i3, sizeof i3);
+        }
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 3; j++) n4[i][j] = -t4[i][j];
+    /* the d10: a pentagonal trapezohedron; the apex height that makes its kites flat */
+    float h = z * (1 + c36) / (1 - c36), a = c36 / (h - z), v10[12][3] = {{0, 0, h}, {0, 0, -h}}, n10[10][3];
+    for (int i = 0; i < 5; i++) {
+        float u = 6.2831853f * i / 5, l = u + 3.1415927f / 5;
+        v10[2 + i][0] = cosf(u), v10[2 + i][1] = sinf(u), v10[2 + i][2] = z;
+        v10[7 + i][0] = cosf(l), v10[7 + i][1] = sinf(l), v10[7 + i][2] = -z;
+        n10[i][0] = cosf(l), n10[i][1] = sinf(l), n10[i][2] = a;
+        n10[5 + i][0] = cosf(u + 1.2566371f), n10[5 + i][1] = sinf(u + 1.2566371f), n10[5 + i][2] = -a;
+    }
+    sh_make(&shapes[SH_D4], 4, (const float (*)[3])t4, 4, (const float (*)[3])n4, 0.42f);
+    sh_make(&shapes[SH_D6], 8, (const float (*)[3])cube, 6, (const float (*)[3])axes, 0);
+    sh_make(&shapes[SH_D8], 6, (const float (*)[3])axes, 8, (const float (*)[3])cube, 0.6f);
+    sh_make(&shapes[SH_D10], 12, (const float (*)[3])v10, 10, (const float (*)[3])n10, 0.5f);
+    sh_make(&shapes[SH_D12], 20, (const float (*)[3])dode, 12, (const float (*)[3])ico, 0.56f);
+    sh_make(&shapes[SH_D20], 12, (const float (*)[3])ico, 20, (const float (*)[3])dode, 0.4f);
+    for (int s = 0; s < SH_COUNT; s++) sh_finish(&shapes[s], s);
+}
+
+/* the numbers, once per font: drawn into A8 masks, with where their ink is (6 and 9 underlined) */
+static void dmask_build(lv_obj_t *scr)
+{
+    const lv_font_t *font = th->title ? th->title : th->body;
+    if (dmask_font == font) return;
+    dmask_font = font;
+    lv_obj_t *pen = lv_canvas_create(scr);
+    lv_obj_add_flag(pen, LV_OBJ_FLAG_HIDDEN);
+    int lh = lv_font_get_line_height(font);
+    for (int i = 0; i < 31; i++) {
+        char t[4];
+        if (i < 21) snprintf(t, sizeof t, "%d", i);
+        else snprintf(t, sizeof t, "%d0", i - 21);
+        if (!dmask[i].buf) dmask[i].buf = lv_draw_buf_create(DM_W, DM_H, LV_COLOR_FORMAT_A8, 0);
+        lv_draw_buf_t *b = dmask[i].buf;
+        LV_ASSERT_MALLOC(b);
+        lv_draw_buf_clear(b, NULL);
+        lv_canvas_set_draw_buf(pen, b);
+        lv_layer_t layer;
+        lv_canvas_init_layer(pen, &layer);
+        lv_draw_label_dsc_t dsc;
+        lv_draw_label_dsc_init(&dsc);
+        dsc.font = font, dsc.text = t, dsc.color = lv_color_white(), dsc.align = LV_TEXT_ALIGN_CENTER;
+        lv_area_t ar = {0, (DM_H - lh) / 2, DM_W - 1, (DM_H - lh) / 2 + lh - 1};
+        lv_draw_label(&layer, &dsc, &ar);
+        lv_canvas_finish_layer(pen, &layer);
+        int x0 = DM_W, x1 = -1, y0 = DM_H, y1 = -1, st = (int)b->header.stride;
+        for (int y = 0; y < DM_H; y++)
+            for (int x = 0; x < DM_W; x++)
+                if (b->data[y * st + x] > 64) x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1, y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+        if (x1 < 0) x0 = 0, x1 = DM_W - 1, y0 = 0, y1 = DM_H - 1;
+        dmask[i].cx = (x0 + x1 + 1) / 2.0f, dmask[i].cy = (y0 + y1 + 1) / 2.0f, dmask[i].h = (float)(y1 - y0 + 1);
+        if (i == 6 || i == 9) /* which way up: a bar under it */
+            for (int y = y1 + 3; y <= y1 + 6 && y < DM_H; y++)
+                for (int x = (int)dmask[i].cx - 9; x <= (int)dmask[i].cx + 9; x++)
+                    if (x >= 0 && x < DM_W) b->data[y * st + x] = 255;
+    }
+    lv_obj_delete(pen);
+}
+
+static inline float dmask_at(int i, float x, float y) /* bilinear, 0..1; nothing outside */
+{
+    int ix = (int)(x + 64) - 64, iy = (int)(y + 64) - 64;
+    if (ix < 0 || iy < 0 || ix >= DM_W - 1 || iy >= DM_H - 1) return 0;
+    const lv_draw_buf_t *b = dmask[i].buf;
+    int st = (int)b->header.stride;
+    const uint8_t *p = b->data + iy * st + ix;
+    float fx = x - ix, fy = y - iy, top = p[0] + (p[1] - p[0]) * fx, bot = p[st] + (p[st + 1] - p[st]) * fx;
+    return (top + (bot - top) * fy) * (1 / 255.0f);
+}
+
+static const shape_t *die_shape(const die_t *dd) { return &shapes[dd->kind == DK_D100 ? SH_D10 : dd->kind]; }
+static int die_label(const die_t *dd, int v) { return dd->kind == DK_D100 && !dd->units ? 21 + v : v; }
+
+static void die_rotate(die_t *dd, float ax, float ay, float az, float ang) /* R = rot(axis, ang) * R, axis normalised */
 {
     float c = cosf(ang), s = sinf(ang), t = 1 - c;
     float M[3][3] = {{t * ax * ax + c, t * ax * ay - s * az, t * ax * az + s * ay},
@@ -1897,143 +2118,310 @@ static void dc_rotate(float ax, float ay, float az, float ang) /* R = rot(axis, 
                      {t * ax * az - s * ay, t * ay * az + s * ax, t * az * az + c}};
     float N[3][3];
     for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) N[i][j] = M[i][0] * dc.R[0][j] + M[i][1] * dc.R[1][j] + M[i][2] * dc.R[2][j];
-    /* keep it a rotation: Gram-Schmidt on the columns */
-    for (int j = 0; j < 3; j++) {
+        for (int j = 0; j < 3; j++) N[i][j] = M[i][0] * dd->R[0][j] + M[i][1] * dd->R[1][j] + M[i][2] * dd->R[2][j];
+    for (int j = 0; j < 3; j++) { /* keep it a rotation: Gram-Schmidt on the columns */
         for (int k = 0; k < j; k++) {
             float d = N[0][j] * N[0][k] + N[1][j] * N[1][k] + N[2][j] * N[2][k];
             for (int i = 0; i < 3; i++) N[i][j] -= d * N[i][k];
         }
         float l = sqrtf(N[0][j] * N[0][j] + N[1][j] * N[1][j] + N[2][j] * N[2][j]);
-        for (int i = 0; i < 3; i++) dc.R[i][j] = N[i][j] / l;
+        for (int i = 0; i < 3; i++) dd->R[i][j] = N[i][j] / l;
     }
-    dc.dirty = true;
+    dd->dirty = true;
 }
 
-static void dc_world(int f, float out[3]) /* face f's outward normal in the world */
+static void die_world(const die_t *dd, const float *in, float *out)
 {
-    for (int i = 0; i < 3; i++) out[i] = dc.R[i][0] * dc_axes[f][0] + dc.R[i][1] * dc_axes[f][1] + dc.R[i][2] * dc_axes[f][2];
+    for (int i = 0; i < 3; i++) out[i] = dd->R[i][0] * in[0] + dd->R[i][1] * in[1] + dd->R[i][2] * in[2];
 }
 
-static void dc_draw(float H) /* H: half the edge on screen, px */
+static void die_colors(const die_t *dd, uint32_t *body, uint32_t *ink)
 {
-    uint32_t *px = (uint32_t *)dc.buf->data;
-    int stride = (int)dc.buf->header.stride / 4;
-    int c0 = DIE_IMG / 2 - dc.ext - 2, c1 = DIE_IMG / 2 + dc.ext + 2; /* only where the last one was */
-    c0 = c0 < 0 ? 0 : c0, c1 = c1 > DIE_IMG ? DIE_IMG : c1;
+    if (TH_TERMINAL) { *body = th->text, *ink = th->bg; return; }
+    static const uint32_t bodies[DK_COUNT] = {0xD8403A, 0xEEEAE0, 0x3A70D8, 0x30A868, 0x8A52D0, 0xF0A028, 0x20A8B8};
+    static const uint32_t inks[DK_COUNT] = {0xFFFFFF, 0x202020, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x281808, 0xFFFFFF};
+    int k = dd->kind == DK_D100 && dd->units ? DK_D10 : dd->kind;
+    *body = bodies[k], *ink = inks[k];
+}
+
+static const uint16_t dc_pips[7] = {0, 0x010, 0x101, 0x111, 0x145, 0x155, 0x16D}; /* the d6: bits (row * 3 + col) of 3x3 */
+
+static void die_draw(die_t *dd, float H) /* H: px per die unit */
+{
+    const shape_t *s = die_shape(dd);
+    uint32_t *px = (uint32_t *)dd->buf->data;
+    int stride = (int)dd->buf->header.stride / 4, size = (int)dd->buf->header.w;
+    int c0 = size / 2 - dd->ext - 2, c1 = size / 2 + dd->ext + 2; /* only where the last one was */
+    c0 = c0 < 0 ? 0 : c0, c1 = c1 > size ? size : c1;
     for (int y = c0; y < c1; y++) memset(px + y * stride + c0, 0, (size_t)(c1 - c0) * 4);
-    dc.ext = (int)(H * 1.75f) + 2;
-    uint32_t body = th->text, pip = th->bg;
-    for (int f = 0; f < 6; f++) {
-        float n[3];
-        dc_world(f, n);
-        if (n[2] > -0.06f) continue; /* facing away, or edge-on */
-        /* the face's in-plane axes: the two local axes other than its own */
-        int own = dc_axes[f][0] ? 0 : dc_axes[f][1] ? 1 : 2, a = (own + 1) % 3, b = (own + 2) % 3;
-        float eu[2] = {dc.R[0][a] * H, dc.R[1][a] * H}, ev[2] = {dc.R[0][b] * H, dc.R[1][b] * H};
-        float cx = DIE_IMG / 2.0f + n[0] * H, cy = DIE_IMG / 2.0f + n[1] * H;
-        float det = eu[0] * ev[1] - eu[1] * ev[0];
+    dd->ext = (int)(H * DIE_R) + 3;
+    uint32_t body, ink;
+    die_colors(dd, &body, &ink);
+    float half = size / 2.0f, P[20][2], h6 = DIE_R * 0.57735f;
+    for (int i = 0; i < s->nv; i++) {
+        float w[3];
+        die_world(dd, s->v[i], w);
+        P[i][0] = half + w[0] * H, P[i][1] = half + w[1] * H;
+    }
+    for (int f = 0; f < s->nf; f++) {
+        float n[3], up[3], rt[3], c[3];
+        die_world(dd, s->n[f], n);
+        if (n[2] > -0.05f) continue; /* facing away, or edge-on */
+        die_world(dd, s->up[f], up);
+        die_world(dd, s->c[f], c);
+        v3cross(up, n, rt);
+        /* px per die unit along the face's right and down: (s, t) on the face from a pixel's offset */
+        float cx = half + c[0] * H, cy = half + c[1] * H, Rx = rt[0] * H, Ry = rt[1] * H, Dx = -up[0] * H, Dy = -up[1] * H;
+        float det = Rx * Dy - Dx * Ry;
         if (fabsf(det) < 1) continue;
-        float ad = fabsf(det), hu = ad / hypotf(ev[0], ev[1]), hv = ad / hypotf(eu[0], eu[1]), scale = sqrtf(ad);
-        /* flat shading: a light up and to the left, in front */
-        float lit = 0.62f + 0.38f * fmaxf(0, -0.4f * n[0] - 0.5f * n[1] - 0.77f * n[2]);
-        uint32_t r = (uint32_t)(((body >> 16) & 255) * lit), g = (uint32_t)(((body >> 8) & 255) * lit), bl = (uint32_t)((body & 255) * lit);
-        float ext = fabsf(eu[0]) + fabsf(ev[0]), eyt = fabsf(eu[1]) + fabsf(ev[1]);
-        int x0 = (int)fmaxf(0, cx - ext - 1), x1 = (int)fminf(DIE_IMG - 1, cx + ext + 1);
-        int y0 = (int)fmaxf(0, cy - eyt - 1), y1 = (int)fminf(DIE_IMG - 1, cy + eyt + 1);
-        uint16_t spots = dc_pips[dc_value[f]];
-        float r_in = fmaxf(0, 0.19f - 0.5f / scale), r_out = 0.19f + 0.5f / scale, r_in2 = r_in * r_in, r_out2 = r_out * r_out;
-        for (int y = y0; y <= y1; y++) {
-            float dy = y + 0.5f - cy, dx = x0 + 0.5f - cx;
-            float u = (dx * ev[1] - dy * ev[0]) / det, v = (dy * eu[0] - dx * eu[1]) / det;
-            float du = ev[1] / det, dv = -eu[1] / det;
-            for (int x = x0; x <= x1; x++, u += du, v += dv) {
-                float edge = fminf((1 - fabsf(u)) * hu, (1 - fabsf(v)) * hv) + 0.5f;
-                if (edge <= 0) continue;
-                float cov = edge > 1 ? 1 : edge;
-                /* the nearest of the nine spots, and whether this face has a pip there (no sqrt or round per pixel:
-                   the ESP32 has neither in hardware) */
-                int cu = u > 0.25f ? 2 : u < -0.25f ? 0 : 1, cv = v > 0.25f ? 2 : v < -0.25f ? 0 : 1;
-                float k = 0; /* how much of the pip covers the pixel */
-                if (spots >> (cv * 3 + cu) & 1) {
-                    float pu = u - (cu - 1) * 0.5f, pv = v - (cv - 1) * 0.5f, dd = pu * pu + pv * pv;
-                    if (dd < r_in2) k = 1;
-                    else if (dd < r_out2) k = (0.19f - sqrtf(dd)) * scale + 0.5f;
+        float id = 1 / det;
+        /* the edges as signed distances in px, inside positive */
+        int k = s->fn[f];
+        float ea[5], eb[5], ec[5], x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (int e = 0; e < k; e++) {
+            const float *a = P[s->fv[f][e]], *b = P[s->fv[f][(e + 1) % k]];
+            float dx = b[0] - a[0], dy = b[1] - a[1], l = fmaxf(1e-3f, hypotf(dx, dy));
+            ea[e] = -dy / l, eb[e] = dx / l, ec[e] = -(ea[e] * a[0] + eb[e] * a[1]);
+            if (ea[e] * cx + eb[e] * cy + ec[e] < 0) ea[e] = -ea[e], eb[e] = -eb[e], ec[e] = -ec[e];
+            x0 = fminf(x0, a[0]), x1 = fmaxf(x1, a[0]), y0 = fminf(y0, a[1]), y1 = fmaxf(y1, a[1]);
+        }
+        int X0 = (int)fmaxf(0, x0 - 1), X1 = (int)fminf(size - 1, x1 + 1), Y0 = (int)fmaxf(0, y0 - 1), Y1 = (int)fminf(size - 1, y1 + 1);
+        float lit = 0.58f + 0.42f * fmaxf(0, -0.4f * n[0] - 0.5f * n[1] - 0.77f * n[2]); /* a light up and to the left */
+        float br = ((body >> 16) & 255) * lit, bg_ = ((body >> 8) & 255) * lit, bb = (body & 255) * lit;
+        float ir = (float)((ink >> 16) & 255), ig = (float)((ink >> 8) & 255), ib = (float)(ink & 255);
+        /* what is on the face: pips, one number, or (d4) a number by each corner */
+        uint16_t spots = dd->kind == DK_D6 ? dc_pips[s->val[f]] : 0;
+        float scale = sqrtf(fabsf(det)) * h6, r_in = fmaxf(0, 0.19f - 0.5f / scale), r_out = 0.19f + 0.5f / scale;
+        int num = dd->kind != DK_D6 && dd->kind != DK_D4 ? die_label(dd, s->val[f]) : -1, cn[3] = {0, 0, 0};
+        float kx = num >= 0 ? dmask[num].h / s->glyph : 0, rho = 0.82f, kc[3] = {0, 0, 0};
+        if (dd->kind == DK_D4)
+            for (int j = 0; j < 3; j++) cn[j] = s->vval[s->cvert[f][j]], kc[j] = dmask[cn[j]].h / s->glyph;
+        for (int y = Y0; y <= Y1; y++) {
+            float fx = X0 + 0.5f, fy = y + 0.5f, ox = fx - cx, oy = fy - cy;
+            float sv = (ox * Dy - Dx * oy) * id, tv = (Rx * oy - ox * Ry) * id, ds = Dy * id, dt = -Ry * id, L[5];
+            for (int e = 0; e < k; e++) L[e] = ea[e] * fx + eb[e] * fy + ec[e];
+            for (int x = X0; x <= X1; x++, sv += ds, tv += dt) {
+                float de = 1e9f;
+                for (int e = 0; e < k; e++) de = fminf(de, L[e]), L[e] += ea[e];
+                if (de <= -0.5f) continue;
+                float cov = de >= 0.5f ? 1 : de + 0.5f, bev = de < 3 ? 0.74f + 0.26f * fmaxf(0, de) / 3 : 1, a = 0;
+                if (spots) { /* the nearest of the nine spots, and whether this face has a pip there */
+                    float u = sv / h6, v = tv / h6;
+                    int cu = u > 0.25f ? 2 : u < -0.25f ? 0 : 1, cv = v > 0.25f ? 2 : v < -0.25f ? 0 : 1;
+                    if (spots >> (cv * 3 + cu) & 1) {
+                        float pu = u - (cu - 1) * 0.5f, pv = v - (cv - 1) * 0.5f, dd2 = pu * pu + pv * pv;
+                        if (dd2 < r_in * r_in) a = 1;
+                        else if (dd2 < r_out * r_out) a = fmaxf(0, (0.19f - sqrtf(dd2)) * scale + 0.5f);
+                    }
+                } else if (num >= 0) a = dmask_at(num, dmask[num].cx + sv * kx, dmask[num].cy + tv * kx);
+                else if (dd->kind == DK_D4) { /* the corner this pixel is nearest: its number, reading toward it */
+                    int j = 0;
+                    float best = -1e9f;
+                    for (int q = 0; q < 3; q++) {
+                        float dq = sv * s->cdir[f][q][0] - tv * s->cdir[f][q][1];
+                        if (dq > best) best = dq, j = q;
+                    }
+                    float cxr = s->cdir[f][j][0], cyu = s->cdir[f][j][1], sr = sv - rho * cxr, ur = -tv - rho * cyu;
+                    float ls = sr * cyu - ur * cxr, lt = -(sr * cxr + ur * cyu);
+                    a = dmask_at(cn[j], dmask[cn[j]].cx + ls * kc[j], dmask[cn[j]].cy + lt * kc[j]);
                 }
-                float rim = fabsf(u) > 0.93f || fabsf(v) > 0.93f ? 0.86f : 1; /* the edges a touch darker */
-                uint32_t cr = (uint32_t)((r * rim) * (1 - k) + ((pip >> 16) & 255) * k);
-                uint32_t cg = (uint32_t)((g * rim) * (1 - k) + ((pip >> 8) & 255) * k);
-                uint32_t cb = (uint32_t)((bl * rim) * (1 - k) + (pip & 255) * k);
-                uint32_t *p = &px[y * stride + x], old = *p, oa = old >> 24;
-                uint32_t na = (uint32_t)(cov * 255);
+                uint32_t cr = (uint32_t)(br * bev * (1 - a) + ir * a), cg = (uint32_t)(bg_ * bev * (1 - a) + ig * a);
+                uint32_t cb = (uint32_t)(bb * bev * (1 - a) + ib * a);
+                uint32_t *pp = &px[y * stride + x], old = *pp, oa = old >> 24, na = (uint32_t)(cov * 255);
                 if (oa && na < 255) { /* the seam with a face drawn before: blend over it */
-                    float t = cov;
-                    cr = (uint32_t)(cr * t + ((old >> 16) & 255) * (1 - t));
-                    cg = (uint32_t)(cg * t + ((old >> 8) & 255) * (1 - t));
-                    cb = (uint32_t)(cb * t + (old & 255) * (1 - t));
+                    cr = (uint32_t)(cr * cov + ((old >> 16) & 255) * (1 - cov));
+                    cg = (uint32_t)(cg * cov + ((old >> 8) & 255) * (1 - cov));
+                    cb = (uint32_t)(cb * cov + (old & 255) * (1 - cov));
                     na = oa > na ? oa : na;
                 }
-                *p = na << 24 | cr << 16 | cg << 8 | cb;
+                *pp = na << 24 | cr << 16 | cg << 8 | cb;
             }
         }
     }
-    lv_obj_invalidate(dc.img);
-    dc.dirty = false;
+    if (dd->img) lv_obj_invalidate(dd->img);
+    dd->dirty = false;
 }
 
-static float dc_square(float k) /* turn the face most toward you a share k of the way to facing you square; the angle left */
+/* the result candidates: the faces, or the d4's corners (it is read at the top) */
+static int die_aims(const die_t *dd) { return dd->kind == DK_D4 ? die_shape(dd)->nv : die_shape(dd)->nf; }
+static void die_aim_dir(const die_t *dd, int i, float out[3])
 {
-    int best = 0;
-    float bz = 1, n[3];
-    for (int f = 0; f < 6; f++) { dc_world(f, n); if (n[2] < bz) bz = n[2], best = f; }
-    dc_world(best, n);
-    dc.face = dc_value[best];
-    float ax = -n[1], ay = n[0], s = hypotf(ax, ay); /* n x (0,0,-1) */
-    float ang = atan2f(s, -n[2]);
-    if (s > 1e-4f) dc_rotate(ax / s, ay / s, 0, ang * k);
+    const shape_t *s = die_shape(dd);
+    die_world(dd, dd->kind == DK_D4 ? s->v[i] : s->n[i], out);
+    v3norm(out);
+}
+static float die_aim(die_t *dd, int i, float k) /* turn candidate i a share k of the way to you; the angle left */
+{
+    float w[3];
+    die_aim_dir(dd, i, w);
+    float ax = -w[1], ay = w[0], s = hypotf(ax, ay), ang = atan2f(s, -w[2]); /* w x (0, 0, -1) */
+    if (s > 1e-4f) die_rotate(dd, ax / s, ay / s, 0, ang * k);
     return ang;
 }
-
-static void dc_straighten(float k) /* turn it about the view so its edges run square to the screen */
+static float die_square(die_t *dd, float k) /* the candidate most toward you: it is the result */
 {
-    for (int j = 0; j < 3; j++) {
-        if (fabsf(dc.R[2][j]) > 0.5f) continue; /* an axis lying in the screen's plane */
-        float th_ = atan2f(dc.R[1][j], dc.R[0][j]), q = 1.5707963f;
-        dc_rotate(0, 0, 1, -(th_ - roundf(th_ / q) * q) * k);
-        return;
+    float bz = 2, w[3];
+    for (int i = 0; i < die_aims(dd); i++) {
+        die_aim_dir(dd, i, w);
+        if (w[2] < bz) bz = w[2], dd->result = i;
     }
+    return die_aim(dd, dd->result, k);
+}
+static int die_value(const die_t *dd) /* a d10's 0 counts as 10 (in a d100 it stays 0) */
+{
+    const shape_t *s = die_shape(dd);
+    int v = dd->kind == DK_D4 ? s->vval[dd->result] : s->val[dd->result];
+    return dd->kind == DK_D10 && v == 0 ? 10 : v;
 }
 
-static void dc_throw(float dx, float dy)
+static void die_straighten(die_t *dd, float k) /* turn it about the view so its number reads upright */
 {
-    float l = hypotf(dx, dy), a = l > 0.3f ? atan2f(dy, dx) : lv_rand(0, 6283) / 1000.0f, sp = 500 + lv_rand(0, 500);
-    dc.vx += cosf(a) * sp, dc.vy += sinf(a) * sp;
-    if (dc.phase != DC_FALL) dc.vd = 250;          /* out of the hand, down into the cup */
-    else if (dc.d > D_REST - 4) dc.vd = -(float)(450 + lv_rand(0, 350)); /* on the floor: the cup jumps it up */
-    for (int i = 0; i < 3; i++) dc.w[i] += (lv_rand(0, 2000) / 1000.0f - 1) * 16;
-    dc.phase = DC_FALL;
+    const shape_t *s = die_shape(dd);
+    float w[3], want = -1.5707963f;
+    if (dd->kind == DK_D4) { /* the face below the top corner: its middle straight down from it */
+        float best = -2;
+        for (int f = 0; f < s->nf; f++) {
+            bool has = false;
+            for (int j = 0; j < 3; j++) has |= s->fv[f][j] == dd->result;
+            if (!has) continue;
+            float d[3] = {s->c[f][0] - s->v[dd->result][0], s->c[f][1] - s->v[dd->result][1], s->c[f][2] - s->v[dd->result][2]}, o[3];
+            die_world(dd, d, o);
+            float l = hypotf(o[0], o[1]);
+            if (l > 1e-4f && o[1] / l > best) best = o[1] / l, memcpy(w, o, sizeof w);
+        }
+        want = 1.5707963f;
+    } else die_world(dd, s->up[dd->result], w);
+    float d = want - atan2f(w[1], w[0]);
+    while (d > 3.1415927f) d -= 6.2831853f;
+    while (d < -3.1415927f) d += 6.2831853f;
+    die_rotate(dd, 0, 0, 1, d * k);
 }
 
-static void dc_imu(float ax, float ay, float az, float dt)
+static void die_throw(die_t *dd, float dx, float dy)
 {
-    /* only a shake throws it: tilting does nothing */
-    float j = fabsf(sqrtf(ax * ax + ay * ay + az * az) - 1);
-    if ((dc.rest -= dt) <= 0 && j > 0.6f) dc.rest = 0.3f, dc_throw(-ax, ay); /* the way the hand jerked */
+    float l = hypotf(dx, dy), a = l > 0.3f ? atan2f(dy, dx) + (lv_rand(0, 1000) / 1000.0f - 0.5f) : lv_rand(0, 6283) / 1000.0f;
+    float sp = 500 + lv_rand(0, 500);
+    dd->vx += cosf(a) * sp, dd->vy += sinf(a) * sp;
+    if (dd->phase != DC_FALL) dd->vd = 250;                                     /* out of the hand, down into the cup */
+    else if (dd->d > D_REST - 4) dd->vd = -(float)(450 + lv_rand(0, 350)); /* on the floor: the cup jumps it up */
+    for (int i = 0; i < 3; i++) dd->w[i] += (lv_rand(0, 2000) / 1000.0f - 1) * 16;
+    dd->phase = DC_FALL;
 }
 
-static void dc_show(void) /* place the image and its shadow for where it is now */
+/* where each one ends up to be read: one big and near, two side by side, three or four on the floor */
+static void dc_layout(int i, float out[3])
 {
-    float sc = (CUP_F + D_REST) / (CUP_F + dc.d), fl = (CUP_F + D_REST) / (CUP_F + CUP_FLOOR);
-    if (dc.dirty) dc_draw(DIE_H * sc), dc.dirty = false;
-    /* only the part with the cube in it goes to the screen: the image's empty margin would cost a blend every frame */
-    int side = dc.ext * 2 < DIE_IMG ? dc.ext * 2 : DIE_IMG;
-    lv_obj_set_size(dc.img, side, side);
-    lv_obj_set_pos(dc.img, (int32_t)(SCR / 2 + dc.x * sc - side / 2), (int32_t)(SCR / 2 + dc.y * sc - side / 2));
-    float up = fmaxf(0, D_REST - dc.d) / D_REST; /* 0 on the floor, 1 at the rim */
+    static const float two[2][2] = {{-68, 0}, {68, 0}}, three[3][2] = {{-64, -42}, {64, -42}, {0, 68}}, four[4][2] = {{-64, -64}, {64, -64}, {-64, 64}, {64, 64}};
+    const float *p = dc.n == 2 ? two[i] : dc.n == 3 ? three[i] : four[i];
+    if (dc.n == 1) out[0] = out[1] = 0, out[2] = 12;
+    else out[0] = p[0], out[1] = p[1], out[2] = dc.n == 2 ? 144 : D_REST;
+}
+
+static void die_show(die_t *dd) /* place its image and its shadow for where it is now */
+{
+    float sc = (CUP_F + D_REST) / (CUP_F + dd->d), fl = (CUP_F + D_REST) / (CUP_F + CUP_FLOOR);
+    if (dd->dirty) die_draw(dd, DIE_H * sc);
+    int side = dd->ext * 2 < DIE_IMG ? dd->ext * 2 : DIE_IMG; /* only the part with the die in it goes to the screen */
+    lv_obj_set_size(dd->img, side, side);
+    lv_obj_set_pos(dd->img, (int32_t)(SCR / 2 + dd->x * sc - side / 2), (int32_t)(SCR / 2 + dd->y * sc - side / 2));
+    float up = fmaxf(0, D_REST - dd->d) / D_REST; /* 0 on the floor, 1 at the rim */
     int ss = (int)(DIE_H * 2.6f * fl * (1 + up * 0.6f));
-    lv_obj_set_size(dc.shadow, ss, ss);
-    lv_obj_set_pos(dc.shadow, (int32_t)(SCR / 2 + dc.x * fl - ss / 2), (int32_t)(SCR / 2 + dc.y * fl - ss / 2));
-    lv_obj_set_style_bg_opa(dc.shadow, (lv_opa_t)(170 * (1 - up * 0.8f)), 0);
+    lv_obj_set_size(dd->shadow, ss, ss);
+    lv_obj_set_pos(dd->shadow, (int32_t)(SCR / 2 + dd->x * fl - ss / 2), (int32_t)(SCR / 2 + dd->y * fl - ss / 2));
+    lv_obj_set_style_bg_opa(dd->shadow, (lv_opa_t)(150 * (1 - up * 0.8f)), 0);
+}
+
+static bool die_step(die_t *dd, float dt) /* true: it moved */
+{
+    if (dd->phase == DC_FALL) {
+        dd->vd += 2600 * dt;
+        dd->x += dd->vx * dt, dd->y += dd->vy * dt, dd->d += dd->vd * dt;
+        bool floor = false;
+        if (dd->d >= D_REST) { /* the floor: it bounces lower each time, a knock tumbles it */
+            dd->d = D_REST;
+            if (dd->vd > 0) {
+                float hit = dd->vd;
+                dd->vd = hit > 150 ? -0.38f * hit : 0;
+                if (hit > 150)
+                    for (int i = 0; i < 3; i++) dd->w[i] += (lv_rand(0, 2000) / 1000.0f - 1) * hit / 90;
+                if (hit > 180) voice_say(VOICE_TICK);
+            }
+            floor = dd->vd == 0;
+        }
+        float r = CUP_R - DIE_H * 1.3f, dd_ = hypotf(dd->x, dd->y);
+        if (dd_ > r) { /* the wall */
+            float nx = dd->x / dd_, ny = dd->y / dd_, vn = dd->vx * nx + dd->vy * ny;
+            dd->x = nx * r, dd->y = ny * r;
+            if (vn > 0) {
+                dd->vx -= 1.6f * vn * nx, dd->vy -= 1.6f * vn * ny;
+                for (int i = 0; i < 3; i++) dd->w[i] += (lv_rand(0, 2000) / 1000.0f - 1) * vn / 70;
+                if (vn > 120) voice_say(VOICE_TICK);
+            }
+        }
+        float speed = hypotf(dd->vx, dd->vy);
+        if (floor) { /* on the floor it rolls the way it goes and slows down */
+            float drag = expf(-dt * 2.6f), k = 1 - expf(-dt * 3.0f);
+            dd->vx *= drag, dd->vy *= drag;
+            float roll[3] = {dd->vy / DIE_H, -dd->vx / DIE_H, 0};
+            if (speed < 70) for (int i = 0; i < 3; i++) dd->w[i] *= expf(-dt * 8); /* slow: it stops rolling and lies down */
+            else for (int i = 0; i < 3; i++) dd->w[i] += (roll[i] - dd->w[i]) * k;
+        }
+        float wl = sqrtf(dd->w[0] * dd->w[0] + dd->w[1] * dd->w[1] + dd->w[2] * dd->w[2]);
+        if (wl > 0.01f) die_rotate(dd, dd->w[0] / wl, dd->w[1] / wl, dd->w[2] / wl, wl * dt);
+        if (floor && speed < 70 && die_square(dd, fminf(1, dt * 7)) < 0.02f && speed < 15)
+            dd->phase = DC_REST, dd->t = 0.35f, dd->vx = dd->vy = dd->vd = 0, memset(dd->w, 0, sizeof dd->w);
+        return true;
+    }
+    if (dd->phase == DC_REST) { dd->t -= dt; return false; }
+    if (dd->phase == DC_RISE) { /* up to you, edges square: easy to read */
+        dd->t = fminf(1, dd->t + dt / 0.8f);
+        float e = dd->t * dd->t * (3 - 2 * dd->t);
+        dd->x = dd->from[0] + (dd->to[0] - dd->from[0]) * e, dd->y = dd->from[1] + (dd->to[1] - dd->from[1]) * e;
+        dd->d = dd->from[2] + (dd->to[2] - dd->from[2]) * e;
+        die_straighten(dd, fminf(1, dt * 6));
+        if (dd->t >= 1) dd->phase = DC_SHOW;
+        dd->dirty = true; /* it grows */
+        return true;
+    }
+    return false;
+}
+
+static void dc_results(void) /* all of them show: the sum, the d100, the kept one of two d20s */
+{
+    int v[DICE_MAX], sum = 0, m = dc.mode, adv = m == 2 && dc_sel[m].kind == DK_D20 ? dc_sel[m].adv : ADV_NONE;
+    for (int i = 0; i < dc.n; i++) v[i] = die_value(&dc.die[i]), sum += v[i];
+    char t[64] = "";
+    if (dc.die[0].kind == DK_D100) {
+        int total = v[0] * 10 + v[1];
+        total = total ? total : 100;
+        snprintf(dc.report, sizeof dc.report, "d100:%d+%d=%d", v[0] * 10, v[1], total);
+        snprintf(t, sizeof t, "%02d + %d = %d", v[0] * 10, v[1], total);
+    } else if (adv) {
+        int keep = adv == ADV_HIGH ? (v[0] >= v[1] ? 0 : 1) : (v[0] <= v[1] ? 0 : 1);
+        lv_obj_set_style_opa(dc.die[!keep].img, LV_OPA_40, 0); /* the other one steps back */
+        snprintf(dc.report, sizeof dc.report, "d20%s:%d,%d=%d", adv == ADV_HIGH ? "adv" : "dis", v[0], v[1], v[keep]);
+        snprintf(t, sizeof t, "%d", v[keep]);
+    } else {
+        int n = snprintf(dc.report, sizeof dc.report, "%d%s:", dc.n, dk_name[dc.die[0].kind]);
+        for (int i = 0; i < dc.n; i++) n += snprintf(dc.report + n, sizeof dc.report - n, "%s%d", i ? "+" : "", v[i]);
+        snprintf(dc.report + n, sizeof dc.report - n, "=%d", sum);
+        if (dc.n > 1) {
+            int k = 0;
+            for (int i = 0; i < dc.n; i++) k += snprintf(t + k, sizeof t - k, "%s%d", i ? " + " : "", v[i]);
+            snprintf(t + k, sizeof t - k, " = %d", sum);
+        }
+    }
+    lv_label_set_text(dc.total, t);
+    lv_obj_set_style_text_font(dc.total, strlen(t) > 12 ? th->small : th->body, 0); /* four dice: the sum fits the round */
+    lv_obj_set_flag(dc.total, LV_OBJ_FLAG_HIDDEN, !*t);
+}
+
+static void dc_throw_all(float dx, float dy)
+{
+    if (dc.picker) return;
+    for (int i = 0; i < dc.n; i++) die_throw(&dc.die[i], dx, dy), lv_obj_set_style_opa(dc.die[i].img, LV_OPA_COVER, 0);
+    lv_obj_add_flag(dc.total, LV_OBJ_FLAG_HIDDEN);
+    dc.report[0] = 0, dc.pending = true;
 }
 
 static void dc_step(lv_timer_t *t)
@@ -2042,68 +2430,221 @@ static void dc_step(lv_timer_t *t)
     static uint32_t last;
     float dt = fminf(0.04f, fmaxf(0.004f, lv_tick_elaps(last) / 1000.0f)); /* by the clock: frames come when they can */
     last = lv_tick_get();
-    float moved = 0;
-    if (dc.phase == DC_FALL) {
-        dc.vd += 2600 * dt;
-        dc.x += dc.vx * dt, dc.y += dc.vy * dt, dc.d += dc.vd * dt;
-        bool floor = false;
-        if (dc.d >= D_REST) { /* the floor: it bounces lower each time, a knock tumbles it */
-            dc.d = D_REST;
-            if (dc.vd > 0) {
-                float hit = dc.vd;
-                dc.vd = hit > 150 ? -0.38f * hit : 0;
-                if (hit > 150) /* a real bounce tumbles it; just lying there must not */
-                    for (int i = 0; i < 3; i++) dc.w[i] += (lv_rand(0, 2000) / 1000.0f - 1) * hit / 90;
-                if (hit > 180) voice_say(VOICE_TICK);
-            }
-            floor = dc.vd == 0;
-        }
-        float r = CUP_R - DIE_H * 1.3f, dd = hypotf(dc.x, dc.y);
-        if (dd > r) { /* the wall */
-            float nx = dc.x / dd, ny = dc.y / dd, vn = dc.vx * nx + dc.vy * ny;
-            dc.x = nx * r, dc.y = ny * r;
-            if (vn > 0) {
-                dc.vx -= 1.6f * vn * nx, dc.vy -= 1.6f * vn * ny;
-                for (int i = 0; i < 3; i++) dc.w[i] += (lv_rand(0, 2000) / 1000.0f - 1) * vn / 70;
-                if (vn > 120) voice_say(VOICE_TICK);
-            }
-        }
-        float speed = hypotf(dc.vx, dc.vy);
-        if (floor) { /* on the floor it rolls the way it goes and slows down */
-            float drag = expf(-dt * 2.6f), k = 1 - expf(-dt * 3.0f);
-            dc.vx *= drag, dc.vy *= drag;
-            float roll[3] = {dc.vy / DIE_H, -dc.vx / DIE_H, 0};
-            if (speed < 70) for (int i = 0; i < 3; i++) dc.w[i] *= expf(-dt * 8); /* slow: it stops rolling and lies down */
-            else for (int i = 0; i < 3; i++) dc.w[i] += (roll[i] - dc.w[i]) * k;
-        }
-        float wl = sqrtf(dc.w[0] * dc.w[0] + dc.w[1] * dc.w[1] + dc.w[2] * dc.w[2]);
-        if (wl > 0.01f) dc_rotate(dc.w[0] / wl, dc.w[1] / wl, dc.w[2] / wl, wl * dt);
-        if (floor && speed < 70 && dc_square(fminf(1, dt * 7)) < 0.02f && speed < 15)
-            dc.phase = DC_REST, dc.t = 0.35f, dc.vx = dc.vy = dc.vd = 0, memset(dc.w, 0, sizeof dc.w);
-        moved = 1;
-    } else if (dc.phase == DC_REST && (dc.t -= dt) <= 0) {
-        dc.phase = DC_RISE, dc.t = 0, dc.from[0] = dc.x, dc.from[1] = dc.y, dc.from[2] = dc.d;
-    } else if (dc.phase == DC_RISE) { /* up to you, to the middle, edges square: easy to read */
-        dc.t = fminf(1, dc.t + dt / 0.8f);
-        float e = dc.t * dc.t * (3 - 2 * dc.t);
-        dc.x = dc.from[0] * (1 - e), dc.y = dc.from[1] * (1 - e), dc.d = dc.from[2] + (D_SHOW - dc.from[2]) * e;
-        dc_straighten(fminf(1, dt * 6));
-        if (dc.t >= 1) dc.phase = DC_SHOW;
-        moved = 1, dc.dirty = true; /* it grows */
+    bool moved[DICE_MAX] = {false}, rested = true, shown = true;
+    for (int i = 0; i < dc.n; i++) {
+        moved[i] = die_step(&dc.die[i], dt);
+        rested &= dc.die[i].phase == DC_REST && dc.die[i].t <= 0;
+        shown &= dc.die[i].phase == DC_SHOW;
     }
-    if (moved || dc.dirty) dc_show();
+    for (int i = 0; i < dc.n; i++) /* they knock each other apart */
+        for (int j = i + 1; j < dc.n; j++) {
+            die_t *a = &dc.die[i], *b = &dc.die[j];
+            if (a->phase != DC_FALL && b->phase != DC_FALL) continue;
+            float dx = b->x - a->x, dy = b->y - a->y, l = hypotf(dx, dy), mind = DIE_H * 2.3f;
+            if (l >= mind || l < 1e-3f) continue;
+            float nx = dx / l, ny = dy / l, push = (mind - l) / 2;
+            a->x -= nx * push, a->y -= ny * push, b->x += nx * push, b->y += ny * push;
+            float vn = (b->vx - a->vx) * nx + (b->vy - a->vy) * ny;
+            if (vn < 0) {
+                float j_ = -0.8f * vn;
+                a->vx -= j_ * nx, a->vy -= j_ * ny, b->vx += j_ * nx, b->vy += j_ * ny;
+                for (int k = 0; k < 3; k++) a->w[k] += (lv_rand(0, 2000) / 1000.0f - 1) * 4, b->w[k] += (lv_rand(0, 2000) / 1000.0f - 1) * 4;
+                if (vn < -120) voice_say(VOICE_TICK);
+                if (a->phase != DC_FALL) a->phase = DC_FALL;
+                if (b->phase != DC_FALL) b->phase = DC_FALL;
+            }
+            moved[i] = moved[j] = true;
+        }
+    if (rested) /* all still: up they come together */
+        for (int i = 0; i < dc.n; i++) {
+            die_t *dd = &dc.die[i];
+            dd->phase = DC_RISE, dd->t = 0, dd->from[0] = dd->x, dd->from[1] = dd->y, dd->from[2] = dd->d;
+            dc_layout(i, dd->to);
+        }
+    if (shown && dc.pending) dc.pending = false, dc_results();
+    for (int i = 0; i < dc.n; i++)
+        if (moved[i] || dc.die[i].dirty) die_show(&dc.die[i]);
 }
 
-static bool dc_button(int id) { if (id != PIP_BTN_PWR) return false; dc_throw(0, 0); return true; }
-static void dc_close(void) { if (dc.timer) lv_timer_delete(dc.timer), dc.timer = NULL; }
+/* ---- the picker: which die, how many, advantage ---- */
 
-static void dc_open(lv_obj_t *scr)
+static void dthumbs_build(void) /* each die once, tilted, its top number toward you */
 {
-    lv_draw_buf_t *buf = dc.buf;
+    if (dthumb_theme == theme_index()) return;
+    dthumb_theme = theme_index();
+    die_t t;
+    memset(&t, 0, sizeof t);
+    for (int k = 0; k < DK_COUNT; k++) {
+        if (!dthumb[k]) dthumb[k] = lv_draw_buf_create(THUMB, THUMB, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(dthumb[k]);
+        lv_draw_buf_clear(dthumb[k], NULL);
+        memset(t.R, 0, sizeof t.R);
+        t.R[0][0] = t.R[1][1] = t.R[2][2] = 1;
+        t.kind = k, t.units = false, t.buf = dthumb[k], t.ext = THUMB / 2, t.img = NULL;
+        int best = 0;
+        for (int i = 0; i < die_aims(&t); i++) {
+            int v = k == DK_D4 ? die_shape(&t)->vval[i] : die_shape(&t)->val[i];
+            int bv = k == DK_D4 ? die_shape(&t)->vval[best] : die_shape(&t)->val[best];
+            if (v > bv) best = i;
+        }
+        for (int i = 0; i < 30 && die_aim(&t, best, 1) > 0.001f; i++) {}
+        t.result = best;
+        for (int i = 0; i < 30; i++) die_straighten(&t, 1);
+        die_rotate(&t, 1, 0, 0, 0.42f);
+        die_rotate(&t, 0, 1, 0, -0.3f);
+        die_draw(&t, THUMB / 2.0f / DIE_R * 0.88f);
+    }
+}
+
+static void dc_chip_show(void)
+{
+    char t[40];
+    int m = dc.mode, k = dc_sel[m].kind;
+    if (k == DK_D100) snprintf(t, sizeof t, "d100");
+    else if (m == 2 && k == DK_D20 && dc_sel[m].adv) snprintf(t, sizeof t, "2d20 %s", dc_sel[m].adv == ADV_HIGH ? "преимущество" : "помеха");
+    else if (dc.n > 1) snprintf(t, sizeof t, "%d%s", dc.n, dk_name[k]);
+    else snprintf(t, sizeof t, "%s", dk_name[k]);
+    lv_label_set_text(lv_obj_get_child(dc.chip, 0), th_label(t)); /* the theme's case, as in the picker */
+}
+
+static void dc_apply(void) /* the dice in the cup for what is picked */
+{
+    int m = dc.mode, k = dc_sel[m].kind;
+    dc.n = k == DK_D100 ? 2 : m == 2 && k == DK_D20 && dc_sel[m].adv ? 2 : m >= 1 ? dc_sel[m].count : 1;
+    for (int i = 0; i < DICE_MAX; i++) {
+        die_t *dd = &dc.die[i];
+        bool on = i < dc.n;
+        lv_obj_set_flag(dd->img, LV_OBJ_FLAG_HIDDEN, !on);
+        lv_obj_set_flag(dd->shadow, LV_OBJ_FLAG_HIDDEN, !on);
+        lv_obj_set_style_opa(dd->img, LV_OPA_COVER, 0);
+        if (!on) continue;
+        dd->kind = k, dd->units = k == DK_D100 && i == 1, dd->dirty = true;
+        if (dd->phase == DC_FALL) continue;
+        /* it starts up near you, showing a random face square on */
+        memset(dd->R, 0, sizeof dd->R);
+        dd->R[0][0] = dd->R[1][1] = dd->R[2][2] = 1;
+        for (int r = 0; r < 4; r++) {
+            float ax = lv_rand(0, 1000) / 1000.0f, ay = lv_rand(0, 1000) / 1000.0f, l = sqrtf(ax * ax + ay * ay + 0.25f);
+            die_rotate(dd, ax / l, ay / l, 0.5f / l, lv_rand(0, 6283) / 1000.0f);
+        }
+        for (int r = 0; r < 40 && die_square(dd, 1) > 0.001f; r++) {}
+        for (int r = 0; r < 40; r++) die_straighten(dd, 1);
+        float to[3];
+        dc_layout(i, to);
+        dd->x = to[0], dd->y = to[1], dd->d = to[2], dd->phase = DC_SHOW;
+        die_show(dd);
+    }
+    lv_obj_add_flag(dc.total, LV_OBJ_FLAG_HIDDEN);
+    dc.report[0] = 0, dc.pending = false;
+    dc_chip_show();
+}
+
+static void dc_pick_fill(void);
+static void dc_pick_refresh(void *p) { (void)p; if (dc.picker) lv_obj_clean(dc.picker), dc_pick_fill(); }
+static void dc_pick_kind(lv_event_t *e)
+{
+    int m = dc.mode;
+    dc_sel[m].kind = (int)(intptr_t)lv_event_get_user_data(e);
+    if (dc_sel[m].kind != DK_D20) dc_sel[m].adv = ADV_NONE;
+    lv_async_call(dc_pick_refresh, NULL); /* not from inside the object being rebuilt */
+}
+static void dc_pick_count(int d)
+{
+    int c = dc_sel[dc.mode].count + d;
+    dc_sel[dc.mode].count = c < 1 ? 1 : c > DICE_MAX ? DICE_MAX : c;
+    lv_async_call(dc_pick_refresh, NULL);
+}
+static void dc_pick_less(lv_event_t *e) { (void)e; dc_pick_count(-1); }
+static void dc_pick_more(lv_event_t *e) { (void)e; dc_pick_count(1); }
+static void dc_pick_adv(int a) { dc_sel[dc.mode].adv = a; lv_async_call(dc_pick_refresh, NULL); }
+static void dc_pick_adv0(lv_event_t *e) { (void)e; dc_pick_adv(ADV_NONE); }
+static void dc_pick_adv1(lv_event_t *e) { (void)e; dc_pick_adv(ADV_HIGH); }
+static void dc_pick_adv2(lv_event_t *e) { (void)e; dc_pick_adv(ADV_LOW); }
+static void dc_pick_close(bool roll)
+{
+    if (!dc.picker) return;
+    lv_obj_delete_async(dc.picker), dc.picker = NULL;
+    dc_apply();
+    if (roll) dc_throw_all(0, 0);
+}
+static void dc_pick_roll(lv_event_t *e) { (void)e; dc_pick_close(true); }
+
+static void dc_pick_fill(void) /* the dice in two rows; how many; advantage; "бросить" */
+{
+    lv_obj_t *o = dc.picker;
+    int m = dc.mode, kind = dc_sel[m].kind;
+    for (int k = 0; k < DK_COUNT; k++) {
+        int row = k < 4 ? 0 : 1, col = row ? k - 4 : k;
+        int x = row ? SCR / 2 + (col - 1) * 92 : SCR / 2 + (int)((col - 1.5f) * 92), y = row ? 214 : 106;
+        if (k == kind) {
+            lv_obj_t *ring = th_box(o, x - 46, y - 46, 92, 92, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, th->bg);
+            lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(ring, 3, 0);
+            lv_obj_set_style_border_color(ring, lv_color_hex(th->accent), 0);
+        }
+        lv_obj_t *img = lv_image_create(o);
+        lv_image_set_src(img, dthumb[k]);
+        lv_obj_set_pos(img, x - THUMB / 2, y - THUMB / 2);
+        lv_obj_add_flag(img, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(img, dc_pick_kind, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+        lv_obj_t *l = th_text(o, th->small, k == kind ? th->text : th->dim, dk_name[k]);
+        lv_obj_align(l, LV_ALIGN_TOP_MID, x - SCR / 2, y + 42);
+    }
+    int y = 290;
+    bool adv = m == 2 && kind == DK_D20;
+    if (m >= 1 && kind != DK_D100 && !(adv && dc_sel[m].adv)) { /* how many */
+        th_button_at(o, 140, y, 56, "\xE2\x88\x92", false, dc_pick_less);
+        char t[8];
+        snprintf(t, sizeof t, "\xC3\x97 %d", dc_sel[m].count);
+        lv_obj_align(th_text(o, th->body, th->text, t), LV_ALIGN_TOP_MID, 0, y + 6);
+        th_button_at(o, 270, y, 56, "+", false, dc_pick_more);
+        y += 50;
+    }
+    if (adv) { /* D&D: two d20s, the higher or the lower kept */
+        th_button_at(o, 69, y, 104, th_label("обычно"), dc_sel[m].adv == ADV_NONE, dc_pick_adv0);
+        th_button_at(o, 181, y, 104, th_label("преим."), dc_sel[m].adv == ADV_HIGH, dc_pick_adv1);
+        th_button_at(o, 293, y, 104, th_label("помеха"), dc_sel[m].adv == ADV_LOW, dc_pick_adv2);
+        y += 50;
+    }
+    th_button_at(o, 153, y, 160, th_label("бросить"), true, dc_pick_roll);
+}
+
+static void dc_pick_open(lv_event_t *e)
+{
+    (void)e;
+    if (dc.picker) return;
+    dthumbs_build();
+    dc.picker = th_box(dc.scr, 0, 0, SCR, SCR, 0, th->bg);
+    lv_obj_add_flag(dc.picker, LV_OBJ_FLAG_CLICKABLE);         /* swallows touches meant for the cup */
+    lv_obj_remove_flag(dc.picker, LV_OBJ_FLAG_GESTURE_BUBBLE); /* and its swipes */
+    dc_pick_fill();
+}
+
+static void dc_tap(lv_event_t *e) { (void)e; dc_throw_all(0, 0); }
+
+static bool dc_button(int id) /* top: throw (or roll what the picker shows); bottom: the picker closes first */
+{
+    if (dc.picker) { dc_pick_close(id == PIP_BTN_PWR); return true; }
+    if (id != PIP_BTN_PWR) return false;
+    dc_throw_all(0, 0);
+    return true;
+}
+
+static void dc_imu(float ax, float ay, float az, float dt)
+{
+    /* only a shake throws: tilting does nothing */
+    float j = fabsf(sqrtf(ax * ax + ay * ay + az * az) - 1);
+    if ((dc.rest -= dt) <= 0 && j > 0.6f) dc.rest = 0.3f, dc_throw_all(-ax, ay); /* the way the hand jerked */
+}
+
+static void dc_close(void) { if (dc.timer) lv_timer_delete(dc.timer), dc.timer = NULL; dc.picker = NULL; }
+
+static void dc_open_mode(lv_obj_t *scr, int mode)
+{
     memset(&dc, 0, sizeof dc);
-    dc.buf = buf ? buf : lv_draw_buf_create(DIE_IMG, DIE_IMG, LV_COLOR_FORMAT_ARGB8888, 0);
-    lv_draw_buf_clear(dc.buf, NULL);
-    dc.ext = DIE_IMG / 2;
+    dc.mode = mode, dc.scr = scr;
+    shapes_init();
+    dmask_build(scr);
     /* the cup, drawn once into the screen's background: the floor lit a little, the wall darkening up to the rim
        (dithered so the dark steps do not band; big circles as objects cost the board ~20 ms a frame under the die) */
     static lv_draw_buf_t *cup;
@@ -2127,22 +2668,37 @@ static void dc_open(lv_obj_t *scr)
             }
     }
     lv_obj_set_style_bg_image_src(scr, cup, 0);
-    dc.shadow = th_box(scr, 0, 0, 10, 10, LV_RADIUS_CIRCLE, 0x000000);
-    for (int i = 0; i < 3; i++) dc.R[i][i] = 1;
-    /* it starts up near you, showing a random face square on */
-    for (int i = 0; i < 4; i++) {
-        float ax = lv_rand(0, 1000) / 1000.0f, ay = lv_rand(0, 1000) / 1000.0f, l = sqrtf(ax * ax + ay * ay + 0.25f);
-        dc_rotate(ax / l, ay / l, 0.5f / l, lv_rand(0, 6283) / 1000.0f);
+    for (int i = 0; i < DICE_MAX; i++) {
+        die_t *dd = &dc.die[i];
+        if (!dbuf[i]) dbuf[i] = lv_draw_buf_create(DIE_IMG, DIE_IMG, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(dbuf[i]);
+        lv_draw_buf_clear(dbuf[i], NULL);
+        dd->buf = dbuf[i], dd->ext = DIE_IMG / 2;
+        dd->shadow = th_box(scr, 0, 0, 10, 10, LV_RADIUS_CIRCLE, 0x000000);
     }
-    for (int i = 0; i < 40 && dc_square(1) > 0.001f; i++) {}
-    for (int i = 0; i < 40; i++) dc_straighten(1);
-    dc.d = D_SHOW, dc.phase = DC_SHOW, dc.dirty = true;
-    dc.img = lv_image_create(scr);
-    lv_image_set_src(dc.img, dc.buf);
-    lv_image_set_inner_align(dc.img, LV_IMAGE_ALIGN_CENTER);
-    dc_show();
+    for (int i = 0; i < DICE_MAX; i++) { /* over every shadow */
+        dc.die[i].img = lv_image_create(scr);
+        lv_image_set_src(dc.die[i].img, dc.die[i].buf);
+        lv_image_set_inner_align(dc.die[i].img, LV_IMAGE_ALIGN_CENTER);
+    }
+    /* what is in the cup, at the top: a tap opens the picker */
+    dc.chip = th_box(scr, SCR / 2 - 110, 26, 220, 40, TH_TERMINAL ? 0 : 20, th->panel);
+    lv_obj_add_flag(dc.chip, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(dc.chip, dc_pick_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(th_text(dc.chip, th->small, th->text, ""));
+    dc.total = th_text(scr, th->body, th->text, "");
+    lv_obj_align(dc.total, LV_ALIGN_TOP_MID, 0, 380);
+    lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE); /* a tap in the cup throws too */
+    lv_obj_add_event_cb(scr, dc_tap, LV_EVENT_CLICKED, NULL);
+    dc_apply();
     dc.timer = lv_timer_create(dc_step, 16, NULL);
 }
+
+static void dc_open(lv_obj_t *scr) { dc_open_mode(scr, 0); }     /* «Кубик»: which die */
+static void dc_open_count(lv_obj_t *scr) { dc_open_mode(scr, 1); } /* «Кубики»: and how many */
+static void dc_open_dnd(lv_obj_t *scr) { dc_open_mode(scr, 2); }   /* «Кубики D&D»: and advantage */
+
+const char *apps_dice_report(void) { return dc.report; }
 
 /* ================= the list: the first one sits in the middle of the honeycomb ================= */
 
@@ -2174,6 +2730,10 @@ const app_t apps[] = {
      .group = "games"},
     {.id = "dice", .name = "Кубик", .icon = ICON_DICE, .open = dc_open, .close = dc_close, .imu = dc_imu, .button = dc_button,
      .group = "games"},
+    {.id = "dice2", .name = "Кубики", .icon = ICON_DICE, .open = dc_open_count, .close = dc_close, .imu = dc_imu,
+     .button = dc_button, .group = "games"},
+    {.id = "dnd", .name = "Кубики D&D", .icon = ICON_DICE, .open = dc_open_dnd, .close = dc_close, .imu = dc_imu,
+     .button = dc_button, .group = "games"},
     {.id = "maze", .name = "Лабиринт", .icon = ICON_MAZE, .open = mz_open, .close = mz_close, .imu = mz_imu, .button = mz_button,
      .group = "games"},
     /* the settings: pulled down from Pip's face, not in the menu */
@@ -2184,6 +2744,6 @@ const app_t apps[] = {
      .button = phone_notify_button, .vertical = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 8; /* the games, the settings and the notifications are not in the menu */
+const int app_count = app_total - 10; /* the games (8), the settings and the notifications are not in the menu */
 
 void apps_init(void) { lv_timer_create(timer_watch, 250, NULL); }
