@@ -652,7 +652,7 @@ void shell_set_theme(int theme)
     lv_obj_t *app = sh.open >= 0 ? sh.app_scr : NULL;
     close_app();
     restyle_menu();
-    if (app) { /* picked inside the Style app: land in the restyled menu at once, then drop the app's screen.
+    if (app) { /* switched with an app open: land in the restyled menu at once, then drop the app's screen.
                   (A fade plus a delayed delete raced: restyling blocks for a moment, both timers came due together and
                   the screen was freed while the fade still used it - LVGL then spun on a dead object.) */
         lv_screen_load(sh.menu_scr);

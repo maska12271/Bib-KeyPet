@@ -24,7 +24,7 @@ When adding a `ui/*.c` file, add it to both `sim/CMakeLists.txt` (`set(UI ...)`)
 ```
 cmake -S sim -B build -G Ninja && cmake --build build          # pipsim + face_test/voice_test/pet_test
 python3 sim/check.py                                           # the smoke suite (must stay all "ok")
-./build/pipsim --out out/x.png --secs 1.5 --events "0.05:H1 0.3:oqr 0.6:P"   # one scenario; events listed at the top of sim/main.c
+./build/pipsim --out out/x.png --secs 1.5 --events "0.05:H1 0.3:oclock 0.6:B"   # one scenario; events listed at the top of sim/main.c
 emcmake cmake -S sim -B build-web -G Ninja && cmake --build build-web       # web sim -> sim/web/pip.{js,wasm}
 python3 sim/serve.py                                           # web sim on :8466 (also .claude/launch.json "keypet-sim")
 
@@ -39,18 +39,15 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
 - Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/release.sh` (the public firmware for the panel:
   `docs/firmware/firmware.js`, built with `KEYPET_PUBLIC=1` in `firmware/build-release`).
-- Public vs the owner's build: `private/` is gitignored; if `private/aitu_mark.c` exists the sim and firmware add it and
-  define `KEYPET_AITU` (the AITU mark on the badge). Without it the badge draws Pip's eyes. Nothing personal goes in git:
-  the badge name and QR links are `ui/profile.c` defaults, set per keychain from the panel and kept in NVS.
 
 ## The panel (what end users get)
 
-`docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), settings (badge, QR links, sleep timer,
-brightness, theme, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
+`docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), settings (sleep timer,
+brightness, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
 pet, settings, bonds - survives). Works as a plain file (`Pip-Windows.bat` / `Pip-Mac.command` / `Pip-Linux.sh` open it
 in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (USB/Bluetooth buttons, or served by
-`tools/pipdebug.py`). Board commands for settings: `name first|last|org`, `link i service|handle|url`, `power s`,
-`bright %`, `theme i`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
+`tools/pipdebug.py`). Board commands for settings: `power s`,
+`bright %`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
@@ -83,7 +80,8 @@ text live, it costs ~45 ms a frame on the board.
 
 **Themes** (`ui/theme.c`): `th->…` colours/fonts; `TH_TERMINAL` (Диагностика) draws with a cell kit
 (`th_cells`, `th_header` with cursor, `th_plate`), the other themes must not show those terminal elements.
-The chosen theme persists in NVS (main.c `theme_load/theme_keep`).
+The board always runs Приборка (nothing picks or saves a theme);
+the other themes are reachable only in the simulators (`H<n>`).
 
 **iPhone** (`ui/phone.c` UI model ↔ `firmware/main/ble.c`, `sim/fakephone.c` in the sim): NimBLE peripheral
 advertising as a HID keyboard "Pip"; ANCS notifications/calls, AMS music, CTS time, HID volume-up = camera shutter.
@@ -116,7 +114,7 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 - Internal RAM is the scarce one (~80 KB free); allocations ≥ 2 KB go to PSRAM automatically
   (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048`). Never use `__thread` for buffers (it broke boot).
 - No FPU divide/sqrt on the ESP32-S3: avoid them in per-pixel loops (see face.c, the dice rasterizer in apps.c).
-- Big LVGL circles/transforms/opacity layers are slow; prefer pre-rendered images (cup, grid background, QR codes).
+- Big LVGL circles/transforms/opacity layers are slow; prefer pre-rendered images (cup, grid background).
 - Dark greys in RGB565 tint green; quantize channels to 5 bits (see the dice cup) or use multiples of 8.
 - Measure on the board before claiming performance; the sim is not representative.
 

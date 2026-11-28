@@ -92,18 +92,6 @@ static float glyph(int icon, float x, float y)
         float rays = fminf(segment(x, y, 22, -22, 34, -34, 3.5f), fminf(segment(x, y, 12, -30, 16, -44, 3.5f), segment(x, y, 30, -12, 44, -16, 3.5f)));
         return fminf(fminf(body, head), rays);
     }
-    case ICON_QR: {
-        float d = 1e9f;
-        static const float finders[][2] = {{-22, -22}, {22, -22}, {-22, 22}};
-        for (int i = 0; i < 3; i++) {
-            float fx = x - finders[i][0], fy = y - finders[i][1];
-            d = fminf(d, fmaxf(box(fx, fy, 12, 12, 2), -box(fx, fy, 7.5f, 7.5f, 1)));
-            d = fminf(d, box(fx, fy, 4.5f, 4.5f, 1));
-        }
-        static const signed char dots[][2] = {{5, 5}, {14, 5}, {23, 14}, {5, 23}, {14, 32}, {32, 23}, {23, 32}, {32, 5}};
-        for (int i = 0; i < 8; i++) d = fminf(d, box(x - dots[i][0] - 1, y - dots[i][1] - 1, 4, 4, 1));
-        return d;
-    }
     case ICON_PIP: { /* two eyes with pupils looking right: cut-outs */
         float eyes = fminf(ellipse(x + 17, y, 13, 17), ellipse(x - 17, y, 13, 17));
         float pupils = fminf(circle(x, y, -12, 2, 6), circle(x, y, 22, 2, 6));
@@ -131,22 +119,6 @@ static float glyph(int icon, float x, float y)
         float body = box(x, y - 4, 34, 22, 6), top = box(x + 4, y + 22, 12, 6, 2);
         float lens = ring(x, y - 4, 13, 4);
         return fmaxf(fminf(body, top), -(hypotf(x, y - 4) - 17)) < lens ? fmaxf(fminf(body, top), -(hypotf(x, y - 4) - 17)) : lens;
-    }
-    case ICON_THEME: { /* a palette: a ring of paint dots */
-        float d = ring(x, y, 36, 4);
-        for (int i = 0; i < 4; i++) {
-            float a = i * 1.5708f + 0.785f;
-            d = fminf(d, circle(x, y, cosf(a) * 17, sinf(a) * 17, 8.5f));
-        }
-        return d;
-    }
-    case ICON_BADGE: { /* a name tag on a lanyard (y down): slot on top, a person, a name line */
-        float tag = box(x, y - 8, 30, 38, 7);
-        float slot = box(x, y + 22, 9, 2.5f, 2);
-        float person = fminf(circle(x, y, 0, 0, 8.5f), fmaxf(ellipse(x, y - 21, 16, 9), y - 21));
-        float name = box(x, y - 33, 15, 3.2f, 1.6f);
-        float strap = fminf(segment(x, y, -8, -27, -20, -48, 3), segment(x, y, 8, -27, 20, -48, 3));
-        return fminf(fmaxf(tag, -fminf(fminf(slot, person), name)), strap);
     }
     case ICON_XO: { /* a cross and a nought */
         float cross = fminf(segment(x, y, -38, -14, -10, 14, 5), segment(x, y, -38, 14, -10, -14, 5));
@@ -231,83 +203,5 @@ void doodle_icon(int icon, int style, uint32_t color, uint32_t ink, uint32_t lin
                 bool inside = fabsf(dx - gx) < cell * 0.4f && fabsf(dy - gy) < cell * 0.4f;
                 if (inside && glyph(icon, gx * k, gy * k) < 0) over(p, 0xFF000000u | ink, 1);
             }
-        }
-}
-
-/* ---------- brand marks ---------- */
-
-static uint32_t lerp_rgb(uint32_t a, uint32_t b, float t)
-{
-    uint32_t o = 0xFF000000u;
-    for (int sh = 0; sh < 24; sh += 8) o |= (uint32_t)(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t) << sh;
-    return o;
-}
-
-/* Telegram's paper plane, flattened from its vector outline: svg units (24 to the logo), centred on its box */
-static const float PLANE[] = {
-    5.85, -5.40, 5.99, -5.39, 6.16, -5.35, 6.24, -5.31, 6.32, -5.26, 6.49, -4.93, 6.50, -4.81, 6.51, -4.64, 6.51, -4.46,
-    6.37, -3.31, 6.16, -1.85, 5.91, -0.23, 5.64, 1.41, 5.38, 2.92, 5.15, 4.17, 5.05, 4.57, 4.93, 4.88, 4.80, 5.11, 4.65,
-    5.27, 4.49, 5.36, 4.33, 5.40, 3.99, 5.38, 3.68, 5.29, 3.37, 5.14, 3.07, 4.94, 2.76, 4.72, 2.43, 4.49, 1.93, 4.17,
-    1.49, 3.87, 1.08, 3.59, 0.67, 3.31, 0.23, 3.01, -0.25, 2.69, -0.69, 2.33, -0.86, 2.01, -0.82, 1.71, -0.62, 1.42,
-    -0.33, 1.12, 0.01, 0.78, 0.31, 0.50, 0.93, -0.08, 1.71, -0.80, 2.47, -1.54, 3.06, -2.13, 3.32, -2.45, 3.31, -2.58,
-    3.26, -2.66, 3.14, -2.70, 3.01, -2.68, 2.83, -2.58, 2.38, -2.29, 1.67, -1.83, 0.69, -1.18, -0.55, -0.35, -2.05,
-    0.66, -2.29, 0.81, -2.51, 0.94, -2.74, 1.03, -2.95, 1.10, -3.15, 1.13, -3.35, 1.14, -3.60, 1.12, -3.89, 1.07, -4.22,
-    1.00, -4.56, 0.90, -4.90, 0.81, -5.22, 0.70, -5.58, 0.59, -5.90, 0.48, -6.17, 0.37, -6.37, 0.25, -6.49, 0.10, -6.51,
-    -0.08, -6.48, -0.19, -6.40, -0.30, -6.27, -0.41, -6.10, -0.52, -5.88, -0.64, -5.62, -0.75, -3.97, -1.47, -2.51,
-    -2.10, -1.25, -2.64, -0.18, -3.10, 0.70, -3.48, 1.38, -3.76, 2.83, -4.36, 3.92, -4.80, 4.70, -5.10, 5.23, -5.28,
-    5.60, -5.37, 5.85, -5.40
-};
-#define PLANE_N (int)(sizeof PLANE / sizeof PLANE[0] / 2)
-
-static float plane(float x, float y, float scale) /* signed distance to the plane, negative inside */
-{
-    x /= scale, y /= scale;
-    float d = 1e9f;
-    bool in = false;
-    for (int i = 0, j = PLANE_N - 1; i < PLANE_N; j = i++) {
-        float ax = PLANE[j * 2], ay = PLANE[j * 2 + 1], bx = PLANE[i * 2], by = PLANE[i * 2 + 1];
-        float ex = bx - ax, ey = by - ay, t = clamp01(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey));
-        d = fminf(d, hypotf(x - ax - ex * t, y - ay - ey * t));
-        if ((ay > y) != (by > y) && x < ax + (y - ay) * ex / ey) in = !in;
-    }
-    return (in ? -d : d) * scale;
-}
-
-static float insta(float fx, float fy, float k) /* the camera outline, k = 1 fills about half the box */
-{
-    float g = fminf(fabsf(box(fx, fy, 24 * k, 24 * k, 8 * k)) - 3.5f * k, fabsf(hypotf(fx, fy) - 10.5f * k) - 3.5f * k);
-    return fminf(g, hypotf(fx - 13.5f * k, fy + 13.5f * k) - 3.2f * k);
-}
-
-void doodle_brand(int brand, uint32_t *px, int stride, int x0, int y0, int size)
-{
-    float r = size * 0.5f, k = 100.0f / size; /* draw in a 100-unit box */
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++) {
-            uint32_t *p = &px[(y0 + y) * stride + x0 + x];
-            float fx = (x + 0.5f - r) * k, fy = (y + 0.5f - r) * k, aa = 1 / k;
-            over(p, 0xFFFFFFFF, clamp01(0.5f - (hypotf(fx, fy) - 50) / k)); /* white halo keeps the code readable */
-            if (brand == BRAND_TELEGRAM) {
-                over(p, lerp_rgb(0x37BBFE, 0x1E96D4, clamp01((fy + 40) / 80)), clamp01(0.5f - (hypotf(fx, fy) - 41) * aa));
-                over(p, 0xFFFFFFFF, clamp01(0.5f - plane(fx + 2, fy - 1, 3.6f) * aa));
-            } else if (brand == BRAND_INSTAGRAM) {
-                float t = clamp01((fx - fy + 70) / 140); /* purple, bottom-left -> orange -> yellow, top-right */
-                uint32_t c = t < 0.5f ? lerp_rgb(0xFCAF45, 0xE1306C, t * 2) : lerp_rgb(0xE1306C, 0x833AB4, (t - 0.5f) * 2);
-                over(p, c, clamp01(0.5f - box(fx, fy, 38, 38, 12) * aa));
-                over(p, 0xFFFFFFFF, clamp01(0.5f - insta(fx, fy, 1) * aa));
-            }
-        }
-}
-
-void doodle_brand_ink(int brand, uint32_t *px, int stride, int x0, int y0, int size, uint32_t ink, uint32_t paper)
-{
-    float r = size * 0.5f, k = 100.0f / size;
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++) {
-            uint32_t *p = &px[(y0 + y) * stride + x0 + x];
-            *p = paper; /* a clear square: no modules run into the mark */
-            float fx = (x + 0.5f - r) * k, fy = (y + 0.5f - r) * k, aa = 1 / k;
-            float d = brand == BRAND_TELEGRAM ? plane(fx + 2, fy - 1, 5.6f) : insta(fx, fy, 1.45f);
-            over(p, ink, clamp01(0.5f - d * aa));
         }
 }

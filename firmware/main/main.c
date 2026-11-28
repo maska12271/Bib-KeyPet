@@ -24,9 +24,7 @@
 #include "face.h"
 #include "pip.h"
 #include "shell.h"
-#include "theme.h"
 #include "phone.h"
-#include "profile.h"
 #include "mic.h"
 #include "voice.h"
 
@@ -58,18 +56,7 @@ static void pet_load(void)
     nvs_close(h);
 }
 
-/* the style picked in the Style app, kept across restarts */
 #define DEV_MODE 0 /* temporary, for the making-of video: the developer overlay over Pip from boot (debug page: dev 0/1) */
-static int theme_saved = -1;
-static void theme_load(void)
-{
-    nvs_handle_t h;
-    int8_t v;
-    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
-    if (nvs_get_i8(h, "theme", &v) == ESP_OK && v >= 0 && v < TH_COUNT && !themes[v].hidden) theme_select(v), theme_saved = v;
-    nvs_close(h);
-}
-
 /* what notifications may show (phone.h PHONE_PRIV_*): kept in NVS when it changes, read back at boot */
 static void privacy_save(int mode)
 {
@@ -90,7 +77,7 @@ static void privacy_load(void)
     phone_on_privacy(privacy_save);
 }
 
-/* The owner's settings and profile (the badge, the QR links), kept in NVS: what the panel changes */
+/* The owner's settings, kept in NVS: what the panel changes */
 static int bright = 80; /* the panel's full brightness, % */
 static volatile bool bright_changed; /* the panel task applies it */
 int settings_brightness(void) { return bright; }
@@ -111,40 +98,19 @@ void settings_save(void)
     nvs_close(h);
 }
 
-static void profile_save(void)
-{
-    nvs_handle_t h;
-    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_blob(h, "profile", &profile, sizeof profile) == ESP_OK) nvs_commit(h);
-    nvs_close(h);
-}
-
 static void settings_load(void)
 {
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READONLY, &h) == ESP_OK) {
         int16_t power;
         uint8_t feat, b, eco;
-        size_t n = sizeof profile;
         if (nvs_get_i16(h, "power", &power) == ESP_OK) pip_power(power);
         if (nvs_get_u8(h, "feat", &feat) == ESP_OK)
             for (int f = 0; f < PIP_F_COUNT && f < 8; f++) pip_feature(f, feat >> f & 1);
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
         if (nvs_get_u8(h, "eco", &eco) == ESP_OK) pip_eco(eco);
-        if (nvs_get_blob(h, "profile", &profile, &n) != ESP_OK || n != sizeof profile) n = 0; /* a size of its own: the defaults stay */
         nvs_close(h);
     }
-    profile_on_change(profile_save);
-}
-
-static void theme_keep(void)
-{
-    int v = theme_index();
-    if (v == theme_saved) return;
-    nvs_handle_t h;
-    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_i8(h, "theme", (int8_t)v) == ESP_OK) nvs_commit(h), theme_saved = v;
-    nvs_close(h);
 }
 
 static void pet_save(void)
@@ -402,7 +368,6 @@ static void sensors_task(void *arg)
         if (!boot_prev && boot) shell_button_up(PIP_BTN_BOOT); /* let go: the remote scrolls while it is held */
         if (pwr) shell_button(PIP_BTN_PWR);
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
-        theme_keep();
         pip_info_t in;
         pip_get_info(&in);
         panel_want = pip_display_level();
@@ -819,7 +784,6 @@ void app_main(void)
 
     ui_lock();
     lv_rand_set_seed(esp_random());
-    theme_load(); /* before the UI is built in it */
     privacy_load();
     settings_load();
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);

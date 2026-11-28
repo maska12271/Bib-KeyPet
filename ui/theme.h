@@ -13,12 +13,12 @@ typedef struct {
     const char *name;
     uint32_t bg, text, dim, faint, panel, accent, good, grid; /* grid: dot pattern colour, 0 = none */
     uint32_t mute, off;                       /* terminal only: third ink, an unlit cell */
-    const lv_font_t *small, *body, *digits, *big, *title; /* capitals only, may be NULL: big for the badge, title for a track */
+    const lv_font_t *small, *body, *digits, *title; /* title: capitals only, may be NULL, for a track */
     const lv_font_t *tiny, *tiny_bold, *button; /* terminal only: 16 px data rows and headers, 20 px semibold buttons */
     bool caps;   /* labels in capitals */
     int radius;  /* buttons and cards; LV_RADIUS_CIRCLE for pills */
     int icons, clock, meter, menu; /* menu: MENU_* from shell.h */
-    bool hidden;                   /* not offered in the Style app for now */
+    bool hidden;                   /* not offered for now */
 } theme_t;
 
 extern const theme_t themes[TH_COUNT];
@@ -38,8 +38,6 @@ void th_screen(lv_obj_t *scr);                        /* background colour and t
 #define TH_TERMINAL (th == &themes[TH_DIAG])
 #define TH_UP "\xE2\x96\xB2" /* triangles for the hardware button hints, in the terminal fonts only */
 #define TH_DOWN "\xE2\x96\xBC"
-#define TH_LEFT "\xE2\x97\x80"
-#define TH_RIGHT "\xE2\x96\xB6"
 
 #define TH_NONE 0xFF000000u /* a cell colour that draws nothing */
 typedef struct { int16_t x, y; uint8_t w, h; uint32_t color; } th_cell_t;

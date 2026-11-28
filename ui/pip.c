@@ -338,7 +338,7 @@ bool pip_display_on(void) { return !s.dark; }
 /* Power: left alone for a while (no touch, no button, not picked up, nothing from the phone) the screen dims, then goes
    dark and the face stops drawing - the face and the panel are most of the battery. A touch, a button, picking him up
    (turned more than 25 degrees from how he lay) or a notification wakes him. Apps that are there to be looked at
-   (the badge, a QR code, the torch...) hold him awake while open. */
+   (a game, the timer, the torch...) hold him awake while open. */
 #define DIM_BEFORE_S 5.0f
 static struct {
     int after;      /* seconds to sleep, 0 = never */

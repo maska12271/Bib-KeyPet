@@ -215,7 +215,7 @@ for name, axis in (("yes", 1), ("no", 0)):
 
 # apps: navigation with a finger and the side buttons
 flick0 = "0.5:d360,240 0.6:m300,240 0.7:m200,240 0.75:u"
-flick = "0.01:H0 " + flick0  # Тишина (hidden in the Style app) keeps the honeycomb tests
+flick = "0.01:H0 " + flick0  # Тишина (a hidden theme) keeps the honeycomb tests
 _, st = run(flick, 1.2)
 ok &= check("quick flick on Pip -> menu (not petting)", st["screen"] == "menu" and st["reaction"] != "pet", st)
 _, st = run(flick + " 1.2:d233,233 1.25:u", 1.8)
@@ -232,7 +232,7 @@ _, st = run(flick + " 1.2:d233,233 1.25:u 2:d233,150 2.05:m233,220 2.1:m233,300 
 ok &= check("swipe down in an app -> menu", st["screen"] == "menu", st)
 _, st = run("0.2:P 0.7:P", 1.2)
 ok &= check("top button: Pip -> menu -> the app in the middle", st["screen"] == "clock", st)
-_, st = run("0.2:oqr 0.6:B 1.2:B", 1.8)
+_, st = run("0.2:oclock 0.6:B 1.2:B", 1.8)
 ok &= check("bottom button: app -> menu -> Pip", st["screen"] == "pip", st)
 _, st = run("0.3:B", 1.0)
 ok &= check("bottom button on Pip -> meet", st["reaction"] == "meet", st)
@@ -245,22 +245,16 @@ ok &= check("1-minute timer rings: back to Pip, surprised", st["screen"] == "pip
 _, st = run("0.3:S 1.0:S 1.8:S 2.5:S 3.3:S 4.0:S", 4.5)
 ok &= check("shaken three times in a row -> dull for a while", st["mood"] == "dull" and st["reaction"] == "shaken", st)
 
-# themes: picked in the Style app, the list menu, and every app opening in every theme
-_, st = run("0.05:H3 0.2:ostyle 0.5:d233,194 0.55:u 0.9:P", 1.4)
-ok &= check("Style app (Диагностика): tap Приборка, top button applies -> theme 1", st["theme"] == "1" and st["screen"] == "menu", st)
-_, st = run("0.05:H1 0.2:ostyle 0.6:d233,200 0.65:u", 1.4)
-ok &= check("Style app (Приборка): tap Диагностика -> theme 3; Тишина and Apple are not offered", st["theme"] == "3" and st["screen"] == "menu", st)
-_, st = run("0.2:ostyle 0.6:d233,200 0.65:u 1.2:ostyle 1.5:d233,194 1.55:u 1.9:P 2.5:P", 3.0)
-ok &= check("style back and forth from inside the Style app, then the menu opens the app in focus again", st["theme"] == "1" and st["screen"] == "style", st)
+# the list menu, and every app opening in every theme
 _, st = run("0.3:P", 0.8)
 ok &= check("Приборка is the default style", st["theme"] == "1", st)
 _, st = run("0.1:H1 " + flick0 + " 1.2:d233,233 1.25:u", 1.8)
 ok &= check("Приборка list menu: tap the middle row -> clock", st["screen"] == "clock", st)
 _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u 2.2:d233,233 2.25:u", 2.8)
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
-_, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P", 2.6)
-ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "qr"), st)
-app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
+_, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 2.8:P", 3.2)  # it lands on the games: the second press opens one
+ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "noise"), st)
+app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -287,8 +281,8 @@ _, st = run("0.05:H1 34:d233,233 34.1:u", 36)
 ok &= check("asleep: a touch wakes him", st["display"] == "1", st)
 _, st = run("0.05:H1 0:a0,0,1 34:a0,0.6,0.8", 36)
 ok &= check("asleep: picked up (turned) wakes him", st["display"] == "1", st)
-_, st = run("0.05:H1 0.3:obadge", 36)
-ok &= check("the badge holds him awake", (st["display"], st["screen"]) == ("1", "badge"), st)
+_, st = run("0.05:H1 0.3:otorch", 36)
+ok &= check("the torch holds him awake", (st["display"], st["screen"]) == ("1", "torch"), st)
 img, st = run("0.3:Z", 40); img = img.convert("RGB")
 ok &= check("updating: the notice stays lit until the reset", st["display"] == "1" and img.getpixel((233, 140)) == (0, 0, 0) and max(img.crop((120, 170, 346, 210)).getdata()) > (200, 200, 200), st)
 for t in range(4):
@@ -429,22 +423,6 @@ curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 4.8), (5.0, 5.5), (6.2, 9.8
 ok &= check("swearing: one curse and its beep every 5 s, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
 muted = loudness("0.01:H0 0.2:ocare 0.5:d378,366 0.55:u 1:B 1.4:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("sound off in the care app mutes him", muted < 50, muted)
-
-# Quick QR: every code on screen must scan back to its link (a phone camera's job, done by OpenCV)
-try:
-    import cv2
-    links = re.findall(r'"(https?://[^"]+)"', open(os.path.join(os.path.dirname(__file__), "..", "ui", "profile.c")).read())  # the default links
-    for theme in (0, 3):  # dark modules on white, and the terminal's background-coloured modules on its ink plate
-        ev = f"0.1:H{theme} 0.2:oqr"
-        for k in range(len(links)):
-            path = os.path.join(tmp, f"qr{k}.png")
-            subprocess.run([sim, "--out", path, "--secs", str(0.6 + k * 0.6), "--events", ev], check=True, capture_output=True)
-            got = cv2.QRCodeDetector().detectAndDecode(cv2.imread(path))[0]
-            ok &= check(f"theme {theme}: QR {k + 1} scans to {links[k]}", got == links[k], got)
-            t = 0.6 + k * 0.6  # swipe left to the next code
-            ev += f" {t:.2f}:d330,240 {t + .03:.2f}:m230,240 {t + .06:.2f}:m120,240 {t + .09:.2f}:u"
-except ImportError:
-    print("skip  QR scan check (no OpenCV)")
 
 names = subprocess.run([sim, "--list"], check=True, capture_output=True, text=True).stdout.split()
 ok &= check(f"{len(names)} moods, all with a table entry", len(names) >= 40, names)

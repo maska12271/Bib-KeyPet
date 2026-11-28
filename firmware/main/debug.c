@@ -22,10 +22,8 @@
 #include "mic.h"
 #include "pet.h"
 #include "pip.h"
-#include "profile.h"
 #include "phone.h"
 #include "shell.h"
-#include "theme.h"
 #include "shell.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -179,70 +177,19 @@ static void tune(void)
 
 static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
-static void json_str(char *b, size_t n, const char *s) /* a JSON string, quoted, with " and \\ escaped */
-{
-    size_t k = 0;
-    if (k + 1 < n) b[k++] = '"';
-    for (; *s && k + 3 < n; s++) {
-        if (*s == '"' || *s == '\\') b[k++] = '\\';
-        b[k++] = *s;
-    }
-    if (k + 1 < n) b[k++] = '"';
-    b[k] = 0;
-}
-
 static void config(void) /* @C: everything the settings page shows */
 {
-    static char b[1600], t[260];
-    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"theme\":%d,\"privacy\":%d,\"feat\":[",
-                     esp_app_get_description()->version, pip_power_after(), settings_brightness(), pip_eco_on(), theme_index(),
+    static char b[256];
+    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"feat\":[",
+                     esp_app_get_description()->version, pip_power_after(), settings_brightness(), pip_eco_on(),
                      phone_privacy());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
-    const char *names[3] = {profile.first, profile.last, profile.org}, *keys[3] = {"first", "last", "org"};
-    n += snprintf(b + n, sizeof b - n, "]");
-    for (int i = 0; i < 3; i++) json_str(t, sizeof t, names[i]), n += snprintf(b + n, sizeof b - n, ",\"%s\":%s", keys[i], t);
-    n += snprintf(b + n, sizeof b - n, ",\"links\":[");
-    for (int i = 0; i < PROFILE_LINKS; i++) {
-        const profile_link_t *l = &profile.link[i];
-        n += snprintf(b + n, sizeof b - n, "%s[", i ? "," : "");
-        json_str(t, sizeof t, l->service), n += snprintf(b + n, sizeof b - n, "%s,", t);
-        json_str(t, sizeof t, l->handle), n += snprintf(b + n, sizeof b - n, "%s,", t);
-        json_str(t, sizeof t, l->url), n += snprintf(b + n, sizeof b - n, "%s]", t);
-    }
     snprintf(b + n, sizeof b - n, "]}\n");
     put(b);
 }
 
-static void field(char *dst, size_t n, char **s) /* the next "|"-separated field of *s */
-{
-    char *e = strchr(*s, '|');
-    if (e) *e = 0;
-    snprintf(dst, n, "%s", *s);
-    *s = e ? e + 1 : *s + strlen(*s);
-}
-
 static void command(char *line)
 {
-    /* the profile, with spaces in it: name first|last|org, link i service|handle|url (an empty url clears it) */
-    if (!strncmp(line, "name ", 5) || !strncmp(line, "link ", 5)) {
-        char *s = line + 5;
-        ui_lock();
-        if (line[0] == 'n') {
-            field(profile.first, sizeof profile.first, &s), field(profile.last, sizeof profile.last, &s), field(profile.org, sizeof profile.org, &s);
-        } else {
-            int i = atoi(s);
-            char *sp = strchr(s, ' ');
-            if (i >= 0 && i < PROFILE_LINKS) {
-                profile_link_t *l = &profile.link[i];
-                s = sp ? sp + 1 : s + strlen(s);
-                field(l->service, sizeof l->service, &s), field(l->handle, sizeof l->handle, &s), field(l->url, sizeof l->url, &s);
-            }
-        }
-        profile_changed();
-        ui_unlock();
-        config();
-        return;
-    }
     char *arg[20];
     int n = 0;
     for (char *t = strtok(line, " \t\r"); t && n < 20; t = strtok(NULL, " \t\r")) arg[n++] = t;
@@ -275,7 +222,6 @@ static void command(char *line)
     else if (!strcmp(c, "eco") && n > 1) pip_eco(a1 != 0), settings_save();              /* energy saving */
     else if (!strcmp(c, "bright") && n > 1) settings_bright((int)a1), settings_save(); /* % */
     else if (!strcmp(c, "privacy") && n > 1) phone_set_privacy((int)a1), settings_save();
-    else if (!strcmp(c, "theme") && n > 1) shell_set_theme((int)a1);                   /* kept by main.c theme_keep */
     else if (!strcmp(c, "demo")) {
         demo_s = (int)a1, demo_n = 0, demo_k = 0, demo_next = 0;
         for (int i = 2; i < n && demo_n < PIP_MOOD_COUNT; i++) demo_list[demo_n++] = atoi(arg[i]);
