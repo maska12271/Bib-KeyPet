@@ -214,7 +214,7 @@ for name, axis in (("yes", 1), ("no", 0)):
     ok &= check(f"{name}: the eyes swing {'up and down' if axis else 'side to side'}", swing[axis] > 12 and swing[axis] > 2 * swing[1 - axis], swing)
 
 # apps: navigation with a finger and the side buttons
-flick0 = "0.5:d360,240 0.6:m300,240 0.7:m200,240 0.75:u"
+flick0 = "0.5:d233,360 0.6:m233,300 0.7:m233,200 0.75:u"  # a flick up on Pip: the apps
 flick = "0.01:H0 " + flick0  # Тишина (a hidden theme) keeps the honeycomb tests
 _, st = run(flick, 1.2)
 ok &= check("quick flick on Pip -> menu (not petting)", st["screen"] == "menu" and st["reaction"] != "pet", st)
@@ -326,6 +326,30 @@ _, st = run("0.05:H1 0.3:osettings 0.7:B", 1.2)
 ok &= check("settings: bottom button -> Pip", st["screen"] == "pip", st)
 _, st = run("0.05:H1 0.3:osettings 0.7:P", 1.2)
 ok &= check("settings: top button does nothing (no flicker back)", st["screen"] == "settings", st)
+# the other flicks on Pip: right brings the notifications, left the app picked in the settings
+right, left = "0.3:d120,233 0.33:m200,233 0.36:m300,233 0.38:u", "{t}:d340,233 {u}:m260,233 {v}:m160,233 {w}:u"
+_, st = run("0.05:H1 " + right, 1.0)
+ok &= check("Pip: a flick right brings the notifications", st["screen"] == "notify", st)
+_, st = run("0.05:H1 " + right + " " + left.format(t=0.9, u=0.93, v=0.96, w=0.98), 1.5)
+ok &= check("notifications: a flick left goes back to Pip", st["screen"] == "pip", st)
+_, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38), 1.0)
+ok &= check("Pip: a flick left with nothing picked does nothing", (st["screen"], st["left"]) == ("pip", "-"), st)
+pick = "0.05:H1 0.3:osettings 0.7:d233,362 0.75:u 1.1:d233,315 1.15:u"  # the chip, then the fifth row: timer
+_, st = run(pick, 1.5)
+ok &= check("settings: the chip picks what a flick left opens (timer), kept", (st["left"], st["saves"], st["screen"]) == ("timer", "1", "settings"), st)
+_, st = run(pick + " 1.5:B " + left.format(t=2.0, u=2.03, v=2.06, w=2.08), 2.6)
+ok &= check("Pip: then a flick left opens the timer", st["screen"] == "timer", st)
+_, st = run(pick + " 1.5:B " + left.format(t=2.0, u=2.03, v=2.06, w=2.08) + " 2.8:B", 3.3)
+ok &= check("and the bottom button takes it back to Pip, not to the menu", st["screen"] == "pip", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d233,362 0.75:u 1.1:d233,115 1.15:u", 1.5)
+ok &= check("settings: picking \"ничего\" clears it", st["left"] == "-", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d233,362 0.75:u 1.1:B", 1.5)
+ok &= check("settings: the bottom button closes the list first", st["screen"] == "settings", st)
+# the list goes back to Pip when it is pulled down from its top, not from further down
+_, st = run("0.05:H1 0.2:P 0.7:d233,150 0.75:m233,220 0.8:m233,290 0.85:u", 1.4)
+ok &= check("list: pulled down at the top -> Pip", st["screen"] == "pip", st)
+_, st = run("0.05:H1 0.2:P 0.6:d233,330 0.65:m233,250 0.7:m233,180 0.8:u 1.7:d233,150 1.75:m233,200 1.8:m233,250 1.85:u", 2.4)
+ok &= check("list: pulled down from further down only scrolls", st["screen"] == "menu", st)
 _, st = run("0.05:H1 0.3:ocare 0.6:d378,366 0.65:u", 1.0)
 ok &= check("care: the mute is kept too", (st["vol"], st["saves"]) == ("0", "1"), st)
 
@@ -341,7 +365,7 @@ ok &= check("phone: the banner goes by itself after 6 s", st["screen"] == "pip",
 _, st = run("0.1:H3 0.2:L2 0.4:N 0.8:P 1.3:P", 1.7)
 ok &= check("phone: banner -> top opens it -> top again marks it read on the phone", st["phone"] == "note_dismiss" and st["screen"] == "notify", st)
 _, st = run("0.1:H3 0.2:L2 0.4:N 0.5:N 0.6:N 0.8:onotify 1.2:B", 1.6)
-ok &= check("phone: the notification list leaves with the bottom button", st["screen"] == "menu", st)
+ok &= check("phone: the notification list leaves with the bottom button (back to Pip)", st["screen"] == "pip", st)
 _, st = run("0.1:H3 0.2:L2 0.4:C1", 0.8)
 ok &= check("phone: an incoming call takes the screen", st["screen"] == "call", st)
 _, st = run("0.1:H3 0.2:L2 0.4:C1 0.7:B", 1.0)

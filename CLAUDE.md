@@ -74,8 +74,10 @@ games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `
 Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
-**Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Pip a flick up (or
-sideways) brings the menu, a flick down the settings panel (`pip_on_swipe`, `PIP_SWIPE_*`). `apps[]` in
+**Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Pip (`pip_on_swipe`,
+`PIP_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications (not in the menu), left the
+app picked in the settings (`shell_shortcut`, NVS `left`; nothing if none). Pages brought from Pip's face go back to
+him (`sh.came`), the way they came. The list pulled down from its top goes back to Pip. `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,
 QMI8658 on the board, event `g` in pipsim) while it is open. The maze's physics is plain C in `ui/maze.c`
