@@ -189,9 +189,16 @@ int main(int argc, char **argv)
                      : png                      ? ""
                                                 : "-pix_fmt yuv420p";
     char cmd[1024];
-    snprintf(cmd, sizeof cmd, "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r %d -i - %s '%s'", S, S,
+#ifdef _WIN32 /* cmd.exe takes single quotes literally, and a text-mode pipe corrupts the frames */
+#define FF_OUT "\"%s\""
+#define FF_MODE "wb"
+#else
+#define FF_OUT "'%s'"
+#define FF_MODE "w"
+#endif
+    snprintf(cmd, sizeof cmd, "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r %d -i - %s " FF_OUT, S, S,
              fps, vf, out);
-    FILE *ff = popen(cmd, "w");
+    FILE *ff = popen(cmd, FF_MODE);
     if (!ff) { perror("ffmpeg"); return 1; }
 
     int frames = (int)lroundf(secs * fps);
