@@ -146,7 +146,7 @@ static void snap_exec(void *var, int32_t v)
     layout();
 }
 
-static void snap_ms(float target, uint32_t ms)
+static void snap_path(float target, uint32_t ms, lv_anim_path_cb_t path)
 {
     sh.anim_from = sh.pos;
     sh.anim_to = target;
@@ -156,11 +156,19 @@ static void snap_ms(float target, uint32_t ms)
     lv_anim_set_exec_cb(&a, snap_exec);
     lv_anim_set_values(&a, 0, 1000);
     lv_anim_set_duration(&a, ms);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_path_cb(&a, path);
     lv_anim_start(&a);
 }
 
-static void snap_to(float target) { snap_ms(target, 260); }
+static void snap_to(float target) { snap_path(target, 260, lv_anim_path_ease_out); }
+
+/* cubic ease out: it starts at 3 x distance / duration and slows to a stop, so a duration chosen from the finger's
+   speed carries that speed on without a lurch */
+static int32_t path_coast(const lv_anim_t *a)
+{
+    float left = 1 - fminf(1, (float)a->act_time / (float)a->duration);
+    return a->start_value + (int32_t)lroundf((float)(a->end_value - a->start_value) * (1 - left * left * left));
+}
 
 static void car_input(lv_event_code_t code, lv_point_t p)
 {
@@ -270,7 +278,7 @@ static void hex_input(lv_event_code_t code, lv_point_t p)
 
 static int list_middle(void) { return (int)fmaxf(0, fminf(sh.n - 1, roundf(sh.pos))); }
 
-/* size and ink by distance from the middle, continuous: 36 px in the plate, 26 one row away, 20 two away */
+/* size and ink by distance from the middle, continuous: 36 px in the middle, 26 one row away, 20 two away */
 static float row_scale(float ad) { return (ad < 1 ? 36 - ad * 10 : ad < 2 ? 26 - (ad - 1) * 6 : 20) / 36.0f; }
 
 /* Area-averaging downscale of an alpha mask by f (0.5..1): separable, each output pixel covers at most three source
@@ -375,15 +383,17 @@ static void list_layout(void)
         if (i < sh.lo || i >= sh.lo + sh.n) { lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN); continue; }
         bool far = ad > (TH_TERMINAL ? 1.9f : 2.3f); /* past these it is off the dial (or faded out): not drawn at all */
         lv_obj_set_flag(r, LV_OBJ_FLAG_HIDDEN, far);
-        lv_obj_set_flag(l, LV_OBJ_FLAG_HIDDEN, ad > 1.2f);
+        lv_obj_set_flag(l, LV_OBJ_FLAG_HIDDEN, !terminal || ad > 1.2f);
         if (far) continue;
         /* the row's pre-shrunk mask for this distance: it grows and shrinks a pixel at a time */
         lv_draw_buf_t *m = row_at(i, ad);
         if (lv_image_get_src(r) != m) lv_image_set_src(r, m), lv_image_set_src(l, m);
         lv_color_t ink = lv_color_mix(lv_color_hex(terminal ? th->mute : th->faint), lv_color_hex(th->dim), (uint8_t)(255 * fminf(fmaxf(ad - 1, 0), 1)));
+        /* the dial brightens a whole row gradually as it nears the middle; the terminal's plate does it for itself */
+        if (!terminal && ad < 1) ink = lv_color_mix(lv_color_hex(th->dim), lv_color_hex(th->text), (uint8_t)(255 * ad));
         lv_obj_set_style_image_recolor(r, ink, 0);
-        /* the plate is see-through there: hand the row over to it; the terminal fades rows out before its key strip */
-        float fade = terminal ? fminf(1, fmaxf(0, (1.9f - ad) * 2)) : fminf(1, ad);
+        /* the terminal fades rows out before its key strip, the dial as they leave it */
+        float fade = terminal ? fminf(1, fmaxf(0, (1.9f - ad) * 2)) : fminf(1, (2.3f - ad) / 0.3f);
         lv_obj_set_style_opa(r, (lv_opa_t)(255 * fade), 0);
         lv_obj_align(r, LV_ALIGN_LEFT_MID, LENS_X + 16, (int32_t)roundf(d * ROW));
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 16, (int32_t)roundf(d * ROW));
@@ -442,8 +452,10 @@ static void list_input(lv_event_code_t code, lv_point_t p)
         /* where a wheel losing ~0.3% of its speed per ms would stop, rounded to a row */
         float target = roundf(sh.pos - sh.vy * 330 / ROW);
         target = fmaxf(0, fminf(sh.n - 1, target));
-        float rows = fabsf(target - sh.pos);
-        snap_ms(target, (uint32_t)fminf(1200, 260 + 110 * rows));
+        float rows = fabsf(target - sh.pos), speed = fabsf(sh.vy) / ROW; /* rows per ms */
+        bool thrown = (target - sh.pos) * sh.vy < 0 && speed > 0.0005f;   /* on the way the finger was going */
+        float ms = thrown ? 3 * rows / speed : 260 + 110 * rows;
+        snap_path(target, (uint32_t)fmaxf(220, fminf(1100, ms)), path_coast);
     }
 }
 
@@ -480,7 +492,7 @@ void shell_set_menu_style(int style)
         lv_obj_set_flag(sh.rows[i], LV_OBJ_FLAG_HIDDEN, !list);
     }
     lv_obj_set_flag(sh.marker, LV_OBJ_FLAG_HIDDEN, !list);
-    lv_obj_set_flag(sh.lens, LV_OBJ_FLAG_HIDDEN, !list);
+    lv_obj_set_flag(sh.lens, LV_OBJ_FLAG_HIDDEN, !(list && TH_TERMINAL));
     lv_obj_set_flag(sh.chrome, LV_OBJ_FLAG_HIDDEN, !(list && TH_TERMINAL));
     lv_obj_set_flag(sh.name, LV_OBJ_FLAG_HIDDEN, list);
     lv_obj_align(sh.name, LV_ALIGN_TOP_MID, 0, style == MENU_HONEYCOMB ? 396 : CAR_Y + ICON / 2 + 22);
