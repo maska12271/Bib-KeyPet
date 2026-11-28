@@ -93,6 +93,7 @@ void settings_save(void)
     nvs_set_u8(h, "feat", feat);
     nvs_set_u8(h, "bright", (uint8_t)bright);
     nvs_set_u8(h, "eco", pip_eco_on());
+    nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
     nvs_commit(h);
     nvs_close(h);
@@ -103,12 +104,13 @@ static void settings_load(void)
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READONLY, &h) == ESP_OK) {
         int16_t power;
-        uint8_t feat, b, eco;
+        uint8_t feat, b, eco, vol;
         if (nvs_get_i16(h, "power", &power) == ESP_OK) pip_power(power);
         if (nvs_get_u8(h, "feat", &feat) == ESP_OK)
             for (int f = 0; f < PIP_F_COUNT && f < 8; f++) pip_feature(f, feat >> f & 1);
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
         if (nvs_get_u8(h, "eco", &eco) == ESP_OK) pip_eco(eco);
+        if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);
         nvs_close(h);
     }
 }
@@ -786,6 +788,7 @@ void app_main(void)
     lv_rand_set_seed(esp_random());
     privacy_load();
     settings_load();
+    apps_settings_host(settings_brightness, settings_bright, settings_save); /* the Settings app changes them too */
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);

@@ -32,12 +32,16 @@ typedef struct {
     bool vertical;                                        /* the app uses vertical drags itself: no swipe-down back */
     bool awake;                                           /* there to be looked at: no falling asleep while it is open */
     const char *group;                                    /* NULL: in the menu; else the id of the app that lists it (back goes there) */
+    bool panel;                                           /* pulled down from Pip's face (the settings): back goes up to him */
 } app_t;
 
 extern const app_t apps[];
 extern const int app_count; /* the menu's: the first ones; the grouped ones follow up to app_total */
 extern const int app_total;
 void apps_init(void);                  /* background work that outlives an open app (the timer) */
+/* the Settings app's link to the device: the host owns the panel's brightness and keeps the settings (firmware: NVS);
+   without one (the web simulator) the app keeps brightness itself and saves nothing */
+void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void));
 void shell_home(void);                 /* back to Pip */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel is about to flash */
 int64_t shell_local_time(void);        /* seconds, already shifted to the local zone: feed it to gmtime_r */

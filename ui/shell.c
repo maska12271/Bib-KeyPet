@@ -581,8 +581,11 @@ static void back_to_menu(void);
 static void app_gesture(lv_event_t *e)
 {
     (void)e;
-    if (sh.open >= 0 && apps[sh.open].vertical) return;
-    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) back_to_menu();
+    if (sh.open < 0) return;
+    lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+    if (apps[sh.open].panel) { if (d == LV_DIR_TOP) shell_home(); return; } /* pushed back up */
+    if (apps[sh.open].vertical) return;
+    if (d == LV_DIR_BOTTOM) back_to_menu();
 }
 
 static void close_app(void)
@@ -615,19 +618,21 @@ static void open_app(int i)
         return;
     }
     if (apps[i].vertical) { lv_screen_load_anim(sh.app_scr, LV_SCREEN_LOAD_ANIM_FADE_IN, 200, 0, old != NULL); return; } /* no pull-down */
-    lv_obj_t *pill = lv_obj_create(sh.app_scr); /* "pull down to go back" handle */
+    lv_obj_t *pill = lv_obj_create(sh.app_scr); /* the handle: pull down to go back, or push the panel up */
     lv_obj_remove_style_all(pill);
     lv_obj_set_size(pill, 44, 5);
     lv_obj_set_style_radius(pill, 3, 0);
     lv_obj_set_style_bg_opa(pill, LV_OPA_50, 0);
     lv_obj_set_style_bg_color(pill, lv_color_hex(th->dim), 0);
-    lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 14);
+    lv_obj_align(pill, apps[i].panel ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, apps[i].panel ? -24 : 14);
+    if (apps[i].panel) { lv_screen_load_anim(sh.app_scr, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 250, 0, old != NULL); return; }
     lv_screen_load_anim(sh.app_scr, LV_SCREEN_LOAD_ANIM_FADE_IN, 200, 0, old != NULL); /* the replaced app goes after */
 }
 
 static void back_to_menu(void)
 {
     if (sh.open < 0) return;
+    if (apps[sh.open].panel) { shell_home(); return; } /* the settings go back up to Pip */
     const char *group = apps[sh.open].group;
     if (group && sh.style != MENU_LIST) { shell_open(group); return; } /* out of a game: back to the games' own screen */
     int i = sh.open;
@@ -692,9 +697,9 @@ void shell_home(void)
 {
     if (lv_screen_active() == sh.pip_scr) return;
     if (sh.group) group_leave(); /* the menu comes back as the menu */
-    bool app = sh.open >= 0;
+    bool app = sh.open >= 0, up = app && apps[sh.open].panel; /* the settings slide back up, the rest down */
     close_app();
-    go(sh.pip_scr, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 250, app); /* an app screen is deleted after */
+    go(sh.pip_scr, up ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 250, app); /* an app screen is deleted after */
 }
 
 /* Top (PWR): Pip -> menu -> the app in the middle; apps may use it. Bottom (BOOT): "meet" on Pip,
@@ -718,9 +723,12 @@ void shell_button(int id)
     }
 }
 
+/* like a phone: pull down for the settings, push up (or sideways) for the apps */
 static void from_pip(int dir)
 {
+    if (dir == PIP_SWIPE_DOWN) { shell_open("settings"); return; }
     show_menu(sh.style == MENU_HONEYCOMB ? LV_SCREEN_LOAD_ANIM_FADE_IN
+              : dir == PIP_SWIPE_UP      ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
               : dir < 0                  ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
                                          : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);
 }

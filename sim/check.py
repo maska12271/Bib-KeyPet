@@ -254,7 +254,7 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 2.8:P", 3.2)  # it lands on the games: the second press opens one
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "noise"), st)
-app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote"]
+app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -301,6 +301,33 @@ _, st = run("0.1:H3 0.2:ostopwatch 0.5:B", 0.9)
 ok &= check("stopwatch at zero: bottom button leaves -> menu", st["screen"] == "menu", st)
 _, st = run("0.1:H3 0.2:otimer 0.4:d243,40 0.45:m240,40 0.5:u 0.8:P", 63.5)
 ok &= check("Диагностика timer: ring set to 1 min, top button starts, it rings", st["screen"] == "pip" and st["reaction"] == "time's", st)
+
+# Settings, like a phone: pulled down from Pip, two sliders (brightness at x 177, volume at x 289, y 88..248) and four
+# round toggles at y 298 (energy saving 119, sleep 195, Pip's voice 271, do not disturb 347)
+_, st = run("0.05:H1 0.3:d233,120 0.33:m233,200 0.36:m233,280 0.38:u", 1.0)
+ok &= check("Pip: a flick down pulls the settings down", st["screen"] == "settings", st)
+_, st = run("0.05:H1 0.3:d233,330 0.33:m233,250 0.36:m233,170 0.38:u", 1.0)
+ok &= check("Pip: a flick up brings the apps", st["screen"] == "menu", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d177,200 0.8:m177,180 0.9:m177,150 1.0:u", 1.4)
+ok &= check("settings: drag the brightness up -> 100%, kept, and the panel stays", (st["bright"], st["saves"], st["screen"]) == ("100", "1", "settings"), st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d177,150 0.8:m177,190 0.9:m177,230 1.0:u", 1.4)
+ok &= check("settings: drag the brightness down 80 px -> about half of it", 30 <= int(st["bright"]) <= 40 and st["saves"] == "1", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d289,100 0.8:m289,200 0.9:m289,280 1.0:u", 1.4)
+ok &= check("settings: drag the volume all the way down -> off", st["vol"] == "0", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d119,298 0.75:u", 1.0)
+ok &= check("settings: the leaf turns energy saving on", (st["eco"], st["saves"]) == ("1", "1"), st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d195,298 0.75:u 1.0:d195,298 1.05:u", 1.4)
+ok &= check("settings: the sleep toggle steps 30 s -> 1 min -> 2 min", st["sleep"] == "120", st)
+_, st = run("0.1:L2 0.2:H1 0.3:osettings 0.7:d347,298 0.75:u 1.0:B 1.5:N", 2.0)
+ok &= check("settings: do not disturb -> a notification brings no banner", st["screen"] == "pip", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d233,400 0.73:m233,330 0.76:m233,250 0.78:u", 1.4)
+ok &= check("settings: pushed back up -> Pip", st["screen"] == "pip", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:B", 1.2)
+ok &= check("settings: bottom button -> Pip", st["screen"] == "pip", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:P", 1.2)
+ok &= check("settings: top button does nothing (no flicker back)", st["screen"] == "settings", st)
+_, st = run("0.05:H1 0.3:ocare 0.6:d378,366 0.65:u", 1.0)
+ok &= check("care: the mute is kept too", (st["vol"], st["saves"]) == ("0", "1"), st)
 
 # the iPhone (a fake one): pairing, the banner, calls, music and the camera send the right commands back
 _, st = run("0.1:H3 0.2:L1", 0.6)
@@ -423,6 +450,10 @@ curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 4.8), (5.0, 5.5), (6.2, 9.8
 ok &= check("swearing: one curse and its beep every 5 s, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
 muted = loudness("0.01:H0 0.2:ocare 0.5:d378,366 0.55:u 1:B 1.4:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("sound off in the care app mutes him", muted < 50, muted)
+muted = loudness("0.01:H1 0.2:osettings 0.7:d289,100 0.75:m289,200 0.8:m289,280 0.85:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
+ok &= check("volume off in Settings mutes him", muted < 50, muted)
+quiet = loudness("0.01:H1 0.2:osettings 0.7:d271,298 0.75:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
+ok &= check("Pip's voice off in Settings: a poke says nothing", quiet < 50, quiet)
 
 names = subprocess.run([sim, "--list"], check=True, capture_output=True, text=True).stdout.split()
 ok &= check(f"{len(names)} moods, all with a table entry", len(names) >= 40, names)

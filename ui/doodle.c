@@ -155,6 +155,38 @@ static float glyph(int icon, float x, float y)
         for (int i = 0; i < 5; i++) d = fminf(d, segment(x, y, p[i][0] * 1.1f, p[i][1] * 1.1f, p[i + 1][0] * 1.1f, p[i + 1][1] * 1.1f, 4.5f));
         return d;
     }
+    case GLYPH_SETTINGS: { /* a gear: eight teeth round a ring */
+        float r = hypotf(x, y), teeth = 30 + 9 * clamp01((cosf(8 * atan2f(y, x)) - 0.2f) * 2.5f);
+        return fmaxf(r - teeth, -(r - 12));
+    }
+    case GLYPH_SUN: { /* a disc and eight rays */
+        float d = hypotf(x, y) - 14;
+        for (int i = 0; i < 8; i++) {
+            float a = i * 0.7854f, c = cosf(a), s = sinf(a);
+            d = fminf(d, segment(x, y, c * 23, s * 23, c * 34, s * 34, 4));
+        }
+        return d;
+    }
+    case GLYPH_SPEAKER: { /* a box, a cone opening right, two waves */
+        float body = box(x + 24, y, 8, 10, 2);
+        float cone = fmaxf(fmaxf(-(x + 18), x - 2), fabsf(y) - (9 + (x + 18) * 0.9f));
+        float r = hypotf(x - 2, y), arc = fminf(fabsf(r - 15) - 3.5f, fabsf(r - 27) - 3.5f);
+        return fminf(fminf(body, cone), fmaxf(arc, fabsf(y) - (x - 2) * 1.1f));
+    }
+    case GLYPH_LEAF: { /* a leaf at 45 degrees, split by its vein, on a short stem */
+        float u = (x - y) * 0.7071f, v = (x + y) * 0.7071f;
+        float leaf = fmaxf(hypotf(u, v - 14) - 36, hypotf(u, v + 14) - 36);
+        return fminf(fmaxf(leaf, -(fabsf(v) - 2.0f)), segment(x, y, -22, 22, -34, 34, 4));
+    }
+    case GLYPH_CHAT: { /* a speech bubble with three dots: Pip's voice */
+        float bubble = fminf(box(x, y + 6, 36, 24, 12), segment(x, y, -14, 14, -24, 34, 5));
+        float dots = fminf(fminf(circle(x, y, -15, -6, 5), circle(x, y, 0, -6, 5)), circle(x, y, 15, -6, 5));
+        return fmaxf(bubble, -dots);
+    }
+    case GLYPH_BELL_OFF: { /* the bell, crossed out: do not disturb */
+        float bell = fminf(fminf(fmaxf(ellipse(x, y + 2, 24, 30), y - 14), box(x, y - 16, 30, 4, 4)), circle(x, y, 0, 26, 6));
+        return fminf(fmaxf(bell, -segment(x, y, -36, -36, 36, 36, 9)), segment(x, y, -36, -36, 36, 36, 3.5f));
+    }
     case ICON_NOISE: { /* a sound wave as five level bars */
         static const float hs[5] = {10, 22, 34, 24, 14};
         float d = 1e9f;

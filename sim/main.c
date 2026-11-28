@@ -144,6 +144,11 @@ static void run_event(const char *ev)
     } else fprintf(stderr, "bad event: %s\n", ev);
 }
 
+static int sim_bright = 80, sim_saves; /* the panel's brightness, and how often the settings were kept */
+static int sim_brightness(void) { return sim_bright; }
+static void sim_set_brightness(int pct) { sim_bright = pct; }
+static void sim_save(void) { sim_saves++; }
+
 int main(int argc, char **argv)
 {
     const char *out = NULL, *wav = NULL;
@@ -180,6 +185,7 @@ int main(int argc, char **argv)
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, read_cb);
     shell_create();
+    apps_settings_host(sim_brightness, sim_set_brightness, sim_save);
     fake_phone_init();
     shell_battery(82, false); /* a pretend battery */
 
@@ -248,9 +254,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
+           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves,
            fake_host_report());
     return pclose(ff) ? 1 : 0;
 }
