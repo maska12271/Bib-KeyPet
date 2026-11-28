@@ -23,7 +23,7 @@
 static struct {
     lv_obj_t *pip_scr, *menu_scr, *app_scr, *name;
     lv_obj_t *icons[24], *rows[24], *marker;
-    lv_obj_t *bat, *bat_fill; /* the battery at the top of the menu */
+    lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
     lv_obj_t *lens, *lens_rows[24], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
     th_cell_t scroll_cells[24];
@@ -72,14 +72,22 @@ static void bat_show(void)
 {
     if (!sh.bat) return;
     lv_obj_set_flag(sh.bat, LV_OBJ_FLAG_HIDDEN, bat.pct < 0);
+    lv_obj_set_flag(sh.bat_text, LV_OBJ_FLAG_HIDDEN, bat.pct < 0 || TH_TERMINAL); /* the terminal's header has it */
     if (bat.pct < 0) return;
     uint32_t c = bat.pct < 20 ? 0xFF453A : bat.pct < 50 ? 0xFF9F0A : 0x34C759;
     lv_obj_set_width(sh.bat_fill, 2 + 26 * bat.pct / 100);
     lv_obj_set_style_bg_color(sh.bat_fill, lv_color_hex(c), 0);
+    if (TH_TERMINAL) { lv_obj_align(sh.bat, LV_ALIGN_TOP_MID, 0, 14); return; }
+    lv_obj_set_style_text_font(sh.bat_text, th->small, 0);
+    lv_obj_set_style_text_color(sh.bat_text, lv_color_hex(th->dim), 0);
+    lv_label_set_text_fmt(sh.bat_text, "%s%d%%", bat.charging ? LV_SYMBOL_CHARGE " " : "", bat.pct);
+    lv_obj_update_layout(sh.bat_text); /* the icon and the number are centred together */
+    lv_obj_align(sh.bat, LV_ALIGN_TOP_MID, -(lv_obj_get_width(sh.bat_text) + 8) / 2, 14);
+    lv_obj_align_to(sh.bat_text, sh.bat, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
 }
 void shell_battery(int percent, bool charging)
 {
-    bool changed = percent != bat.pct;
+    bool changed = percent != bat.pct || charging != bat.charging;
     bat.pct = percent, bat.charging = charging, pip_battery(percent, charging);
     if (changed) bat_show();
 }
@@ -535,6 +543,7 @@ static void restyle_menu(void)
     chrome_build();
     lv_obj_set_style_bg_color(sh.marker, lv_color_hex(th->accent), 0);
     lv_obj_set_style_text_color(sh.name, lv_color_hex(th->text), 0);
+    bat_show();
     shell_set_menu_style(th->menu);
 }
 
@@ -796,6 +805,7 @@ void shell_create(void)
     lv_obj_set_size(sh.bat, 38, 16);
     lv_obj_remove_flag(sh.bat, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_align(sh.bat, LV_ALIGN_TOP_MID, 0, 14);
+    sh.bat_text = lv_label_create(sh.menu_scr); /* the percentage, right of the icon */
     lv_obj_t *body = lv_obj_create(sh.bat);
     lv_obj_remove_style_all(body);
     lv_obj_set_size(body, 34, 16);
