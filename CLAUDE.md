@@ -77,7 +77,7 @@ renders black and prints `display=0`); turning it over or any button wakes it (t
 **Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Pip (`pip_on_swipe`,
 `PIP_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications (not in the menu), left the
 app picked in the settings (`shell_shortcut`, NVS `left`; nothing if none). Pages brought from Pip's face go back to
-him (`sh.came`), the way they came. The list pulled down from its top goes back to Pip. `apps[]` in
+him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Pip. `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,
 QMI8658 on the board, event `g` in pipsim) while it is open. The maze's physics is plain C in `ui/maze.c`
@@ -121,6 +121,7 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 - Internal RAM is the scarce one (~80 KB free); allocations ≥ 2 KB go to PSRAM automatically
   (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048`). Never use `__thread` for buffers (it broke boot).
 - No FPU divide/sqrt on the ESP32-S3: avoid them in per-pixel loops (see face.c, the dice rasterizer in apps.c).
+- App icons (`doodle_icon`, SDF) take ~175 ms each on the board: `shell_icon()` draws only the one asked for.
 - Big LVGL circles/transforms/opacity layers are slow; prefer pre-rendered images (cup, grid background).
 - Dark greys in RGB565 tint green; quantize channels to 5 bits (see the dice cup) or use multiples of 8.
 - Measure on the board before claiming performance; the sim is not representative.

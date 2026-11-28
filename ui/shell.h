@@ -35,6 +35,7 @@ typedef struct {
     bool awake;                                           /* there to be looked at: no falling asleep while it is open */
     const char *group;                                    /* NULL: in the menu; else the id of the app that lists it (back goes there) */
     bool panel;                                           /* pulled down from Pip's face (the settings): back goes up to him */
+    bool horizontal;                                      /* takes sideways swipes itself (tracks, the timer's ring): no flick back */
 } app_t;
 
 extern const app_t apps[];

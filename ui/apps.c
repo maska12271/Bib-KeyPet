@@ -1431,7 +1431,7 @@ static void qs_open(lv_obj_t *scr)
     qs.chip = th_text(chip, th->small, th->text, "");
     lv_obj_center(qs.chip);
     qs_chip_show();
-    qs.caption = th_text(scr, th->small, th->dim, th_label("потяни вверх \xE2\x80\x94 к Пипу"));
+    qs.caption = th_text(scr, th->small, th->dim, ""); /* says what the last touch changed */
     lv_obj_align(qs.caption, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_TILE + 64);
 }
 
@@ -2151,13 +2151,13 @@ const app_t apps[] = {
     {.id = "care", .name = "Пип", .icon = ICON_PIP, .color = 0x00DAC3, .open = care_open, .close = care_close},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "timer", .name = "Таймер", .icon = ICON_TIMER, .color = 0xFF9230, .open = timer_open, .close = timer_close,
-     .button = timer_button, .awake = true},
+     .button = timer_button, .awake = true, .horizontal = true},
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .color = 0xFF4245, .open = sw_open, .close = sw_close,
      .button = sw_button, .awake = true},
     {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .awake = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .color = 0xDB34F2, .open = games_open},
     {.id = "music", .name = "Музыка", .icon = ICON_MUSIC, .color = 0xFF375F, .open = phone_music_open, .close = phone_music_close,
-     .button = phone_music_button, .vertical = true},
+     .button = phone_music_button, .vertical = true, .horizontal = true},
     {.id = "camera", .name = "Камера", .icon = ICON_CAMERA, .color = 0x30D158, .open = phone_camera_open, .close = phone_camera_close,
      .button = phone_camera_button, .awake = true},
     {.id = "bt", .name = "Bluetooth", .icon = ICON_BT, .color = 0x0A84FF, .open = phone_bt_open, .close = phone_bt_close},

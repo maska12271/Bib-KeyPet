@@ -51,21 +51,27 @@ static struct {
 } sh = {.open = -1, .style = MENU_HONEYCOMB};
 
 static bool icons_stale = true;
+static uint32_t icons_drawn; /* a bit per ICON_*: its sprite is drawn for the current theme */
+
+static void icon_draw(int icon)
+{
+    if (icons_drawn >> icon & 1) return;
+    icons_drawn |= 1u << icon;
+    int style = th->icons == ICONS_GLASS ? ICON_STYLE_GLASS : th->icons == ICONS_BLOCKS ? ICON_STYLE_BLOCKS : ICON_STYLE_OUTLINE;
+    uint32_t color = th->panel;
+    for (int i = 0; i < app_total; i++)
+        if (apps[i].icon == icon) { color = apps[i].color; break; }
+    doodle_icon(icon, style, style == ICON_STYLE_GLASS ? color : th->panel, th->text, th->faint, (uint32_t *)sh.sprites[icon]->data, ICON, ICON);
+}
 static void icons_build(void) /* the honeycomb's and carousel's sprites: SDF art, slow, so only when needed */
 {
     if (!icons_stale) return;
     icons_stale = false;
-    int style = th->icons == ICONS_GLASS ? ICON_STYLE_GLASS : th->icons == ICONS_BLOCKS ? ICON_STYLE_BLOCKS : ICON_STYLE_OUTLINE;
-    for (int i = 0; i < app_total; i++) { /* the pages out of the menu too: the notifications show the bell offline */
-        if (apps[i].icon >= ICON_COUNT) continue; /* a glyph, not an icon */
-        uint32_t disc = style == ICON_STYLE_GLASS ? apps[i].color : th->panel;
-        doodle_icon(apps[i].icon, style, disc, th->text, th->faint, (uint32_t *)sh.sprites[apps[i].icon]->data, ICON, ICON);
-        if (i < app_count) lv_obj_invalidate(sh.icons[i]);
-    }
+    for (int i = 0; i < app_count; i++) icon_draw(apps[i].icon), lv_obj_invalidate(sh.icons[i]);
 }
-lv_draw_buf_t *shell_icon(int icon)
+lv_draw_buf_t *shell_icon(int icon) /* just this one: an app's offline page must not wait for the whole menu's */
 {
-    icons_build();
+    icon_draw(icon);
     return sh.sprites[icon];
 }
 int64_t shell_local_time(void) { return sh.now + (int64_t)sh.tz * 60; }
@@ -552,7 +558,7 @@ static bool group_owner(int i) /* some apps are listed under this one */
 static void restyle_menu(void)
 {
     th_screen(sh.menu_scr);
-    icons_stale = true; /* drawn when a menu style that shows them comes up */
+    icons_stale = true, icons_drawn = 0; /* drawn when a menu style that shows them comes up, or an app asks */
     for (int i = 0; i < app_total; i++) {
         lv_obj_set_style_image_recolor(sh.lens_rows[i], lv_color_hex(TH_TERMINAL ? th->bg : th->text), 0);
         lv_image_set_src(sh.rows[i], NULL), lv_image_set_src(sh.lens_rows[i], NULL); /* the masks are about to change */
@@ -593,7 +599,11 @@ static void app_gesture(lv_event_t *e)
     if (sh.open < 0) return;
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
     if (apps[sh.open].panel) { if (d == LV_DIR_TOP) shell_home(); return; } /* pushed back up */
-    if (sh.came == PIP_SWIPE_RIGHT && d == LV_DIR_LEFT) { shell_home(); return; } /* the notifications go back the way they came */
+    /* a page flicked in from the side goes back the way it came, unless it takes sideways swipes itself */
+    if (((sh.came == PIP_SWIPE_RIGHT && d == LV_DIR_LEFT) || (sh.came == PIP_SWIPE_LEFT && d == LV_DIR_RIGHT)) && !apps[sh.open].horizontal) {
+        shell_home();
+        return;
+    }
     if (apps[sh.open].vertical) return;
     if (d == LV_DIR_BOTTOM) back_to_menu();
 }
@@ -880,5 +890,6 @@ void shell_create(void)
     lv_obj_add_event_cb(sh.menu_scr, menu_input, LV_EVENT_RELEASED, NULL);
     sh.glide = lv_timer_create(hex_glide, 16, NULL);
     restyle_menu();
+    icon_draw(ICON_BELL); /* ahead of time: a flick right shows the notifications at once, offline page included */
     apps_init();
 }
