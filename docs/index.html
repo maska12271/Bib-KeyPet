@@ -68,8 +68,8 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label,.lbl{display:block;font-size:13px;color:var(--dim);margin:0 0 4px}
-select{width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
-select:focus{border-color:var(--acc);outline:none}
+input[type=text],select{width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
+input:focus,select:focus{border-color:var(--acc);outline:none}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .saved{color:var(--good);font-size:14px;opacity:0;transition:opacity .3s}
 .saved.show{opacity:1}
@@ -130,6 +130,7 @@ details p{margin:8px 0 0}
       <div class="connect">
         <button class="main" id="usb">Подключить по кабелю</button>
         <button id="ble">Без кабеля, по Bluetooth</button>
+        <a href="#" id="bleAll" class="muted" style="font-size:13px;text-align:center">Не видно в списке? Показать все устройства</a>
       </div>
     </div>
 
@@ -174,6 +175,15 @@ details p{margin:8px 0 0}
         </div>
 
         <div class="card">
+          <h3>Имя в Bluetooth</h3>
+          <div><label for="btname">Так брелок увидят телефоны и компьютеры</label>
+            <input type="text" id="btname" maxlength="18" placeholder="Pip" autocomplete="off"></div>
+          <div class="row"><button class="main" id="saveBt">Сохранить имя</button><span class="saved" id="savedBt">Сохранено</span></div>
+          <p class="muted" id="btNote">До 18 латинских букв или 9 русских. Уже подключённый iPhone может показывать старое имя, пока его
+            не забудут в Настройки → Bluetooth и не подключат заново.</p>
+        </div>
+
+        <div class="card">
           <h3>Уведомления с iPhone</h3>
           <div><label for="privacy">Что видно на экране брелока</label>
             <select id="privacy">
@@ -182,7 +192,7 @@ details p{margin:8px 0 0}
               <option value="2">Выключены: текст не приходит вообще</option>
             </select></div>
           <p class="muted">Коды, пароли и банки брелок не сохраняет ни в каком режиме.</p>
-          <p class="muted"><b style="color:var(--text)">Подключить iPhone:</b> Настройки → Bluetooth → Pip, затем подтверди код на брелоке верхней кнопкой.</p>
+          <p class="muted"><b style="color:var(--text)">Подключить iPhone:</b> Настройки → Bluetooth → <span class="btShown">Pip</span>, затем подтверди код на брелоке верхней кнопкой.</p>
         </div>
 
         <div class="card wide">
@@ -255,7 +265,7 @@ const FEATS = [
   [6, 'Громкие звуки', 'хлопок рядом его пугает'],
 ];
 if (!('serial' in navigator)) $('nobrowser').hidden = false;
-if (!('bluetooth' in navigator)) $('ble').hidden = true;
+if (!('bluetooth' in navigator)) $('ble').hidden = $('bleAll').hidden = true;
 const fw = window.PIP_FIRMWARE;
 $('fwinfo').textContent = fw ? `В панели прошивка ${fw.version} от ${fw.built}.` : 'Файл прошивки не найден (docs/firmware/firmware.js).';
 
@@ -328,10 +338,16 @@ $('usb').onclick = async () => {
   try { await openPort(await navigator.serial.requestPort({filters: [{usbVendorId: 0x303a}]})); }
   catch (e) { if (e.name !== 'NotFoundError') state('Не вышло: ' + e.message, false); }
 };
-$('ble').onclick = async () => {
+/* the keychain is found by its name: "Pip", or the one this browser last saw it under; renamed elsewhere, the link
+   below lists everything nearby */
+const btNames = () => [...new Set(['Pip', localStorage.getItem('pip.btname')].filter(Boolean))];
+$('bleAll').onclick = e => { e.preventDefault(); connectBle(true); };
+$('ble').onclick = () => connectBle(false);
+async function connectBle(all) {
   const SVC = '50495044-4247-4b45-5950-455400000001', RX = '50495044-4247-4b45-5950-455400000002', TX = '50495044-4247-4b45-5950-455400000003';
   try {
-    const dev = await navigator.bluetooth.requestDevice({filters: [{name: 'Pip'}], optionalServices: [SVC]});
+    const dev = await navigator.bluetooth.requestDevice(all ? {acceptAllDevices: true, optionalServices: [SVC]}
+                                                            : {filters: btNames().map(name => ({name})), optionalServices: [SVC]});
     const svc = await (await dev.gatt.connect()).getPrimaryService(SVC);
     const tx = await svc.getCharacteristic(TX);
     ble = await svc.getCharacteristic(RX);
@@ -346,7 +362,7 @@ $('ble').onclick = async () => {
     state('По Bluetooth', true);
     send('config');
   } catch (e) { if (e.name !== 'NotFoundError') state('Bluetooth: ' + e.message, false); }
-};
+}
 setInterval(() => { if ((port || ble) && Date.now() - alive > 4000 && alive) state('Пип не отвечает — переподключи', false); }, 1000);
 
 /* ---------- settings ---------- */
@@ -354,6 +370,7 @@ for (const [f, name, note] of FEATS) $('feats').insertAdjacentHTML('beforeend',
   `<div class="toggle"><div>${name}<small>${note}</small></div><label class="switch"><input type="checkbox" id="f${f}" aria-label="${name}"><span></span></label></div>`);
 $('bright').oninput = e => $('brightOut').textContent = e.target.value + '%';
 function fill() {
+  showBtName(cfg.btname || 'Pip');
   $('power').value = [15, 30, 60, 120, 300, 0].includes(cfg.power) ? cfg.power : 30;
   $('bright').value = cfg.bright; $('brightOut').textContent = cfg.bright + '%';
   $('eco').checked = !!cfg.eco;
@@ -362,6 +379,24 @@ function fill() {
   $('ver').textContent = cfg.ver || '—';
   $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
 }
+function showBtName(name) {
+  $('btname').value = name;
+  document.querySelectorAll('.btShown').forEach(el => el.textContent = name);
+  localStorage.setItem('pip.btname', name); /* to find it by this name over Bluetooth next time */
+}
+const bytes = s => new TextEncoder().encode(s).length;
+$('btname').oninput = e => {
+  const ok = bytes(e.target.value.trim()) <= 18;
+  $('btNote').style.color = ok ? '' : 'var(--bad)';
+  $('saveBt').disabled = !ok;
+};
+$('saveBt').onclick = () => {
+  const name = $('btname').value.replace(/["\\|\n\r]/g, '').trim() || 'Pip';
+  send('btname ' + name);
+  showBtName(name);
+  $('savedBt').classList.add('show');
+  setTimeout(() => $('savedBt').classList.remove('show'), 1500);
+};
 $('power').onchange = e => send('power ' + e.target.value);
 $('bright').onchange = e => send('bright ' + e.target.value);
 $('eco').onchange = e => send('eco ' + (e.target.checked ? 1 : 0));

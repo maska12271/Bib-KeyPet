@@ -46,7 +46,7 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 brightness, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
 pet, settings, bonds - survives). Works as a plain file (`Pip-Windows.bat` / `Pip-Mac.command` / `Pip-Linux.sh` open it
 in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (USB/Bluetooth buttons, or served by
-`tools/pipdebug.py`). Board commands for settings: `power s`,
+`tools/pipdebug.py`). Board commands for settings: `btname <name>` (the Bluetooth name, ≤ 18 bytes, NVS `btname`), `power s`,
 `bright %`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.

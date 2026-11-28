@@ -919,6 +919,43 @@ static void bt_act(int what)
 
 static bool up, quiet; /* the host started; asleep in energy saving: off the air */
 
+/* The name phones and computers list. At most 18 bytes (18 Latin letters, 9 Cyrillic): the advertising packet holds it
+   beside the flags, HID and the appearance, 31 bytes in all. */
+#define BT_NAME_MAX 18
+static char bt_name[BT_NAME_MAX + 1] = "Pip";
+const char *ble_name(void) { return bt_name; }
+
+static void name_clean(char *out, const char *in) /* printable, no quotes (it goes into JSON), trimmed, cut whole letters */
+{
+    char t[64];
+    int n = 0;
+    for (; *in && n < (int)sizeof t - 1; in++)
+        if ((unsigned char)*in >= 0x20 && *in != '"' && *in != '\\' && *in != 0x7F) t[n++] = *in;
+    t[n] = 0;
+    char *s = t;
+    while (*s == ' ') s++;
+    n = (int)strlen(s);
+    if (n > BT_NAME_MAX) {
+        n = BT_NAME_MAX;
+        while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; /* not in the middle of a letter */
+    }
+    while (n > 0 && s[n - 1] == ' ') n--;
+    s[n] = 0;
+    strcpy(out, *s ? s : "Pip");
+}
+
+static void advertise(void);
+
+void ble_set_name(const char *name)
+{
+    name_clean(bt_name, name);
+    ble_svc_gap_device_name_set(bt_name); /* what a connected phone reads */
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) == ESP_OK) nvs_set_str(h, "btname", bt_name), nvs_commit(h), nvs_close(h);
+    if (up) advertise(); /* the new name on the air */
+    ESP_LOGI(TAG, "Bluetooth name: %s", bt_name);
+}
+
 void ble_quiet(bool q)
 {
     if (!up) return;
@@ -934,13 +971,15 @@ void ble_quiet(bool q)
 static void advertise(void)
 {
     if (quiet) return; /* a link that just went down would call us back on air */
-    static const uint8_t adv[] = {2, 0x01, 0x06,          /* flags: general discoverable, LE only */
-                                  3, 0x03, 0x12, 0x18,    /* services: HID */
-                                  3, 0x19, 0xC1, 0x03,    /* appearance: keyboard */
-                                  4, 0x09, 'P', 'i', 'p'}; /* name */
+    uint8_t adv[31] = {2, 0x01, 0x06,       /* flags: general discoverable, LE only */
+                       3, 0x03, 0x12, 0x18, /* services: HID */
+                       3, 0x19, 0xC1, 0x03}; /* appearance: keyboard */
+    size_t n = 11, len = strlen(bt_name);     /* then the name, complete: BT_NAME_MAX keeps it inside the 31 bytes */
+    adv[n++] = (uint8_t)(len + 1), adv[n++] = 0x09;
+    memcpy(adv + n, bt_name, len), n += len;
     uint8_t rsp[18] = {17, 0x15};
     memcpy(rsp + 2, ANCS.value, 16);
-    ble_gap_adv_set_data(adv, sizeof adv);
+    ble_gap_adv_set_data(adv, (int)n);
     ble_gap_adv_rsp_set_data(rsp, sizeof rsp);
     if (ble_gap_adv_active()) return;
     struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
@@ -971,7 +1010,7 @@ static void on_sync(void)
     ble_hs_id_infer_auto(0, &b.own_addr);
     gatt_layout_check();
     advertise();
-    ESP_LOGI(TAG, "advertising as Pip");
+    ESP_LOGI(TAG, "advertising as %s", bt_name);
 }
 
 static void host_task(void *arg)
@@ -1005,7 +1044,14 @@ void ble_start(void)
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_svc_gap_init();
     ble_svc_gatt_init();
-    ble_svc_gap_device_name_set("Pip");
+    nvs_handle_t h;
+    size_t n = sizeof bt_name;
+    if (nvs_open("keypet", NVS_READONLY, &h) == ESP_OK) { /* renamed before: the name it was given */
+        char saved[BT_NAME_MAX + 1];
+        if (nvs_get_str(h, "btname", saved, &n) == ESP_OK) name_clean(bt_name, saved);
+        nvs_close(h);
+    }
+    ble_svc_gap_device_name_set(bt_name);
     ble_svc_gap_device_appearance_set(0x03C1); /* keyboard */
     if (ble_gatts_count_cfg(services) || ble_gatts_add_svcs(services)) ESP_LOGE(TAG, "HID services did not register");
     ble_store_config_init(); /* bonds in NVS: pair once */

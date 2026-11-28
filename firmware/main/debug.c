@@ -180,8 +180,8 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static void config(void) /* @C: everything the settings page shows */
 {
     static char b[256];
-    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"feat\":[",
-                     esp_app_get_description()->version, pip_power_after(), settings_brightness(), pip_eco_on(),
+    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"feat\":[",
+                     esp_app_get_description()->version, ble_name(), pip_power_after(), settings_brightness(), pip_eco_on(),
                      phone_privacy());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
     snprintf(b + n, sizeof b - n, "]}\n");
@@ -190,6 +190,7 @@ static void config(void) /* @C: everything the settings page shows */
 
 static void command(char *line)
 {
+    if (!strncmp(line, "btname ", 7)) { ble_set_name(line + 7); config(); return; } /* the rest of the line, spaces and all */
     char *arg[20];
     int n = 0;
     for (char *t = strtok(line, " \t\r"); t && n < 20; t = strtok(NULL, " \t\r")) arg[n++] = t;

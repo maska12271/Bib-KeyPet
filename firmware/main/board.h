@@ -8,6 +8,8 @@ extern int tz_min;    /* local time zone, minutes east of UTC; the iPhone sets i
 
 void ble_start(void); /* the iPhone link: ANCS notifications and calls, AMS music, CTS time */
 void ble_quiet(bool quiet); /* every link down and no advertising (saving energy while asleep); false: back on air */
+const char *ble_name(void);          /* what phones and computers list it as ("Pip" unless renamed) */
+void ble_set_name(const char *name); /* renamed from the panel: kept in NVS, on the air at once; "" = back to "Pip" */
 void batlog_dump(void (*out)(const char *)); /* the battery log as "@B seq uptime_s mV % flags lit%" rows, then "@B end" */
 void batlog_clear(void);
 

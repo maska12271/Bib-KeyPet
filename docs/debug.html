@@ -208,7 +208,8 @@ $('usb').onclick = async () => {
 };
 $('bt').onclick = async () => {
   try {
-    const dev = await navigator.bluetooth.requestDevice({filters: [{name: 'Pip'}], optionalServices: [SVC]});
+    const names = [...new Set(['Pip', localStorage.getItem('pip.btname')].filter(Boolean))]; /* renamed in the panel */
+    const dev = await navigator.bluetooth.requestDevice({filters: names.map(name => ({name})), optionalServices: [SVC]});
     const srv = await dev.gatt.connect(), svc = await srv.getPrimaryService(SVC);
     const tx = await svc.getCharacteristic(TX);
     bt = await svc.getCharacteristic(RX);
