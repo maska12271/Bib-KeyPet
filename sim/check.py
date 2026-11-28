@@ -270,8 +270,8 @@ ok &= check("maze: top button deals a new one, stays in the app", st["screen"] =
 _, st = run("0.1:H1 0.3:ogames 0.8:B", 1.6)
 ok &= check("games in the list menu: bottom button goes back to the menu, not to Pip", st["screen"] == "menu", st)
 # the dice: pick in the picker (chip at the top), roll, read what they show
-# picker: d4 d6 d8 d10 at y 106 (x 95 187 279 371), d12 d20 d100 at y 214 (x 141 233 325); then how many at y 312
-# (- at 168, + at 298), «бросить» at 362 (at 312 for the d100, which has no count)
+# picker: d4 d6 d8 d10 at y 106 (x 95 187 279 371), d12 d20 d100 at y 214 (x 141 233 325); «бросить» at y 312;
+# the tally under the cup at y 378
 def dice(app, taps, secs=6.0):
     ev, t = f"0.05:H1 0.3:o{app} 0.7:d233,46 0.75:u", 1.1
     for x, y in taps:
@@ -281,29 +281,35 @@ def dice(app, taps, secs=6.0):
 def faces(st):
     m = re.match(r"(\w+):([\d+,]+)=(\d+)$", st["dice"])
     return (m.group(1), [int(v) for v in re.split(r"[+,]", m.group(2))], int(m.group(3))) if m else (None, [], 0)
-st = dice("dice", [(233, 214), (233, 362)])
+st = dice("dice", [(233, 214), (233, 312)])
 kind, vals, total = faces(st)
 ok &= check("dice: pick d20, roll -> one d20 shows 1..20", kind == "1d20" and len(vals) == 1 and 1 <= total <= 20, st["dice"])
-st = dice("dice", [(279, 106), (298, 312), (298, 312), (233, 362)])
-kind, vals, total = faces(st)
-ok &= check("dice: 3d8 -> three values 1..8 and their sum", kind == "3d8" and len(vals) == 3 and all(1 <= v <= 8 for v in vals) and total == sum(vals), st["dice"])
 st = dice("dice", [(325, 214), (233, 312)])
 kind, vals, total = faces(st)
 ok &= check("dice: d100 is a tens die and a units die, 1..100", kind == "d100" and len(vals) == 2 and vals[0] % 10 == 0 and 1 <= total <= 100, st["dice"])
-st = dice("dice", [(371, 106), (298, 312), (233, 362)])
+st = dice("dice", [(371, 106), (233, 312)])
 kind, vals, total = faces(st)
-ok &= check("dice: a d10 counts 1..10 (its 0 is 10)", kind == "2d10" and all(1 <= v <= 10 for v in vals) and total == sum(vals), st["dice"])
-st = dice("dice", [(95, 106), (233, 362)])
+ok &= check("dice: a d10 counts 1..10 (its 0 is 10)", kind == "1d10" and 1 <= total <= 10, st["dice"])
+st = dice("dice", [(95, 106), (233, 312)])
 kind, vals, total = faces(st)
 ok &= check("dice: d4 is read at its top corner, 1..4", kind == "1d4" and 1 <= total <= 4, st["dice"])
 for fps in (10, 14):  # the board on a heavy frame: they must still come to rest
-    out = subprocess.run([sim, "--out", os.path.join(tmp, "slow.png"), "--secs", "12", "--fps", str(fps), "--events", "0.05:H1 0.3:r20,4"],
-                         check=True, capture_output=True, text=True).stdout
-    st = dict(re.findall(r"(\w+)=(\S*)", out.splitlines()[-1]))
-    ok &= check(f"dice: four d20s settle at {fps} frames a second too", st["dice"].startswith("4d20:"), st["dice"])
-_, st = run("0.05:H1 0.3:r20,3", 6.0)
+    for d in ("20", "100"):
+        out = subprocess.run([sim, "--out", os.path.join(tmp, "slow.png"), "--secs", "12", "--fps", str(fps), "--events", f"0.05:H1 0.3:r{d}"],
+                             check=True, capture_output=True, text=True).stdout
+        st = dict(re.findall(r"(\w+)=(\S*)", out.splitlines()[-1]))
+        ok &= check(f"dice: the d{d} settles at {fps} frames a second too", st["dice"].startswith("1d20:" if d == "20" else "d100:"), st["dice"])
+_, st = run("0.05:H1 0.3:r20", 6.0)
 kind, vals, total = faces(st)
-ok &= check("dice: thrown from outside (debug: dice 20 3) -> 3d20", kind == "3d20" and total == sum(vals), st["dice"])
+ok &= check("dice: thrown from outside (debug: dice 20) -> a d20", kind == "1d20" and 1 <= total <= 20, st["dice"])
+# the tally: every throw of this die adds up; a tap on it starts over; another die has its own
+_, st = run("0.05:H1 0.3:odice 0.7:P 4.2:P 7.7:P", 11.0)
+n, s_ = (int(x) for x in st["tally"].split(":"))
+ok &= check("dice: three throws of the d6 -> a tally of 3, sum 3..18", n == 3 and 3 <= s_ <= 18, st["tally"])
+_, st = run("0.05:H1 0.3:odice 0.7:P 4.2:P 7.6:d233,378 7.65:u", 8.0)
+ok &= check("dice: a tap on the tally starts it over", st["tally"] == "0:0", st["tally"])
+_, st = run("0.05:H1 0.3:odice 0.7:P 4.2:d233,46 4.25:u 4.6:d233,214 4.65:u 5.0:d233,312 5.05:u", 9.0)
+ok &= check("dice: another die (d20) starts its own tally", st["tally"].startswith("1:") and st["dice"].startswith("1d20:"), (st["tally"], st["dice"]))
 _, st = run("0.05:H1 0.3:odice 0.7:P", 6.0)
 ok &= check("dice: the top button rolls the d6", re.match(r"1d6:[1-6]=[1-6]$", st["dice"]) is not None, st["dice"])
 _, st = run("0.05:H1 0.3:odice 0.7:d233,46 0.75:u 1.1:B", 1.6)

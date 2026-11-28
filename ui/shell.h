@@ -45,7 +45,8 @@ void apps_init(void);                  /* background work that outlives an open 
 /* the Settings app's link to the device: the host owns the panel's brightness and keeps the settings (firmware: NVS);
    without one (the web simulator) the app keeps brightness itself and saves nothing */
 void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void));
-void apps_dice_roll(int sides, int count); /* open the dice and throw this many of these (debug: dice 20 3) */
+void apps_dice_roll(int sides);           /* open the dice and throw this one (debug: dice 20) */
+const char *apps_dice_tally(void);        /* this die's throws and their sum: "3:27" */
 const char *apps_dice_timing(void);    /* the last roll: frames and the time spent drawing the dice (debug: dicet) */
 const char *apps_dice_report(void);
 const char *apps_reaction_report(void); /* the last try: "243" (ms), "early"; "" none yet */    /* the last roll, e.g. "2d6:3+5=8", "d20adv:7,15=15"; "" while rolling or before */

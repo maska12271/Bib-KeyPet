@@ -1962,8 +1962,8 @@ static void cn_open(lv_obj_t *scr)
 /* Looking down into a cup: x right, y down, d the depth below the rim (into the screen); faces toward you have normals
    with z < 0. Nearer is bigger: scale = (F + D_REST) / (F + d). Each die is a convex polyhedron drawn by hand into its
    own ARGB image while it moves (orthographic, flat-shaded faces with a bevel). The numbers are masks drawn once from
-   the theme's font and mapped onto the faces; the d6 keeps its pips. Pick which die and how many (up to four) in the
-   picker; a shake, a tap or the top button throws. */
+   the theme's font and mapped onto the faces; the d6 keeps its pips. Pick the die in the picker; a shake, a tap or the
+   top button throws. Under the cup: how many throws of this die and their sum (a tap there starts it over). */
 
 #define DIE_H 40.0f      /* px per die unit at rest on the floor */
 #define DIE_R 1.6f       /* every die's corners lie on this sphere, die units */
@@ -1972,7 +1972,7 @@ static void cn_open(lv_obj_t *scr)
 #define CUP_FLOOR 260.0f /* the floor's depth */
 #define D_REST (CUP_FLOOR - DIE_H)
 #define CUP_R 165.0f     /* the wall */
-#define DICE_MAX 4
+#define DICE_MAX 2 /* one die; the d100 is two */
 #define DM_W 72          /* a number's mask */
 #define DM_H 56
 #define THUMB 84         /* a die in the picker */
@@ -2007,14 +2007,15 @@ typedef struct {
 static struct {
     die_t die[DICE_MAX];
     int n;
-    lv_obj_t *scr, *chip, *total, *picker;
+    lv_obj_t *scr, *chip, *picker, *tally, *tally_text, *tally_list;
     lv_timer_t *timer;
     float rest;
     bool pending; /* thrown: the result comes when they all show */
+    int tally_n, tally_sum, tally_kind, hist[4]; /* this die's throws: how many, their sum, the last four (newest last) */
     char report[48], timing[64];
     uint32_t t_throw, steps, draw_ms, rr; /* the last roll: when it was thrown, frames, time drawing; rr: whose turn */
 } dc;
-static struct { int kind, count; } dc_sel = {DK_D6, 1}; /* what the picker last chose: one d6 to start */
+static struct { int kind; } dc_sel = {DK_D6}; /* what the picker last chose: a d6 to start */
 
 static float v3dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static void v3norm(float *a)
@@ -2432,13 +2433,11 @@ static void die_throw(die_t *dd, float dx, float dy)
     dd->phase = DC_FALL;
 }
 
-/* where each one ends up to be read: one big and near, two side by side, three or four on the floor */
+/* where it ends up to be read: one die big and near; the d100's two side by side */
 static void dc_layout(int i, float out[3])
 {
-    static const float two[2][2] = {{-68, 0}, {68, 0}}, three[3][2] = {{-64, -42}, {64, -42}, {0, 68}}, four[4][2] = {{-64, -64}, {64, -64}, {-64, 64}, {64, 64}};
-    const float *p = dc.n == 2 ? two[i] : dc.n == 3 ? three[i] : four[i];
     if (dc.n == 1) out[0] = out[1] = 0, out[2] = 12;
-    else out[0] = p[0], out[1] = p[1], out[2] = dc.n == 2 ? 144 : D_REST;
+    else out[0] = i ? 68.0f : -68.0f, out[1] = 0, out[2] = 144;
 }
 
 static lv_draw_buf_t *shadow_blob(int ss) /* a soft dark disc, made once for each size */
@@ -2530,36 +2529,46 @@ static bool die_step(die_t *dd, float dt) /* true: it moved */
     return false;
 }
 
-static void dc_results(void) /* all of them show: the sum, or the d100 */
+static void dc_tally_show(void) /* «всего 27» over «3 броска: 6+2+19» (the last four, «…» before them) */
 {
-    int v[DICE_MAX], sum = 0;
-    for (int i = 0; i < dc.n; i++) v[i] = die_value(&dc.die[i]), sum += v[i];
-    char t[64] = "";
+    lv_obj_set_flag(dc.tally, LV_OBJ_FLAG_HIDDEN, !dc.tally_n);
+    if (!dc.tally_n) return;
+    char t[32], l[64];
+    snprintf(t, sizeof t, "всего %d", dc.tally_sum);
+    int n = dc.tally_n, k = n % 100, first = n < 4 ? 4 - n : 0;
+    const char *w = k % 10 == 1 && k != 11 ? "бросок" : k % 10 >= 2 && k % 10 <= 4 && (k < 12 || k > 14) ? "броска" : "бросков";
+    int m = snprintf(l, sizeof l, "%d %s: %s", n, w, n > 4 ? "\xE2\x80\xA6" : "");
+    for (int i = first; i < 4; i++) m += snprintf(l + m, sizeof l - m, "%s%d", i > first ? "+" : "", dc.hist[i]);
+    lv_label_set_text(dc.tally_text, th_label(t));
+    lv_label_set_text(dc.tally_list, th_label(l));
+}
+
+static void dc_tally_reset(lv_event_t *e) /* a tap on the tally starts it over */
+{
+    (void)e;
+    dc.tally_n = dc.tally_sum = 0;
+    dc_tally_show();
+    voice_say(VOICE_TICK);
+}
+
+static void dc_results(void) /* it shows: its value (the d100: tens and units), and the tally goes on */
+{
+    int v0 = die_value(&dc.die[0]), total = v0;
     if (dc.die[0].kind == DK_D100) {
-        int total = v[0] * 10 + v[1];
+        int v1 = die_value(&dc.die[1]);
+        total = v0 * 10 + v1;
         total = total ? total : 100;
-        snprintf(dc.report, sizeof dc.report, "d100:%d+%d=%d", v[0] * 10, v[1], total);
-        snprintf(t, sizeof t, "%02d + %d = %d", v[0] * 10, v[1], total);
-    } else {
-        int n = snprintf(dc.report, sizeof dc.report, "%d%s:", dc.n, dk_name[dc.die[0].kind]);
-        for (int i = 0; i < dc.n; i++) n += snprintf(dc.report + n, sizeof dc.report - n, "%s%d", i ? "+" : "", v[i]);
-        snprintf(dc.report + n, sizeof dc.report - n, "=%d", sum);
-        if (dc.n > 1) {
-            int k = 0;
-            for (int i = 0; i < dc.n; i++) k += snprintf(t + k, sizeof t - k, "%s%d", i ? " + " : "", v[i]);
-            snprintf(t + k, sizeof t - k, " = %d", sum);
-        }
-    }
-    lv_label_set_text(dc.total, t);
-    lv_obj_set_style_text_font(dc.total, strlen(t) > 12 ? th->small : th->body, 0); /* four dice: the sum fits the round */
-    lv_obj_set_flag(dc.total, LV_OBJ_FLAG_HIDDEN, !*t);
+        snprintf(dc.report, sizeof dc.report, "d100:%d+%d=%d", v0 * 10, v1, total);
+    } else snprintf(dc.report, sizeof dc.report, "1%s:%d=%d", dk_name[dc.die[0].kind], v0, v0);
+    memmove(dc.hist, dc.hist + 1, sizeof dc.hist - sizeof dc.hist[0]);
+    dc.hist[3] = total, dc.tally_n++, dc.tally_sum += total;
+    dc_tally_show();
 }
 
 static void dc_throw_all(float dx, float dy)
 {
     if (dc.picker) return;
-    for (int i = 0; i < dc.n; i++) die_throw(&dc.die[i], dx, dy), lv_obj_set_style_opa(dc.die[i].img, LV_OPA_COVER, 0);
-    lv_obj_add_flag(dc.total, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < dc.n; i++) die_throw(&dc.die[i], dx, dy);
     dc.report[0] = 0, dc.pending = true;
     dc.t_throw = lv_tick_get(), dc.steps = dc.draw_ms = 0;
 }
@@ -2646,22 +2655,20 @@ static void dc_chip_show(void)
 {
     char t[40];
     int k = dc_sel.kind;
-    if (k == DK_D100) snprintf(t, sizeof t, "d100");
-    else if (dc.n > 1) snprintf(t, sizeof t, "%d%s", dc.n, dk_name[k]);
-    else snprintf(t, sizeof t, "%s", dk_name[k]);
+    snprintf(t, sizeof t, "%s", dk_name[k]);
     lv_label_set_text(lv_obj_get_child(dc.chip, 0), th_label(t)); /* the theme's case, as in the picker */
 }
 
 static void dc_apply(void) /* the dice in the cup for what is picked */
 {
     int k = dc_sel.kind;
-    dc.n = k == DK_D100 ? 2 : dc_sel.count;
+    dc.n = k == DK_D100 ? 2 : 1;
+    if (k != dc.tally_kind) dc.tally_n = dc.tally_sum = 0, dc.tally_kind = k; /* another die: its own tally */
     for (int i = 0; i < DICE_MAX; i++) {
         die_t *dd = &dc.die[i];
         bool on = i < dc.n;
         lv_obj_set_flag(dd->img, LV_OBJ_FLAG_HIDDEN, !on);
         lv_obj_set_flag(dd->shadow, LV_OBJ_FLAG_HIDDEN, !on);
-        lv_obj_set_style_opa(dd->img, LV_OPA_COVER, 0);
         if (!on) continue;
         dd->kind = k, dd->units = k == DK_D100 && i == 1, dd->dirty = true;
         if (dd->phase == DC_FALL) continue;
@@ -2679,8 +2686,8 @@ static void dc_apply(void) /* the dice in the cup for what is picked */
         dd->x = to[0], dd->y = to[1], dd->d = to[2], dd->phase = DC_SHOW;
         die_show(dd, true);
     }
-    lv_obj_add_flag(dc.total, LV_OBJ_FLAG_HIDDEN);
     dc.report[0] = 0, dc.pending = false;
+    dc_tally_show();
     dc_chip_show();
 }
 
@@ -2691,14 +2698,6 @@ static void dc_pick_kind(lv_event_t *e)
     dc_sel.kind = (int)(intptr_t)lv_event_get_user_data(e);
     lv_async_call(dc_pick_refresh, NULL); /* not from inside the object being rebuilt */
 }
-static void dc_pick_count(int d)
-{
-    int c = dc_sel.count + d;
-    dc_sel.count = c < 1 ? 1 : c > DICE_MAX ? DICE_MAX : c;
-    lv_async_call(dc_pick_refresh, NULL);
-}
-static void dc_pick_less(lv_event_t *e) { (void)e; dc_pick_count(-1); }
-static void dc_pick_more(lv_event_t *e) { (void)e; dc_pick_count(1); }
 static void dc_pick_close(bool roll)
 {
     if (!dc.picker) return;
@@ -2708,7 +2707,7 @@ static void dc_pick_close(bool roll)
 }
 static void dc_pick_roll(lv_event_t *e) { (void)e; dc_pick_close(true); }
 
-static void dc_pick_fill(void) /* the dice in two rows; how many; "бросить" */
+static void dc_pick_fill(void) /* the dice in two rows, «бросить» under them */
 {
     lv_obj_t *o = dc.picker;
     int kind = dc_sel.kind;
@@ -2729,16 +2728,7 @@ static void dc_pick_fill(void) /* the dice in two rows; how many; "бросит�
         lv_obj_t *l = th_text(o, th->small, k == kind ? th->text : th->dim, dk_name[k]);
         lv_obj_align(l, LV_ALIGN_TOP_MID, x - SCR / 2, y + 42);
     }
-    int y = 290;
-    if (kind != DK_D100) { /* how many */
-        th_button_at(o, 140, y, 56, "\xE2\x88\x92", false, dc_pick_less);
-        char t[8];
-        snprintf(t, sizeof t, "\xC3\x97 %d", dc_sel.count);
-        lv_obj_align(th_text(o, th->body, th->text, t), LV_ALIGN_TOP_MID, 0, y + 6);
-        th_button_at(o, 270, y, 56, "+", false, dc_pick_more);
-        y += 50;
-    }
-    th_button_at(o, 153, y, 160, th_label("бросить"), true, dc_pick_roll);
+    th_button_at(o, 153, 290, 160, th_label("бросить"), true, dc_pick_roll);
 }
 
 static void dc_pick_open(lv_event_t *e)
@@ -2820,8 +2810,14 @@ static void dc_open(lv_obj_t *scr)
     lv_obj_add_flag(dc.chip, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(dc.chip, dc_pick_open, LV_EVENT_CLICKED, NULL);
     lv_obj_center(th_text(dc.chip, th->small, th->text, ""));
-    dc.total = th_text(scr, th->body, th->text, "");
-    lv_obj_align(dc.total, LV_ALIGN_TOP_MID, 0, 380);
+    /* the tally, under the cup: a tap starts it over */
+    dc.tally = th_box(scr, SCR / 2 - 145, 346, 290, 64, TH_TERMINAL ? 0 : 22, th->panel);
+    lv_obj_add_flag(dc.tally, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(dc.tally, dc_tally_reset, LV_EVENT_CLICKED, NULL);
+    dc.tally_text = th_text(dc.tally, th->body, th->text, "");
+    lv_obj_align(dc.tally_text, LV_ALIGN_TOP_MID, 0, 4);
+    dc.tally_list = th_text(dc.tally, th->small, th->dim, "");
+    lv_obj_align(dc.tally_list, LV_ALIGN_BOTTOM_MID, 0, -6);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE); /* a tap in the cup throws too */
     lv_obj_add_event_cb(scr, dc_tap, LV_EVENT_CLICKED, NULL);
     dc_apply();
@@ -2832,13 +2828,19 @@ static void dc_open(lv_obj_t *scr)
 const char *apps_dice_report(void) { return dc.report; }
 const char *apps_dice_timing(void) { return dc.timing; }
 
-void apps_dice_roll(int sides, int count)
+const char *apps_dice_tally(void)
+{
+    static char t[24];
+    snprintf(t, sizeof t, "%d:%d", dc.tally_n, dc.tally_sum);
+    return t;
+}
+
+void apps_dice_roll(int sides)
 {
     static const int all[DK_COUNT] = {4, 6, 8, 10, 12, 20, 100};
     for (int k = 0; k < DK_COUNT; k++)
         if (all[k] == sides) dc_sel.kind = k;
-    dc_sel.count = count < 1 ? 1 : count > DICE_MAX ? DICE_MAX : count;
-    shell_open("dice");
+    if (strcmp(shell_where(), "dice")) shell_open("dice"); /* already there: the tally goes on */
     dc_apply();
     dc_throw_all(0, 0);
 }

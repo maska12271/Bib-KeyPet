@@ -232,7 +232,7 @@ static void command(char *line)
         else shell_home();
     } else if (!strcmp(c, "open") && n > 1) shell_open(arg[1]);
     else if (!strcmp(c, "home")) shell_home();
-    else if (!strcmp(c, "dice") && n > 2) apps_dice_roll((int)a1, (int)a2); /* dice 20 3: three d20s */
+    else if (!strcmp(c, "dice") && n > 1) apps_dice_roll((int)a1); /* dice 20: throw a d20 */
     else if (!strcmp(c, "btn") && n > 1) shell_button((int)a1), shell_button_up((int)a1); /* a press, let go at once */
     else if (!strcmp(c, "meet")) pip_meet();
     else if (!strcmp(c, "update")) shell_updating(); /* the panel flashes next */

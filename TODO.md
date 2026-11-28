@@ -20,8 +20,9 @@ Sizes are rough: **S** small, **M** medium, **L** large.
 - [x] **Bluetooth name** (S–M): set in the web panel («Имя в Bluetooth»), kept on the keychain; the panel finds it by
   that name. Two keychains: Boba and Biba
 - [x] **Notifications open at once** (S): 0.05 s instead of 3.4 s (app icons are drawn one at a time now)
-- [x] **D&D dice «Кости»** (L): d4, d6, d8, d10, d12, d20, d100 in 3D with numbers, up to four at once, a picker;
-  on the board 27 frames/s for one d20, 17 for three, 16 for four
+- [x] **D&D dice «Кости»** (L): d4, d6, d8, d10, d12, d20, d100 in 3D with numbers, picked in a picker; one die
+  at a time with a running tally of its throws («3 броска: 6+2+19», «всего 27»; a tap starts it over). On the
+  board ~27 frames/s while it rolls
 - [x] **Reaction game «Реакция»** (S): wait for the green, tap; time in ms, best of the sitting
 
 ## Planned
