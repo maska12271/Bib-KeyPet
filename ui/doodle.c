@@ -159,6 +159,8 @@ static float glyph(int icon, float x, float y)
         float r = hypotf(x, y), teeth = 30 + 9 * clamp01((cosf(8 * atan2f(y, x)) - 0.2f) * 2.5f);
         return fmaxf(r - teeth, -(r - 12));
     }
+    case GLYPH_BOLT: /* a lightning bolt: reaction */
+        return fminf(fminf(segment(x, y, 14, -40, -10, 2, 6), segment(x, y, -10, 2, 12, -2, 6)), segment(x, y, 12, -2, -12, 40, 6));
     case GLYPH_SUN: { /* a disc and eight rays */
         float d = hypotf(x, y) - 14;
         for (int i = 0; i < 8; i++) {

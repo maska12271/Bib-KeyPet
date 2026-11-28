@@ -254,7 +254,7 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 2.8:P", 3.2)  # it lands on the games: the second press opens one
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "noise"), st)
-app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "dice2", "dnd"]
+app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -270,8 +270,8 @@ ok &= check("maze: top button deals a new one, stays in the app", st["screen"] =
 _, st = run("0.1:H1 0.3:ogames 0.8:B", 1.6)
 ok &= check("games in the list menu: bottom button goes back to the menu, not to Pip", st["screen"] == "menu", st)
 # the dice: pick in the picker (chip at the top), roll, read what they show
-# picker: d4 d6 d8 d10 at y 106 (x 95 187 279 371), d12 d20 d100 at y 214 (x 141 233 325); then rows centred at 312, 362,
-# 412: how many (- at 168, + at 298), advantage (обычно 121, преим. 233, помеха 345), «бросить» last
+# picker: d4 d6 d8 d10 at y 106 (x 95 187 279 371), d12 d20 d100 at y 214 (x 141 233 325); then how many at y 312
+# (- at 168, + at 298), «бросить» at 362 (at 312 for the d100, which has no count)
 def dice(app, taps, secs=6.0):
     ev, t = f"0.05:H1 0.3:o{app} 0.7:d233,46 0.75:u", 1.1
     for x, y in taps:
@@ -281,27 +281,29 @@ def dice(app, taps, secs=6.0):
 def faces(st):
     m = re.match(r"(\w+):([\d+,]+)=(\d+)$", st["dice"])
     return (m.group(1), [int(v) for v in re.split(r"[+,]", m.group(2))], int(m.group(3))) if m else (None, [], 0)
-st = dice("dice", [(233, 214), (233, 312)])
+st = dice("dice", [(233, 214), (233, 362)])
 kind, vals, total = faces(st)
 ok &= check("dice: pick d20, roll -> one d20 shows 1..20", kind == "1d20" and len(vals) == 1 and 1 <= total <= 20, st["dice"])
-st = dice("dice2", [(279, 106), (298, 312), (298, 312), (233, 362)])
+st = dice("dice", [(279, 106), (298, 312), (298, 312), (233, 362)])
 kind, vals, total = faces(st)
 ok &= check("dice: 3d8 -> three values 1..8 and their sum", kind == "3d8" and len(vals) == 3 and all(1 <= v <= 8 for v in vals) and total == sum(vals), st["dice"])
-st = dice("dnd", [(233, 214), (233, 362), (233, 362)])
-kind, vals, total = faces(st)
-ok &= check("dice: d20 with advantage keeps the higher of two", kind == "d20adv" and len(vals) == 2 and total == max(vals), st["dice"])
-st = dice("dnd", [(233, 214), (345, 362), (233, 362)])
-kind, vals, total = faces(st)
-ok &= check("dice: d20 with disadvantage keeps the lower", kind == "d20dis" and total == min(vals), st["dice"])
-st = dice("dnd", [(325, 214), (233, 312)])
+st = dice("dice", [(325, 214), (233, 312)])
 kind, vals, total = faces(st)
 ok &= check("dice: d100 is a tens die and a units die, 1..100", kind == "d100" and len(vals) == 2 and vals[0] % 10 == 0 and 1 <= total <= 100, st["dice"])
-st = dice("dice2", [(371, 106), (298, 312), (233, 362)])
+st = dice("dice", [(371, 106), (298, 312), (233, 362)])
 kind, vals, total = faces(st)
 ok &= check("dice: a d10 counts 1..10 (its 0 is 10)", kind == "2d10" and all(1 <= v <= 10 for v in vals) and total == sum(vals), st["dice"])
-st = dice("dice", [(95, 106), (233, 312)])
+st = dice("dice", [(95, 106), (233, 362)])
 kind, vals, total = faces(st)
 ok &= check("dice: d4 is read at its top corner, 1..4", kind == "1d4" and 1 <= total <= 4, st["dice"])
+for fps in (10, 14):  # the board on a heavy frame: they must still come to rest
+    out = subprocess.run([sim, "--out", os.path.join(tmp, "slow.png"), "--secs", "12", "--fps", str(fps), "--events", "0.05:H1 0.3:r20,4"],
+                         check=True, capture_output=True, text=True).stdout
+    st = dict(re.findall(r"(\w+)=(\S*)", out.splitlines()[-1]))
+    ok &= check(f"dice: four d20s settle at {fps} frames a second too", st["dice"].startswith("4d20:"), st["dice"])
+_, st = run("0.05:H1 0.3:r20,3", 6.0)
+kind, vals, total = faces(st)
+ok &= check("dice: thrown from outside (debug: dice 20 3) -> 3d20", kind == "3d20" and total == sum(vals), st["dice"])
 _, st = run("0.05:H1 0.3:odice 0.7:P", 6.0)
 ok &= check("dice: the top button rolls the d6", re.match(r"1d6:[1-6]=[1-6]$", st["dice"]) is not None, st["dice"])
 _, st = run("0.05:H1 0.3:odice 0.7:d233,46 0.75:u 1.1:B", 1.6)
@@ -394,6 +396,14 @@ _, st = run("0.05:H1 0.2:P 0.6:d233,330 0.65:m233,250 0.7:m233,180 0.8:u 1.7:d23
 ok &= check("list: pulled down from further down only scrolls", st["screen"] == "menu", st)
 _, st = run("0.05:H1 0.3:ocare 0.6:d378,366 0.65:u", 1.0)
 ok &= check("care: the mute is kept too", (st["vol"], st["saves"]) == ("0", "1"), st)
+
+# the reaction game: a press before the green is too soon; after it, the time is the result
+_, st = run("0.05:H1 0.3:oreaction 0.6:d233,233 0.65:u 0.8:d233,233 0.85:u", 1.2)
+ok &= check("reaction: a tap before the green -> too soon", st["rt"] == "early", st["rt"])
+_, st = run("0.05:H1 0.3:oreaction 0.6:P 5.6:P", 6.0)
+ok &= check("reaction: the top button after the green -> a time in ms", st["rt"].isdigit() and 0 < int(st["rt"]) < 4100, st["rt"])
+_, st = run("0.05:H1 0.3:oreaction 0.6:P 5.6:P 5.8:B", 6.2)
+ok &= check("reaction: the bottom button leaves", st["screen"] == "menu", st["screen"])
 
 # the iPhone (a fake one): pairing, the banner, calls, music and the camera send the right commands back
 _, st = run("0.1:H3 0.2:L1", 0.6)
