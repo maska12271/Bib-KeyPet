@@ -82,6 +82,8 @@ static int bright = 80; /* the panel's full brightness, % */
 static volatile bool bright_changed; /* the panel task applies it */
 int settings_brightness(void) { return bright; }
 void settings_bright(int pct) { bright = pct < 10 ? 10 : pct > 100 ? 100 : pct, bright_changed = true; }
+static volatile int bright_force = -1; /* shown for now over the owner's own, never kept: the torch, the night */
+static void settings_bright_force(int pct) { bright_force = pct, bright_changed = true; }
 
 void settings_save(void)
 {
@@ -95,6 +97,7 @@ void settings_save(void)
     nvs_set_u8(h, "eco", pip_eco_on());
     nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
     nvs_set_str(h, "left", shell_shortcut()); /* the app a flick left on Pip opens */
+    nvs_set_u8(h, "night", apps_night_on()), nvs_set_u8(h, "nfrom", (uint8_t)apps_night_from()), nvs_set_u8(h, "nto", (uint8_t)apps_night_to());
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
     nvs_commit(h);
     nvs_close(h);
@@ -115,6 +118,9 @@ static void settings_load(void)
         char left[16];
         size_t n = sizeof left;
         if (nvs_get_str(h, "left", left, &n) == ESP_OK) shell_set_shortcut(left);
+        uint8_t nt, nf, nto;
+        if (nvs_get_u8(h, "night", &nt) == ESP_OK && nvs_get_u8(h, "nfrom", &nf) == ESP_OK && nvs_get_u8(h, "nto", &nto) == ESP_OK)
+            apps_night(nt, nf, nto);
         nvs_close(h);
     }
 }
@@ -572,7 +578,7 @@ static void panel_task(void *arg)
             if (!panel_lit) brightness(0), esp_lcd_panel_disp_on_off(lcd_panel, false);
             else {
                 if (!was) esp_lcd_panel_disp_on_off(lcd_panel, true);
-                brightness(bright * panel_lit / 100);
+                brightness((bright_force >= 0 ? bright_force : bright) * panel_lit / 100);
             }
             ESP_LOGI(TAG, "screen %s", !panel_lit ? "off" : panel_lit < 100 ? "dimmed" : "on");
         }
@@ -792,7 +798,7 @@ void app_main(void)
     lv_rand_set_seed(esp_random());
     privacy_load();
     settings_load();
-    apps_settings_host(settings_brightness, settings_bright, settings_save); /* the Settings app changes them too */
+    apps_settings_host(settings_brightness, settings_bright, settings_save, settings_bright_force); /* the settings panel changes them too */
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);

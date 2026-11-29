@@ -77,6 +77,60 @@ lv_draw_buf_t *shell_icon(int icon) /* just this one: an app's offline page must
 int64_t shell_local_time(void) { return sh.now + (int64_t)sh.tz * 60; }
 
 static struct { int pct; bool charging; } bat = {-1, false};
+
+/* Over everything for a few seconds (a tap closes it): «мало заряда» at 20, 10 and 5 % on the way down, once each, and
+   the charge when the cable goes in. Both wake the screen. */
+static struct { lv_obj_t *o; lv_timer_t *t; const char *kind; int warned; } bo = {.warned = 101};
+
+static void bo_hide(void)
+{
+    if (bo.t) lv_timer_delete(bo.t), bo.t = NULL;
+    if (bo.o) lv_obj_delete_async(bo.o), bo.o = NULL; /* maybe from its own tap */
+    bo.kind = NULL;
+}
+static void bo_timeout(lv_timer_t *t) { (void)t; bo.t = NULL; bo_hide(); } /* a one-shot timer: it goes by itself */
+static void bo_tap(lv_event_t *e) { (void)e; bo_hide(); }
+static void bo_fill_exec(void *o, int32_t v) { lv_obj_set_width(o, v); }
+
+static void bo_show(bool charging, int pct)
+{
+    bo_hide();
+    pip_wake();
+    uint32_t col = charging ? 0x30D158 : pct <= 10 ? 0xFF453A : 0xFF9F0A;
+    lv_obj_t *o = bo.o = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, SCR, SCR);
+    lv_obj_set_style_bg_color(o, lv_color_hex(th->bg), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); /* swallows touches: a tap closes it, nothing under it */
+    lv_obj_add_event_cb(o, bo_tap, LV_EVENT_CLICKED, NULL);
+    /* a big battery: its body, the nub, the fill growing to the charge */
+    lv_obj_t *body = th_box(o, SCR / 2 - 94, 112, 176, 76, 16, th->bg);
+    lv_obj_set_style_border_width(body, 5, 0);
+    lv_obj_set_style_border_color(body, lv_color_hex(0x8E8E93), 0);
+    th_box(o, SCR / 2 + 86, 136, 10, 28, 4, 0x8E8E93);
+    int full = 176 - 2 * 12, w = full * (pct < 0 ? 0 : pct > 100 ? 100 : pct) / 100;
+    lv_obj_t *fill = th_box(o, SCR / 2 - 94 + 12, 124, w < 6 ? 6 : w, 52, 8, col);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, fill);
+    lv_anim_set_exec_cb(&a, bo_fill_exec);
+    lv_anim_set_values(&a, 6, w < 6 ? 6 : w);
+    lv_anim_set_duration(&a, 600);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+    if (charging) lv_obj_align(th_text(o, th->body, 0xFFFFFF, LV_SYMBOL_CHARGE), LV_ALIGN_TOP_MID, -6, 132);
+    char t[8];
+    lv_snprintf(t, sizeof t, "%d%%", pct);
+    th_text_at(o, th->digits, col, t, -1, 206);
+    lv_obj_t *l = th_text(o, th->small, th->dim, th_label(charging ? "заряжается" : pct <= 5 ? "почти разряжен\nподключи зарядку" : "мало заряда\nподключи зарядку"));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 326);
+    bo.kind = charging ? "charging" : "lowbat";
+    bo.t = lv_timer_create(bo_timeout, charging ? 3500 : 5000, NULL);
+    lv_timer_set_repeat_count(bo.t, 1);
+    voice_say(charging ? VOICE_HAPPY : VOICE_SAD);
+}
 static void bat_show(void)
 {
     if (!sh.bat) return;
@@ -96,9 +150,20 @@ static void bat_show(void)
 }
 void shell_battery(int percent, bool charging)
 {
+    bool first = bat.pct < 0, plugged = !first && percent >= 0 && charging && !bat.charging;
     bool changed = percent != bat.pct || charging != bat.charging;
     bat.pct = percent, bat.charging = charging, pip_battery(percent, charging);
     if (changed) bat_show();
+    if (percent < 0) return;
+    /* the warnings, once each on the way down; charging, or at power-on, only the next step down is still to come */
+    static const int steps[3] = {20, 10, 5};
+    int at = 101;
+    for (int k = 0; k < 3; k++)
+        if (percent <= steps[k]) at = steps[k];
+    if (charging || first) bo.warned = at;
+    else if (percent > 25) bo.warned = 101;
+    else if (at < bo.warned) bo.warned = at, bo_show(false, percent);
+    if (plugged) bo_show(true, percent);
 }
 int shell_battery_level(bool *charging)
 {
@@ -116,6 +181,7 @@ int shell_menu_style(void) { return sh.style; }
 
 const char *shell_where(void)
 {
+    if (bo.kind) return bo.kind; /* the battery's screen over everything */
     const char *over = phone_where(); /* a call, the pairing or a banner on top */
     if (over) return over;
     lv_obj_t *a = lv_screen_active();

@@ -44,7 +44,13 @@ extern const int app_total;
 void apps_init(void);                  /* background work that outlives an open app (the timer) */
 /* the Settings app's link to the device: the host owns the panel's brightness and keeps the settings (firmware: NVS);
    without one (the web simulator) the app keeps brightness itself and saves nothing */
-void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void));
+void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void), void (*force)(int pct));
+    /* force: show this % for now, never kept (-1: the owner's own again): the torch's full, the night's dim */
+void apps_night(bool on, int from, int to); /* night mode by the hour: from..to (wrapping midnight), kept by the host */
+bool apps_night_on(void);
+int apps_night_from(void);
+int apps_night_to(void);
+bool apps_night_now(void);                  /* it is night now: dim, silent, no pop-ups */
 void apps_dice_roll(int sides);           /* open the dice and throw this one (debug: dice 20) */
 const char *apps_dice_tally(void);        /* this die's throws and their sum: "3:27" */
 const char *apps_dice_timing(void);    /* the last roll: frames and the time spent drawing the dice (debug: dicet) */

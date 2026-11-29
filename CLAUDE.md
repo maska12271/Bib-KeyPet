@@ -55,7 +55,10 @@ The device's own settings (apps.c `qs_*`, a phone-like control centre pulled dow
 `apps[]`, not in the menu) change brightness and volume (NVS `vol`) by sliders, eco, the sleep timer, Pip's voice
 (`PIP_F_VOICE`) and do-not-disturb (notification privacy off);
 it reaches the host through `apps_settings_host()` (main.c, and a pretend one in sim/main.c: `bright= vol= sleep= saves=`
-in the pipsim status). `pm` dumps who holds the chip awake. Energy saving (`pip_eco`): ≤20 fps, no tilt in the gaze, no breath/bang listening (main.c closes the mic when `pip_mic_wanted()`
+in the pipsim status). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
+night mode's 20 % (`apps_night`, NVS `night`/`nfrom`/`nto`, debug `night 1 23 7`: dim, `voice_mute`, `phone_hush`);
+pipsim prints `bnow= night=`. The shell's battery screens (`bo_show`: low at 20/10/5 %, charging on plug-in) show as
+`screen=lowbat|charging`. `pm` dumps who holds the chip awake. Energy saving (`pip_eco`): ≤20 fps, no tilt in the gaze, no breath/bang listening (main.c closes the mic when `pip_mic_wanted()`
 is false), BLE off the air while the screen sleeps (`ble_quiet`). `bat [clear]` dumps the battery log (`@B`, a row a minute
 in the `storage` partition at 64 KB) — the panel's dev tab saves it as CSV, for measuring what a charge lasts.
 

@@ -24,6 +24,11 @@ Sizes are rough: **S** small, **M** medium, **L** large.
   at a time with a running tally of its throws («3 броска: 6+2+19», «всего 27»; a tap starts it over). On the
   board ~27 frames/s while it rolls
 - [x] **Reaction game «Реакция»** (S): wait for the green, tap; time in ms, best of the sitting
+- [x] **Battery screens** (S): «мало заряда» at 20, 10 and 5 % (once each, wakes the screen); a charging screen when
+  the cable goes in
+- [x] **Night mode** (S–M): the moon in the settings; 23:00–07:00 by default (hours on the web panel): screen at
+  20 %, no sound, no notification pop-ups (they are still kept). Dragging the brightness undoes the dim till morning
+- [x] **Torch** (S): the screen at full brightness while it is open; dragging never closes it, a level bar shows
 
 ## Planned
 
@@ -47,7 +52,6 @@ Sizes are rough: **S** small, **M** medium, **L** large.
 - [ ] `docs/firmware/firmware.js` is still the original author's 1.1.0: the panel's «Прошить» button would put it
   back over this version. Rebuild it from this code (`tools/release.sh` is bash: needs a Windows way), or remove
   the button (S)
-- [ ] Nothing of today's work is committed or pushed to GitHub yet
 
 ## Ideas (not decided)
 
@@ -66,8 +70,6 @@ Two Pips
 - [ ] Each Pip its own eye colour, so Boba and Biba look different (S–M)
 
 Everyday
-- [ ] Low battery warning, and a charging screen with the percentage (S–M)
-- [ ] Night mode: from a set hour dim the screen, mute, do not disturb; Pip sleeps (S–M)
 - [ ] Alarm clock using the speaker; Pip wakes up with you (M)
 - [ ] Pomodoro mode in the timer, with Pip reacting to work and breaks (S–M)
 - [ ] Daily steps goal: Pip asks for a walk and is happy when it is reached (steps are counted already) (S–M)

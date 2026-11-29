@@ -28,11 +28,15 @@ static int own_bright = 80;
 static int own_brightness(void) { return own_bright; }
 static void own_set_brightness(int pct) { own_bright = pct; }
 static void no_save(void) {}
-static struct { int (*bright)(void); void (*set_bright)(int); void (*save)(void); } host = {own_brightness, own_set_brightness, no_save};
+static void no_force(int pct) { (void)pct; }
+static struct { int (*bright)(void); void (*set_bright)(int); void (*save)(void); void (*force)(int); } host = {own_brightness, own_set_brightness, no_save, no_force};
 
-void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void))
+static int bright_forced = -2; /* what the panel was last told to show over the owner's own (-1: nothing; -2: not told yet) */
+
+void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void), void (*force)(int pct))
 {
-    host.bright = brightness, host.set_bright = set_brightness, host.save = save;
+    host.bright = brightness, host.set_bright = set_brightness, host.save = save, host.force = force;
+    bright_forced = -2; /* tell the new host */
 }
 
 static struct tm local_now(void)
@@ -45,6 +49,47 @@ static struct tm local_now(void)
 
 static const char *const WD[] = {"вс", "пн", "вт", "ср", "чт", "пт", "сб"};
 static const char *const MON[] = {"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"};
+
+/* ================= night: from a set hour the screen dims, sounds and notification pop-ups stop ================= */
+/* By the local clock (the iPhone's). Notifications are still kept in their list. Dragging the brightness slider at night
+   undoes the dimming until morning. The torch holds the panel at full whatever the hour. */
+
+#define NIGHT_BRIGHT 20
+static struct { bool on, now, dim_off; int from, to; } night = {false, false, false, 23, 7};
+static bool torch_lit;
+
+static void bright_apply(void) /* the torch's full, the night's dim, or the owner's own */
+{
+    int f = torch_lit ? 100 : night.now && !night.dim_off && host.bright() > NIGHT_BRIGHT ? NIGHT_BRIGHT : -1;
+    if (f != bright_forced) bright_forced = f, host.force(f);
+}
+
+static bool night_hour(int h)
+{
+    if (night.from == night.to) return false;
+    return night.from < night.to ? h >= night.from && h < night.to : h >= night.from || h < night.to;
+}
+
+static void night_check(lv_timer_t *t)
+{
+    (void)t;
+    time_t now = (time_t)shell_local_time();
+    struct tm tm;
+    gmtime_r(&now, &tm);
+    bool n = night.on && night_hour(tm.tm_hour);
+    if (n != night.now) night.now = n, night.dim_off = false, voice_mute(n), phone_hush(n);
+    bright_apply();
+}
+
+void apps_night(bool on, int from, int to)
+{
+    night.on = on, night.from = from < 0 ? 0 : from > 23 ? 23 : from, night.to = to < 0 ? 0 : to > 23 ? 23 : to;
+    night_check(NULL);
+}
+bool apps_night_on(void) { return night.on; }
+int apps_night_from(void) { return night.from; }
+int apps_night_to(void) { return night.to; }
+bool apps_night_now(void) { return night.now; }
 
 /* ================= clock: one face per theme ================= */
 
@@ -420,13 +465,33 @@ static void timer_close(void)
 }
 
 /* ================= torch: the whole AMOLED as a lamp; tap for colour, drag up/down for brightness ================= */
+/* The panel goes to full while it is open (back to the owner's own after). Vertical drags are its own: they never close
+   it; a bar at the edge and the level in the middle show while the finger is down. The bottom button leaves. */
 
 static struct {
-    lv_obj_t *scr, *hint;
+    lv_obj_t *scr, *hint, *bar, *bar_fill, *pct;
     int color;
     float level;
-    int32_t drag_y;
+    int32_t drag_y, press_y;
+    bool moved;
 } tc = {.level = 1};
+
+static void torch_bar(void) /* the level: the bar fills from the bottom, the number in the middle */
+{
+    int h = (int)lroundf(196 * tc.level);
+    lv_obj_set_height(tc.bar_fill, h);
+    lv_obj_set_y(tc.bar_fill, 200 - 2 - h);
+    lv_label_set_text_fmt(tc.pct, "%d%%", (int)lroundf(tc.level * 100));
+}
+static void torch_shown(bool on) /* the bar and the number: at once with the finger, fading after it */
+{
+    lv_obj_t *const o[2] = {tc.bar, tc.pct};
+    for (int i = 0; i < 2; i++) {
+        lv_anim_delete(o[i], NULL);
+        if (on) lv_obj_set_style_opa(o[i], LV_OPA_COVER, 0);
+        else lv_obj_fade_out(o[i], 300, 700);
+    }
+}
 
 static void torch_paint(void)
 {
@@ -442,12 +507,16 @@ static void torch_input(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    if (code == LV_EVENT_PRESSED) tc.drag_y = p.y;
+    if (code == LV_EVENT_PRESSED) tc.drag_y = tc.press_y = p.y, tc.moved = false;
     else if (code == LV_EVENT_PRESSING) {
+        if (abs(p.y - tc.press_y) > 10 && !tc.moved) tc.moved = true, torch_shown(true);
+        if (!tc.moved) return;
         tc.level = fmaxf(0.15f, fminf(1, tc.level - (p.y - tc.drag_y) / 300.0f));
         tc.drag_y = p.y;
         torch_paint();
-    } else if (code == LV_EVENT_SHORT_CLICKED) {
+        torch_bar();
+    } else if (code == LV_EVENT_RELEASED && tc.moved) torch_shown(false);
+    else if (code == LV_EVENT_SHORT_CLICKED && !tc.moved) { /* a tap, not the end of a drag */
         tc.color = (tc.color + 1) % 3;
         torch_paint();
     }
@@ -457,12 +526,24 @@ static void torch_open(lv_obj_t *scr)
 {
     tc.scr = scr;
     torch_paint();
-    tc.hint = th_text(scr, th->small, 0x777777, "тап — цвет\nвверх/вниз — яркость");
-    lv_obj_center(tc.hint);
-    lv_obj_fade_out(tc.hint, 600, 1800);
+    tc.bar = th_box(scr, 414, 133, 16, 200, 8, 0x000000);
+    lv_obj_set_style_bg_opa(tc.bar, LV_OPA_20, 0);
+    tc.bar_fill = th_box(tc.bar, 2, 0, 12, 0, 6, 0x000000);
+    lv_obj_set_style_bg_opa(tc.bar_fill, LV_OPA_70, 0);
+    tc.pct = th_text(scr, th->body, 0x000000, "");
+    lv_obj_center(tc.pct);
+    lv_obj_set_style_opa(tc.bar, LV_OPA_TRANSP, 0), lv_obj_set_style_opa(tc.pct, LV_OPA_TRANSP, 0);
+    torch_bar();
+    tc.hint = th_text(scr, th->small, 0x777777, "тап — цвет\nвверх/вниз — яркость\nнижняя кнопка — выход");
+    lv_obj_set_style_text_align(tc.hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(tc.hint, LV_ALIGN_CENTER, 0, 90);
+    lv_obj_fade_out(tc.hint, 600, 2200);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, torch_input, LV_EVENT_ALL, NULL);
+    torch_lit = true, bright_apply();
 }
+
+static void torch_close(void) { torch_lit = false, bright_apply(); }
 
 /* ================= Pip: needs, feed and play; the meters follow the theme ================= */
 
@@ -1223,10 +1304,10 @@ static void nz_open(lv_obj_t *scr)
 #define QS_W 96   /* a slider */
 #define QS_H 160
 #define QS_Y 88
-#define QS_TILE 64 /* a toggle, and its row */
+#define QS_TILE 60 /* a toggle, and its row */
 #define QS_TILE_Y 266
 enum { QS_BRIGHT, QS_VOL };
-enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_TILES };
+enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_TILES };
 static const int qs_sleeps[] = {15, 30, 60, 120, 300, 0}; /* the panel's choices too; 0: never */
 static struct {
     lv_obj_t *fill[2], *icon[2], *tile[QS_TILES], *ink[QS_TILES], *caption, *clock;
@@ -1276,7 +1357,11 @@ static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finge
     lv_indev_get_point(lv_indev_active(), &p);
     if (c == LV_EVENT_PRESSED) { qs.from = qs_level(s), qs.y0 = p.y; return; }
     float f = fminf(1, fmaxf(0, qs.from + (float)(qs.y0 - p.y) / QS_H));
-    if (s == QS_BRIGHT) host.set_bright((int)lroundf(10 + f * 90)); /* the panel follows the finger */
+    if (s == QS_BRIGHT) { /* the panel follows the finger (at night too: the dim is off till morning) */
+        host.set_bright((int)lroundf(10 + f * 90));
+        night.dim_off = night.now;
+        bright_apply();
+    }
     else voice_set_volume(f < 0.03f ? 0 : f);
     qs_slider_show(s);
     char t[16];
@@ -1300,7 +1385,8 @@ static const char *qs_sleep_text(int secs, bool short_form)
 
 static bool qs_on(int t)
 {
-    return t == QS_ECO ? pip_eco_on() : t == QS_VOICE ? pip_feature_on(PIP_F_VOICE) : t == QS_DND ? phone_privacy() == PHONE_PRIV_OFF : false;
+    return t == QS_ECO ? pip_eco_on() : t == QS_VOICE ? pip_feature_on(PIP_F_VOICE) : t == QS_DND ? phone_privacy() == PHONE_PRIV_OFF
+         : t == QS_NIGHT ? night.on : false;
 }
 
 static void qs_tile_show(int t)
@@ -1317,6 +1403,7 @@ static void qs_tap(lv_event_t *e)
     int t = (int)(intptr_t)lv_event_get_user_data(e);
     if (t == QS_ECO) pip_eco(!pip_eco_on());
     else if (t == QS_VOICE) pip_feature(PIP_F_VOICE, !pip_feature_on(PIP_F_VOICE));
+    else if (t == QS_NIGHT) apps_night(!night.on, night.from, night.to);
     else if (t == QS_DND) {
         int p = phone_privacy();
         if (p == PHONE_PRIV_OFF) phone_set_privacy(qs.dnd_was ? qs.dnd_was - 1 : PHONE_PRIV_HIDE);
@@ -1328,8 +1415,10 @@ static void qs_tap(lv_event_t *e)
     }
     host.save();
     qs_tile_show(t);
-    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить"};
-    qs_say(what[t], t == QS_SLEEP ? qs_sleep_text(pip_power_after(), false) : qs_on(t) ? "вкл" : "выкл");
+    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить", "Ночью"};
+    char hours[24];
+    snprintf(hours, sizeof hours, "%02d:00\xE2\x80\x93%02d:00", night.from, night.to);
+    qs_say(what[t], t == QS_SLEEP ? qs_sleep_text(pip_power_after(), false) : t == QS_NIGHT && night.on ? hours : qs_on(t) ? "вкл" : "выкл");
 }
 
 static void qs_clock(lv_timer_t *t)
@@ -1416,13 +1505,13 @@ static void qs_open(lv_obj_t *scr)
         lv_obj_align(qs.icon[s], LV_ALIGN_BOTTOM_MID, 0, -16);
         qs_slider_show(s);
     }
-    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF};
+    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON};
     for (int t = 0; t < QS_TILES; t++) {
-        int cx = SCR / 2 + (t * 2 - 3) * 38; /* 76 px apart */
+        int cx = SCR / 2 + (t - 2) * 70; /* 70 px apart */
         lv_obj_t *b = qs.tile[t] = th_box(scr, cx - QS_TILE / 2, QS_TILE_Y, QS_TILE, QS_TILE, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, well);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b, qs_tap, LV_EVENT_CLICKED, (void *)(intptr_t)t);
-        qs.ink[t] = t == QS_SLEEP ? th_text(b, th->small, th->text, "") : qs_glyph(b, tile_glyphs[t], 32, th->text);
+        qs.ink[t] = t == QS_SLEEP ? th_text(b, th->small, th->text, "") : qs_glyph(b, tile_glyphs[t], 30, th->text);
         lv_obj_center(qs.ink[t]);
         qs_tile_show(t);
     }
@@ -2855,7 +2944,8 @@ const app_t apps[] = {
      .button = timer_button, .awake = true, .horizontal = true},
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .color = 0xFF4245, .open = sw_open, .close = sw_close,
      .button = sw_button, .awake = true},
-    {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .awake = true},
+    {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .close = torch_close,
+     .awake = true, .vertical = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .color = 0xDB34F2, .open = games_open},
     {.id = "music", .name = "Музыка", .icon = ICON_MUSIC, .color = 0xFF375F, .open = phone_music_open, .close = phone_music_close,
      .button = phone_music_button, .vertical = true, .horizontal = true},
@@ -2889,4 +2979,8 @@ const app_t apps[] = {
 const int app_total = sizeof apps / sizeof apps[0];
 const int app_count = app_total - 9; /* the games (7), the settings and the notifications are not in the menu */
 
-void apps_init(void) { lv_timer_create(timer_watch, 250, NULL); }
+void apps_init(void)
+{
+    lv_timer_create(timer_watch, 250, NULL);
+    lv_timer_create(night_check, 1000, NULL); /* the night begins and ends by the clock */
+}

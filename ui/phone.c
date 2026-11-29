@@ -655,6 +655,9 @@ void phone_set_privacy(int mode)
     if (nt.scr) nt.detail = false, nt_build();
 }
 
+static bool hush;
+void phone_hush(bool h) { hush = h; }
+
 void phone_note(uint32_t uid, const char *app, const char *title, const char *text, int hour, int min, bool quiet)
 {
     if (privacy == PHONE_PRIV_OFF) return;
@@ -665,7 +668,7 @@ void phone_note(uint32_t uid, const char *app, const char *title, const char *te
         if (ph.n < MAX_NOTES) ph.n++;
         i = 0;
         if (nt.scr && !nt.detail) nt.focus = nt.focus + 1 < ph.n ? nt.focus + 1 : nt.focus; /* keep the same one in focus */
-        if (!quiet) pip_note();
+        if (!quiet && !hush) pip_note();
     }
     note_t *n = &ph.notes[i];
     n->uid = uid, n->hour = (uint8_t)hour, n->min = (uint8_t)min, n->unread = true;
@@ -675,7 +678,7 @@ void phone_note(uint32_t uid, const char *app, const char *title, const char *te
     copy(n->text, sizeof n->text, n->secret ? "" : text);
     drawable_only(n->app), drawable_only(n->title), drawable_only(n->text);
     if (nt.scr) { if (!nt.detail) nt_build(); }
-    else if (!quiet && !ph.call_o && !ph.pair_o) banner_show(n);
+    else if (!quiet && !hush && !ph.call_o && !ph.pair_o) banner_show(n);
 }
 
 void phone_note_gone(uint32_t uid)

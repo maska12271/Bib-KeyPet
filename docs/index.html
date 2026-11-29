@@ -184,6 +184,15 @@ details p{margin:8px 0 0}
         </div>
 
         <div class="card">
+          <h3>Ночной режим</h3>
+          <div class="toggle"><div>Включать ночью<small>экран тусклый (20%), звуки выключены, уведомления не всплывают, но сохраняются</small></div>
+            <label class="switch"><input type="checkbox" id="night" aria-label="Ночной режим"><span></span></label></div>
+          <div class="row"><div style="flex:1"><label for="nfrom">С</label><select id="nfrom"></select></div>
+            <div style="flex:1"><label for="nto">До</label><select id="nto"></select></div></div>
+          <p class="muted">Время берётся с подключённого iPhone: без него брелок не знает, который час. Включить и выключить можно и на самом брелоке: свайп вниз по Пипу, луна.</p>
+        </div>
+
+        <div class="card">
           <h3>Уведомления с iPhone</h3>
           <div><label for="privacy">Что видно на экране брелока</label>
             <select id="privacy">
@@ -371,6 +380,7 @@ for (const [f, name, note] of FEATS) $('feats').insertAdjacentHTML('beforeend',
 $('bright').oninput = e => $('brightOut').textContent = e.target.value + '%';
 function fill() {
   showBtName(cfg.btname || 'Pip');
+  if (cfg.night) { $('night').checked = !!cfg.night[0]; $('nfrom').value = cfg.night[1]; $('nto').value = cfg.night[2]; }
   $('power').value = [15, 30, 60, 120, 300, 0].includes(cfg.power) ? cfg.power : 30;
   $('bright').value = cfg.bright; $('brightOut').textContent = cfg.bright + '%';
   $('eco').checked = !!cfg.eco;
@@ -397,6 +407,11 @@ $('saveBt').onclick = () => {
   $('savedBt').classList.add('show');
   setTimeout(() => $('savedBt').classList.remove('show'), 1500);
 };
+for (const id of ['nfrom', 'nto'])
+  for (let h = 0; h < 24; h++) $(id).insertAdjacentHTML('beforeend', `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`);
+$('nfrom').value = 23; $('nto').value = 7;
+const sendNight = () => send(`night ${$('night').checked ? 1 : 0} ${$('nfrom').value} ${$('nto').value}`);
+for (const id of ['night', 'nfrom', 'nto']) $(id).onchange = sendNight;
 $('power').onchange = e => send('power ' + e.target.value);
 $('bright').onchange = e => send('bright ' + e.target.value);
 $('eco').onchange = e => send('eco ' + (e.target.checked ? 1 : 0));

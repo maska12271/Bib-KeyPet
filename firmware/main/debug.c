@@ -180,9 +180,9 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static void config(void) /* @C: everything the settings page shows */
 {
     static char b[256];
-    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"feat\":[",
+    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"night\":[%d,%d,%d],\"feat\":[",
                      esp_app_get_description()->version, ble_name(), pip_power_after(), settings_brightness(), pip_eco_on(),
-                     phone_privacy());
+                     phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
     snprintf(b + n, sizeof b - n, "]}\n");
     put(b);
@@ -232,6 +232,8 @@ static void command(char *line)
         else shell_home();
     } else if (!strcmp(c, "open") && n > 1) shell_open(arg[1]);
     else if (!strcmp(c, "home")) shell_home();
+    else if (!strcmp(c, "night") && n > 1) /* night 1 23 7: on, from 23:00 to 07:00 */
+        apps_night(a1 != 0, n > 2 ? (int)a2 : apps_night_from(), n > 3 ? atoi(arg[3]) : apps_night_to()), settings_save();
     else if (!strcmp(c, "dice") && n > 1) apps_dice_roll((int)a1); /* dice 20: throw a d20 */
     else if (!strcmp(c, "btn") && n > 1) shell_button((int)a1), shell_button_up((int)a1); /* a press, let go at once */
     else if (!strcmp(c, "meet")) pip_meet();
