@@ -91,6 +91,10 @@ class MainActivity : FlutterActivity() {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
                     result.success(null)
                 }
+                "night" -> {
+                    PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
+                    result.success(status())
+                }
                 "checkReleases" -> { PipReleases.check(true); result.success(null) }
                 "updatePip" -> { PipReleases.updatePip(); result.success(null) }
                 "updateApp" -> { PipReleases.updateApp(this); result.success(null) }
@@ -132,6 +136,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         emit(status()) // back from the settings: the permissions may have changed
         PipReleases.check(false)
+        if (PipLink.state == "on") PipLink.send("config") // night mode may have been switched on Pip itself
     }
 
     private fun emit(m: Map<String, Any?>) = main.post { events?.success(m) }
@@ -160,6 +165,7 @@ class MainActivity : FlutterActivity() {
         "access" to notificationAccess(),
         "battery" to batteryFree(),
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
+        "night" to PipLink.night,
         "city" to PipWeather.city(this),
         "weatherAt" to PipWeather.fetchedAt(this),
         "weather" to PipWeather.summary(this),

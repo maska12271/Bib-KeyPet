@@ -19,6 +19,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import java.util.TimeZone
+import org.json.JSONException
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -59,8 +61,21 @@ object PipLink {
     fun address(ctx: Context): String? = prefs(ctx).getString("address", null)
     fun name(ctx: Context): String? = prefs(ctx).getString("name", null)
 
+    /** Night mode as Pip has it, [on, from hour, to hour]; null until it says ("@C", the answer to "config"). */
+    @Volatile var night: List<Int>? = null
+        private set
+
+    fun setNight(on: Boolean, from: Int, to: Int) {
+        if (state != "on") return
+        night = listOf(if (on) 1 else 0, from, to) // shown at once; Pip's answer confirms it
+        send("night ${if (on) 1 else 0} $from $to")
+        send("config")
+        set(state)
+    }
+
     private fun set(s: String) {
         state = s
+        if (s != "on") night = null // whose it was: unknown until a Pip says so again
         main.post { watchers.forEach { it() } }
     }
 
@@ -175,6 +190,14 @@ object PipLink {
 
     private fun line(l: String) {
         main.post { onLine?.invoke(l) }
+        if (l.startsWith("@C ")) {
+            try {
+                val n = JSONObject(l.substring(3)).optJSONArray("night")
+                night = n?.let { listOf(it.getInt(0), it.getInt(1), it.getInt(2)) }
+                set(state)
+            } catch (_: JSONException) {}
+            return
+        }
         val p = l.split(" ")
         if (p.firstOrNull() == "@O") { PipUpdate.onLine(p); return }
         if (p.size < 2 || p[0] != "@A") return
@@ -334,6 +357,7 @@ object PipLink {
         sendTime()
         send("ota info")
         set("on")
+        send("config")
         app?.let { PipWeather.send(it); PipWeather.refresh(it, false) }
         main.postDelayed({ PipNotifications.sendAll() }, 500)
     }

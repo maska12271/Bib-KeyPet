@@ -28,6 +28,8 @@ class PipApp extends StatelessWidget {
         brightness: Brightness.dark,
         scaffoldBackgroundColor: _bg,
         colorScheme: const ColorScheme.dark(primary: _accent, secondary: _accent, surface: _panel),
+        // the empty part of a bar: by default it is the secondary colour, the same orange as the filled part
+        progressIndicatorTheme: const ProgressIndicatorThemeData(linearTrackColor: Color(0xFF3A3A3E), linearMinHeight: 6),
         cardTheme: CardThemeData(
           color: _panel,
           margin: const EdgeInsets.only(bottom: 14),
@@ -155,6 +157,51 @@ class _HomePageState extends State<HomePage> {
         if (!busy && file != null && stage != 'done')
           FilledButton(onPressed: state == 'on' ? () => _call('startUpdate') : null, child: const Text('Обновить')),
       ]),
+    ];
+  }
+
+  List<Widget> _nightRows(String state) {
+    final n = (st['night'] as List?)?.map((e) => (e as num).toInt()).toList();
+    if (n == null) {
+      return [Text(state == 'on' ? 'Читаю настройку с брелока…' : 'Настраивается, когда брелок на связи.',
+          style: const TextStyle(color: Colors.white54))];
+    }
+    final on = n[0] != 0, from = n[1], to = n[2];
+    Future<void> set(bool on, int from, int to) async {
+      final s = await _call('night', {'on': on, 'from': from, 'to': to});
+      if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+    }
+
+    Widget hour(String label, int value, void Function(int) pick) => Expanded(
+          child: Row(children: [
+            Text(label, style: const TextStyle(color: Colors.white70)),
+            const SizedBox(width: 12),
+            DropdownButton<int>(
+              value: value,
+              menuMaxHeight: 320,
+              items: [
+                for (var h = 0; h < 24; h++) DropdownMenuItem(value: h, child: Text('${h.toString().padLeft(2, '0')}:00')),
+              ],
+              onChanged: (h) => h == null ? null : pick(h),
+            ),
+          ]),
+        );
+
+    return [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: on,
+        onChanged: (v) => set(v, from, to),
+        title: const Text('Включать ночью'),
+        subtitle: const Text('Экран тусклый, звуки выключены, уведомления не всплывают, но сохраняются.',
+            style: TextStyle(color: Colors.white54)),
+      ),
+      Row(children: [
+        hour('С', from, (h) => set(on, h, to)),
+        hour('До', to, (h) => set(on, from, h)),
+      ]),
+      if (from == to)
+        const Text('Начало и конец совпадают: ночной режим не включится.', style: TextStyle(color: _accent, fontSize: 12)),
     ];
   }
 
@@ -392,6 +439,7 @@ class _HomePageState extends State<HomePage> {
             const Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранного города.',
                 style: TextStyle(color: Colors.white30, fontSize: 11)),
           ]),
+          _Section(title: 'Ночной режим', children: _nightRows(state)),
           _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           _Section(title: 'Время', children: [
             Row(children: [
