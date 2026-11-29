@@ -24,11 +24,13 @@
 #include "pip.h"
 #include "phone.h"
 #include "shell.h"
-#include "shell.h"
+#include "weather.h"
+#include "nvs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/time.h>
 
 #define HIST_N (24 * 60)
 typedef struct { int32_t t; uint8_t mood, need[5], why; int8_t day, v; uint8_t asleep, tag[2]; } hist_t; /* 16 bytes */
@@ -82,10 +84,11 @@ static void put(const char *s) /* to USB, and to the page over Bluetooth when it
     fputs(s, stdout), fflush(stdout);
     if (ble_debug_on()) ble_debug_send(s, (int)strlen(s));
 }
+void debug_put(const char *s) { put(s); }
 
 void debug_line(char *line)
 {
-    char l[160];
+    char l[400];
     snprintf(l, sizeof l, "%s", line);
     if (ble_lines) xQueueSend(ble_lines, l, 0);
 }
@@ -188,9 +191,77 @@ static void config(void) /* @C: everything the settings page shows */
     put(b);
 }
 
+static char *next_field(char **s) /* the next "|"-separated field of *s, cut in place */
+{
+    char *f = *s, *e = strchr(f, '|');
+    if (e) *e = 0, *s = e + 1;
+    else *s = f + strlen(f);
+    return f;
+}
+
+/* The Pip app (Android): it says hello, sets the clock, and brings the phone's notifications, which Android does not
+   offer to accessories the way the iPhone's ANCS does. Done here on Pip goes back as "@A <action> <uid>". */
+/* the forecast from the phone is kept: it still shows tomorrow after a restart */
+static void weather_keep(const char *s)
+{
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_str(h, "wx", s) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+
+void weather_load(void)
+{
+    nvs_handle_t h;
+    char s[400];
+    size_t n = sizeof s;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_str(h, "wx", s, &n) == ESP_OK) weather_set(s);
+    nvs_close(h);
+}
+
+static bool app_line(char *line)
+{
+    if (!strncmp(line, "weather ", 8)) {
+        ui_lock();
+        bool ok = weather_set(line + 8);
+        ui_unlock();
+        if (ok) weather_keep(line + 8);
+        put(ok ? "@A weather\n" : "@A weather?\n");
+        return true;
+    }
+    if (!strcmp(line, "app") || !strncmp(line, "app ", 4)) { /* the app is here: it is the phone now */
+        ble_app_phone(true);
+        ui_lock(), phone_link(PHONE_ON, 0), ui_unlock();
+        put("@A hello\n");
+        return true;
+    }
+    long long unix_s;
+    int tz;
+    if (sscanf(line, "time %lld %d", &unix_s, &tz) == 2) { /* time <unix seconds> <minutes east of UTC> */
+        struct timeval tv = {.tv_sec = (time_t)unix_s};
+        settimeofday(&tv, NULL);
+        tz_min = tz;
+        return true;
+    }
+    unsigned uid;
+    int hh, mm, quiet, at = 0;
+    if (sscanf(line, "note %u %d:%d %d %n", &uid, &hh, &mm, &quiet, &at) == 4 && at) { /* note <uid> <hh:mm> <quiet> app|title|text */
+        char *s = line + at, *app = next_field(&s), *title = next_field(&s), *text = s;
+        ui_lock(), phone_note(uid, app, title, text, hh, mm, quiet != 0), ui_unlock();
+        return true;
+    }
+    if (sscanf(line, "notegone %u", &uid) == 1) {
+        ui_lock(), phone_note_gone(uid), ui_unlock();
+        return true;
+    }
+    return false;
+}
+
 static void command(char *line)
 {
     if (!strncmp(line, "btname ", 7)) { ble_set_name(line + 7); config(); return; } /* the rest of the line, spaces and all */
+    if (app_line(line)) return;
     char *arg[20];
     int n = 0;
     for (char *t = strtok(line, " \t\r"); t && n < 20; t = strtok(NULL, " \t\r")) arg[n++] = t;
@@ -252,7 +323,7 @@ static void debug_task(void *arg)
     (void)arg;
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     cfg.rx_buffer_size = 512;
-    ble_lines = xQueueCreateWithCaps(8, 160, MALLOC_CAP_SPIRAM); /* internal RAM is the scarce one */
+    ble_lines = xQueueCreateWithCaps(8, 400, MALLOC_CAP_SPIRAM); /* internal RAM is the scarce one */
     hist_load();
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) vTaskDelete(NULL);
     static char line[200];
@@ -265,7 +336,7 @@ static void debug_task(void *arg)
             if (buf[i] == '\n') line[len] = 0, command(line), len = 0;
             else if (len < (int)sizeof line - 1) line[len++] = (char)buf[i];
         }
-        char bl[160];
+        static char bl[400];
         while (xQueueReceive(ble_lines, bl, 0)) command(bl);
         int64_t now = esp_timer_get_time();
         if (now >= next_status) next_status = now + 1000000, status();

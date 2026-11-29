@@ -66,6 +66,16 @@ static float segment(float x, float y, float ax, float ay, float bx, float by, f
 static float ring(float x, float y, float r, float thick) { return fabsf(hypotf(x, y) - r) - thick; }
 
 /* the white symbol, in a 100-unit box centred on 0 (y down); negative inside */
+static float flake(float x, float y, float cx, float cy, float r) /* six arms: a snowflake */
+{
+    float px = x - cx, py = y - cy, d = 1e9f;
+    for (int i = 0; i < 3; i++) {
+        float a = i * 1.0471976f + 0.5235988f, c = cosf(a) * r, s = sinf(a) * r;
+        d = fminf(d, segment(px, py, -c, -s, c, s, r * 0.2f));
+    }
+    return d;
+}
+
 static float glyph(int icon, float x, float y)
 {
     switch (icon) {
@@ -159,6 +169,37 @@ static float glyph(int icon, float x, float y)
         float r = hypotf(x, y), teeth = 30 + 9 * clamp01((cosf(8 * atan2f(y, x)) - 0.2f) * 2.5f);
         return fmaxf(r - teeth, -(r - 12));
     }
+    case ICON_WEATHER: { /* a sun peeping from behind a cloud */
+        float sun = circle(x, y, 14, -14, 14);
+        float cloud_ = fminf(fminf(circle(x, y, -18, 10, 16), circle(x, y, 2, 0, 20)), fminf(circle(x, y, 20, 12, 14), box(x, y - 16, 30, 9, 8)));
+        return fminf(fmaxf(sun, -(cloud_ - 4)), cloud_);
+    }
+    case GLYPH_CLOUD: /* three puffs on a flat base */
+        return fminf(fminf(circle(x, y, -22, 6, 19), circle(x, y, 3, -8, 25)), fminf(circle(x, y, 27, 8, 17), box(x, y - 14, 38, 11, 10)));
+    case GLYPH_DROPS: /* three slanted drops under a cloud */
+        return fminf(fminf(segment(x, y, -20, 10, -28, 34, 5), segment(x, y, 4, 10, -4, 34, 5)), segment(x, y, 28, 10, 20, 34, 5));
+    case GLYPH_FLAKES: /* three snowflakes */
+        return fminf(fminf(flake(x, y, -24, 20, 11), flake(x, y, 2, 34, 11)), flake(x, y, 27, 18, 11));
+    case GLYPH_BLIZZARD: /* five, thick */
+        return fminf(fminf(fminf(flake(x, y, -30, 16, 10), flake(x, y, -4, 18, 10)), fminf(flake(x, y, 22, 16, 10), flake(x, y, -17, 36, 10))),
+                     flake(x, y, 11, 37, 10));
+    case GLYPH_DRIZZLE: { /* small short drops */
+        float d = 1e9f;
+        static const float p[5][2] = {{-24, 14}, {0, 14}, {24, 14}, {-12, 31}, {12, 31}};
+        for (int i = 0; i < 5; i++) d = fminf(d, segment(x, y, p[i][0], p[i][1], p[i][0] - 3, p[i][1] + 7, 3.5f));
+        return d;
+    }
+    case GLYPH_POUR: { /* four long, thick drops */
+        float d = 1e9f;
+        for (int i = 0; i < 4; i++) d = fminf(d, segment(x, y, -26 + i * 19, 8, -36 + i * 19, 40, 5.5f));
+        return d;
+    }
+    case GLYPH_SLEET_DROPS:
+        return fminf(segment(x, y, -20, 12, -27, 34, 5), segment(x, y, 26, 12, 19, 34, 5));
+    case GLYPH_SLEET_FLAKE:
+        return flake(x, y, 1, 28, 13);
+    case GLYPH_FOG: /* two level strokes */
+        return fminf(segment(x, y, -34, 14, 34, 14, 5), segment(x, y, -26, 32, 26, 32, 5));
     case GLYPH_MOON: /* a crescent: the night */
         return fmaxf(circle(x, y, 0, 0, 34), -circle(x, y, 18, -14, 30));
     case GLYPH_BOLT: /* a lightning bolt: reaction */

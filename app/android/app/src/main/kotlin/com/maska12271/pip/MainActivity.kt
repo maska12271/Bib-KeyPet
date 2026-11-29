@@ -1,0 +1,172 @@
+package com.maska12271.pip
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * The screen's side of the link: "pip/link" (methods) and "pip/events" (status, found keychains, Pip's lines).
+ * The link itself lives in PipLink and PipService, so it goes on with the screen closed.
+ */
+class MainActivity : FlutterActivity() {
+    private var events: EventChannel.EventSink? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val watch: () -> Unit = { emit(status()) }
+
+    override fun configureFlutterEngine(engine: FlutterEngine) {
+        super.configureFlutterEngine(engine)
+        EventChannel(engine.dartExecutor.binaryMessenger, "pip/events").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(args: Any?, sink: EventChannel.EventSink?) {
+                events = sink
+                PipLink.watchers.add(watch)
+                PipLink.onLine = { emit(mapOf("type" to "line", "line" to it)) }
+                emit(status())
+            }
+
+            override fun onCancel(args: Any?) {
+                events = null
+                PipLink.watchers.remove(watch)
+                PipLink.onLine = null
+            }
+        })
+        MethodChannel(engine.dartExecutor.binaryMessenger, "pip/link").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(status())
+                "permissions" -> { askPermissions(); result.success(null) }
+                "notificationAccess" -> { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
+                "battery" -> { askBattery(); result.success(null) }
+                "scan" -> { scan(); result.success(null) }
+                "stopScan" -> { stopScan(); result.success(null) }
+                "choose" -> {
+                    stopScan()
+                    PipLink.disconnect()
+                    PipLink.prefs(this).edit().putString("address", call.argument<String>("address"))
+                        .putString("name", call.argument<String>("name")).apply()
+                    PipService.start(this)
+                    result.success(status())
+                }
+                "forget" -> {
+                    PipService.stop(this)
+                    PipLink.disconnect()
+                    PipLink.prefs(this).edit().remove("address").remove("name").apply()
+                    result.success(status())
+                }
+                "forward" -> {
+                    PipLink.prefs(this).edit().putBoolean("forward", call.argument<Boolean>("on") ?: true).apply()
+                    result.success(status())
+                }
+                "syncTime" -> { PipLink.sendTime(); result.success(null) }
+                "citySearch" -> PipWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
+                "setCity" -> {
+                    PipWeather.choose(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
+                    PipWeather.refresh(this, true) { emit(status()) }
+                    result.success(status())
+                }
+                "weatherRefresh" -> PipWeather.refresh(this, true) { result.success(status()) }
+                "send" -> { PipLink.send(call.argument<String>("line") ?: ""); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+        PipService.start(this) // a keychain chosen before: back on the link
+    }
+
+    override fun onResume() {
+        super.onResume()
+        emit(status()) // back from the settings: the permissions may have changed
+    }
+
+    private fun emit(m: Map<String, Any?>) = main.post { events?.success(m) }
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun btPermissions(): List<String> = if (Build.VERSION.SDK_INT >= 31)
+        listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    else listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    private fun notificationAccess(): Boolean {
+        val all = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        val me = ComponentName(this, PipNotifications::class.java).flattenToString()
+        return all.split(':').any { it == me }
+    }
+
+    private fun batteryFree(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+    private fun status(): Map<String, Any?> = mapOf(
+        "type" to "status",
+        "state" to PipLink.state,
+        "address" to PipLink.address(this),
+        "name" to PipLink.name(this),
+        "bluetooth" to btPermissions().all { granted(it) },
+        "notify" to (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)),
+        "access" to notificationAccess(),
+        "battery" to batteryFree(),
+        "forward" to PipLink.prefs(this).getBoolean("forward", true),
+        "city" to PipWeather.city(this),
+        "weatherAt" to PipWeather.fetchedAt(this),
+        "weather" to PipWeather.summary(this),
+        "weatherError" to PipWeather.error(this),
+    )
+
+    private fun askPermissions() {
+        val want = btPermissions().toMutableList()
+        if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
+        requestPermissions(want.filter { !granted(it) }.toTypedArray(), 1)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        emit(status())
+        PipService.start(this)
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun askBattery() {
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    // ---- looking for keychains: every BLE device nearby with a name; the screen shows them, the owner picks one ----
+    private var scanning = false
+    private val scanCb = object : ScanCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onScanResult(type: Int, r: ScanResult) {
+            val name = r.scanRecord?.deviceName ?: try { r.device.name } catch (_: SecurityException) { null } ?: return
+            emit(mapOf("type" to "found", "name" to name, "address" to r.device.address, "rssi" to r.rssi))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun scan() {
+        val s = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner ?: return
+        if (scanning) return
+        try {
+            s.startScan(scanCb)
+            scanning = true
+            main.postDelayed({ stopScan() }, 12000)
+        } catch (_: SecurityException) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopScan() {
+        if (!scanning) return
+        scanning = false
+        try {
+            (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner?.stopScan(scanCb)
+        } catch (_: SecurityException) {}
+        emit(mapOf("type" to "scanDone"))
+    }
+}

@@ -19,5 +19,8 @@ void settings_bright(int pct);  /* the panel's full brightness, 10..100 */
 int settings_brightness(void);
 void debug_line(char *line);              /* a command line from the BLE debug link (queued for the debug task) */
 bool ble_debug_on(void);
+void ble_app_phone(bool on);   /* the Pip app (Android) on the debug link is the phone: notifications, the actions back */
+void weather_load(void);        /* the last forecast from NVS */
+void debug_put(const char *s); /* a line out on the debug link: USB, and Bluetooth when the page or the app is there */
 void ble_debug_send(const char *s, int n); /* to the BLE debug page */
  /* the USB debug link: status out, commands in (tools/pipdebug.py) */

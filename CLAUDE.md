@@ -119,6 +119,16 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 (`mood`, `react`, `need`, `urge`, `set`, `rare`, `game`, `feat`, `demo`, `hist`, `open`, `btn`…); the knobs go out as
 `@K` lines then `@T`. A new branch of the tree needs its `why` text in tools/pipdebug.html and a check in sim/check.py.
 
+**Weather** (`ui/weather.c`): one line from the phone (`weather …`, format in weather.h), kept in NVS `wx`;
+pipsim `w1|w2` loads a sample, status `wx=`.
+
+**The Pip app** (`app/`, Flutter; Android first): it talks over the same debug link. That link takes only a paired,
+authenticated connection (the code confirmed on Pip with the top button); before pairing the app writes "app" (a web
+page "page") to the knock service `…000000000010`/`…11`, so Pip does not take it for the iPhone, and the app's
+address is remembered (NVS `apps`) to give Android the mouse-only HID map (no hidden on-screen keyboard). Lines in: `app` (it stands in for the iPhone: `ble_app_phone`,
+`phone_link(PHONE_ON)`), `time <unix> <tz_min>`, `note <uid> <hh:mm> <quiet> app|title|text`, `notegone <uid>`;
+out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Pip (dismiss, calls, music).
+
 ## Board constraints that bite
 
 - Internal RAM is the scarce one (~80 KB free); allocations ≥ 2 KB go to PSRAM automatically

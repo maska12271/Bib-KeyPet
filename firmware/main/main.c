@@ -798,6 +798,7 @@ void app_main(void)
     lv_rand_set_seed(esp_random());
     privacy_load();
     settings_load();
+    weather_load();
     apps_settings_host(settings_brightness, settings_bright, settings_save, settings_bright_force); /* the settings panel changes them too */
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);

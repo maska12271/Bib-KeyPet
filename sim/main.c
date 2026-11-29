@@ -24,6 +24,7 @@
                  Z              "Обновление" on top: the panel is about to flash
                  E<0|1>         energy saving off/on
                  r<sides>       open the dice and throw one (r20; r100: the d100)
+                 w<1|2>         a forecast from the phone (rainy, snowy)
    .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
 #include "fakephone.h"
 #include "mic.h"
@@ -33,6 +34,7 @@
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
+#include "weather.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,6 +126,13 @@ static void run_event(const char *ev)
     else if (ev[0] == 'Y') shell_set_menu_style((shell_menu_style() + 1) % 3);
     else if (ev[0] == 'H') shell_set_theme(atoi(ev + 1));
     else if (ev[0] == 'r') apps_dice_roll(atoi(ev + 1));
+    else if (ev[0] == 'w') { /* a forecast as the phone sends it: w1 a rainy day, w2 a snowy one */
+        char s[420];
+        long long at = START + (int64_t)0;
+        if (atoi(ev + 1) == 2) snprintf(s, sizeof s, "%lld -12 73 -15 -9 73 80 -18 -11 3 10 13,-12,73;14,-11,71;15,-12,75;16,-13,95;17,-14,56;18,-14,45;19,-14,51;20,-15,65;21,-15,3;22,-15,100;23,-16,102;0,-16,173;1,-16,171;2,-17,100;3,-17,100;4,-17,103;5,-18,145;6,-18,100;7,-17,102;8,-16,3;9,-15,2;10,-13,0;11,-12,71;12,-11,73 Тарту", at);
+        else snprintf(s, sizeof s, "%lld 9 61 6 11 61 82 4 8 2 30 13,10,61;14,10,63;15,11,80;16,10,3;17,9,2;18,8,0;19,8,100;20,7,100;21,7,102;22,7,103;23,6,161;0,6,151;1,6,100;2,5,100;3,5,102;4,5,103;5,4,103;6,4,145;7,4,2;8,5,2;9,6,3;10,7,61;11,8,80;12,8,3 Санкт-Петербург", at);
+        weather_set(s);
+    }
     else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
     else if (ev[0] == 'F') pip_action(PIP_ACT_FEED);
@@ -258,10 +267,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d left=%s dice=%s tally=%s rt=%s bnow=%d night=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d left=%s dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *shell_shortcut() ? shell_shortcut() : "-", *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(),
+           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *shell_shortcut() ? shell_shortcut() : "-", *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(),
            fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

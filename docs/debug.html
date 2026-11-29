@@ -170,7 +170,7 @@ const KNOB = {
   rewake_min: ['сон', 'indignant: разбудили снова за, мин'],
 };
 let knobs = {};
-const APPS = ['clock', 'care', 'noise', 'timer', 'stopwatch', 'torch', 'games', 'notify', 'music', 'camera', 'xo', 'eight', 'coin', 'dice', 'maze', 'remote', 'settings', 'ball', 'reaction'];
+const APPS = ['clock', 'care', 'weather', 'noise', 'timer', 'stopwatch', 'torch', 'games', 'notify', 'music', 'camera', 'xo', 'eight', 'coin', 'dice', 'maze', 'remote', 'settings', 'ball', 'reaction'];
 const $ = id => document.getElementById(id);
 let names = [], tune = null, st = null, hist = [], histBuf = [], picked = new Set(), dragging = false;
 // two ways to the board: the USB bridge (server-sent events), or straight over Bluetooth (Chrome's Web Bluetooth)
@@ -209,10 +209,15 @@ $('usb').onclick = async () => {
 $('bt').onclick = async () => {
   try {
     const names = [...new Set(['Pip', localStorage.getItem('pip.btname')].filter(Boolean))]; /* renamed in the panel */
-    const dev = await navigator.bluetooth.requestDevice({filters: names.map(name => ({name})), optionalServices: [SVC]});
-    const srv = await dev.gatt.connect(), svc = await srv.getPrimaryService(SVC);
+    const KNOCK = '50495044-4247-4b45-5950-455400000010', KNOCK_RX = '50495044-4247-4b45-5950-455400000011';
+    const dev = await navigator.bluetooth.requestDevice({filters: names.map(name => ({name})), optionalServices: [SVC, KNOCK]});
+    const srv = await dev.gatt.connect();
+    await (await (await srv.getPrimaryService(KNOCK)).getCharacteristic(KNOCK_RX)).writeValueWithResponse(new TextEncoder().encode('page'));
+    const svc = await srv.getPrimaryService(SVC);
     const tx = await svc.getCharacteristic(TX);
-    bt = await svc.getCharacteristic(RX);
+    const rx = await svc.getCharacteristic(RX);
+    await rx.writeValueWithResponse(new TextEncoder().encode('\n')); /* a protected write: the computer pairs here */
+    bt = rx;
     let acc = '';
     tx.addEventListener('characteristicvaluechanged', e => {
       acc += new TextDecoder().decode(e.target.value);

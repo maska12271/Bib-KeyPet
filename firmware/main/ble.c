@@ -231,8 +231,17 @@ static void ams_update(const uint8_t *d, int len) /* entity, attribute, flags, v
 }
 
 /* ---------- commands from the UI (called in the LVGL task) ---------- */
+static bool app_phone; /* the Pip app (Android) on the debug link stands in for the iPhone */
+void ble_app_phone(bool on) { app_phone = on; }
+
 static void command(int cmd, uint32_t uid)
 {
+    if (app_phone && cmd <= PHONE_VOL_DOWN) { /* dismiss, a call answered or declined, music: back to the app */
+        char t[48];
+        snprintf(t, sizeof t, "@A %s %u\n", phone_command_name(cmd), (unsigned)uid);
+        debug_put(t);
+        return;
+    }
     static const uint8_t remote[] = {[PHONE_PLAY_PAUSE] = 2, [PHONE_NEXT] = 3, [PHONE_PREV] = 4, [PHONE_VOL_UP] = 5, [PHONE_VOL_DOWN] = 6};
     switch (cmd) {
     case PHONE_NOTE_DISMISS: ancs_action(uid, 1); break;
@@ -308,6 +317,17 @@ static bool addr_add(uint16_t conn, ble_addr_t *list, int *n, const char *key) /
 }
 
 static bool phone_known(uint16_t conn) { return addr_in(conn, phones, phones_n); }
+
+/* ---------- guests: the Pip app and the web pages ----------
+   Their channel (the debug service) takes only a paired, encrypted link that the owner confirmed on Pip by the code. A
+   guest says so first, on the knock characteristic (no pairing needed for that), so that Pip does not take it for the
+   iPhone or a computer and leaves the pairing to it. The app's phone is remembered by address: Android may connect to
+   it by itself (it lists a HID service), and it must get the mouse-only map, or it would hide its on-screen keyboard. */
+static ble_addr_t guest_addrs[HOSTS_MAX];
+static int guests_n;
+static uint8_t guest[8]; /* per connection handle: 1 a web page, 2 the app */
+
+static bool is_guest(uint16_t c) { return (c < 8 && guest[c]) || addr_in(c, guest_addrs, guests_n); }
 
 /* ---------- discovery, one GATT procedure after another ---------- */
 static int on_written(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr, void *arg)
@@ -485,7 +505,7 @@ static int hid_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         if (!rid) return read_flat(ctxt, report_map, sizeof report_map);
         /* the keys go to everyone but a phone we know (a keyboard on an iPhone hides its on-screen one). macOS reads this
            once, at pairing, and keeps it even when told the services changed: a computer must not get the short one */
-        return phone_known(conn) ? read_flat(ctxt, mouse_map, sizeof mouse_map) : read_flat(ctxt, host_map, sizeof host_map);
+        return phone_known(conn) || is_guest(conn) ? read_flat(ctxt, mouse_map, sizeof mouse_map) : read_flat(ctxt, host_map, sizeof host_map);
     case 0x2A4D: return rid ? read_flat(ctxt, still, still_n[rid - 1]) : read_flat(ctxt, &zero, 1); /* the report: nothing pressed */
     case 0x2908: return read_flat(ctxt, rid ? host_ref[rid - 1] : ref, 2);   /* report reference: id, input */
     case 0x2A4E: return read_flat(ctxt, &protocol, 1);                        /* protocol mode: report */
@@ -501,7 +521,8 @@ static int hid_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
 }
 
 static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg);
-static ble_uuid128_t DBG, DBG_RX, DBG_TX;
+static int knock_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg);
+static ble_uuid128_t DBG, DBG_RX, DBG_TX, KNOCK, KNOCK_RX;
 static uint16_t dbg_tx;
 
 #define HOST_INPUT(id, handle) /* an input report of the computer's service, with its reference (id, input) */             \
@@ -527,7 +548,8 @@ static const struct ble_gatt_svc_def services[] = {
           .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY}, {0}}},
     {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &DBG.u,
      .characteristics = (struct ble_gatt_chr_def[]){
-         {.uuid = &DBG_RX.u, .access_cb = dbg_access, .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP},
+         {.uuid = &DBG_RX.u, .access_cb = dbg_access, /* only a paired link, confirmed by the code on both screens */
+          .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN},
          {.uuid = &DBG_TX.u, .access_cb = dbg_access, .val_handle = &dbg_tx, .flags = BLE_GATT_CHR_F_NOTIFY}, {0}}},
     {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = BLE_UUID16_DECLARE(0x180A),
      .characteristics = (struct ble_gatt_chr_def[]){
@@ -544,6 +566,10 @@ static const struct ble_gatt_svc_def services[] = {
          {.uuid = BLE_UUID16_DECLARE(0x2A4C), .access_cb = hid_access, .arg = HOST_REPORT(1), .flags = BLE_GATT_CHR_F_WRITE_NO_RSP},
          {.uuid = BLE_UUID16_DECLARE(0x2A4E), .access_cb = hid_access, .arg = HOST_REPORT(1), .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE_NO_RSP},
          {0}}},
+    /* the knock: a guest says it is one before pairing (nothing else here, and nothing to read) */
+    {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &KNOCK.u,
+     .characteristics = (struct ble_gatt_chr_def[]){
+         {.uuid = &KNOCK_RX.u, .access_cb = knock_access, .flags = BLE_GATT_CHR_F_WRITE}, {0}}},
     {0},
 };
 
@@ -569,6 +595,8 @@ static void hosts_load(void)
     if (nvs_get_blob(h, "hosts", hosts, &n) == ESP_OK) hosts_n = (int)(n / sizeof hosts[0]);
     n = sizeof phones;
     if (nvs_get_blob(h, "phones", phones, &n) == ESP_OK) phones_n = (int)(n / sizeof phones[0]);
+    n = sizeof guest_addrs;
+    if (nvs_get_blob(h, "apps", guest_addrs, &n) == ESP_OK) guests_n = (int)(n / sizeof guest_addrs[0]);
     nvs_close(h);
 }
 
@@ -742,9 +770,33 @@ static int on_who_early(uint16_t conn, const struct ble_gatt_error *err, struct 
     return 0;
 }
 
+static void welcome(uint16_t c) /* a guest: not the phone, not the computer; no claim, no discovery */
+{
+    if (c == pending) ble_npl_callout_stop(&claim), pending = BLE_HS_CONN_HANDLE_NONE;
+    if (c == pending2) pending2 = BLE_HS_CONN_HANDLE_NONE;
+}
+
+static int knock_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || conn >= 8) return 0;
+    char who[8] = "";
+    uint16_t n = 0;
+    ble_hs_mbuf_to_flat(ctxt->om, who, sizeof who - 1, &n);
+    guest[conn] = !strncmp(who, "app", 3) ? 2 : 1;
+    welcome(conn);
+    ESP_LOGI(TAG, "a knock: the %s", guest[conn] == 2 ? "app" : "web page");
+    return 0;
+}
+
+static void ui_guest_done(void) /* the pairing screen away; the phone's state as it really is */
+{
+    ui(b.connected ? ui_link_on : ui_link_off, NULL);
+}
+
 static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return 0;
+    if (conn < 8 && guest[conn] == 2) addr_add(conn, guest_addrs, &guests_n, "apps"); /* paired by now: its address is known */
     if (conn == pending) ble_npl_callout_stop(&claim), pending = BLE_HS_CONN_HANDLE_NONE;
     if (conn == pending2) pending2 = BLE_HS_CONN_HANDLE_NONE;
     if (dbg_conn != conn) {
@@ -752,9 +804,9 @@ static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         ESP_LOGI(TAG, "debug page connected");
         advertise();
     }
-    static char line[200];
+    static char line[400]; /* a notification from the app is the longest */
     static int len;
-    uint8_t d[200];
+    uint8_t d[256];
     uint16_t n = 0;
     ble_hs_mbuf_to_flat(ctxt->om, d, sizeof d, &n);
     for (int i = 0; i < n; i++) {
@@ -788,7 +840,8 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     switch (e->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (e->connect.status) { advertise(); break; }
-        if (e->connect.conn_handle < 8) since[e->connect.conn_handle] = esp_timer_get_time(), kind[e->connect.conn_handle] = 0;
+        if (e->connect.conn_handle < 8) since[e->connect.conn_handle] = esp_timer_get_time(), kind[e->connect.conn_handle] = 0, guest[e->connect.conn_handle] = 0;
+        if (is_guest(e->connect.conn_handle)) { advertise(); break; } /* the app we know: it encrypts by itself */
         ble_gattc_read_by_uuid(e->connect.conn_handle, 1, 0xFFFF, BLE_UUID16_DECLARE(0x2A01), on_who_early, NULL);
         if (b.connected || pending != BLE_HS_CONN_HANDLE_NONE) { /* the debug page (it writes to us) or a computer */
             pending2 = e->connect.conn_handle;
@@ -804,6 +857,14 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         if (e->disconnect.conn.conn_handle == dbg_conn) {
             dbg_conn = BLE_HS_CONN_HANDLE_NONE;
             ESP_LOGI(TAG, "debug page left");
+            if (app_phone && !b.connected) app_phone = false, ui(ui_link_off, NULL); /* the app was the phone */
+            advertise();
+            break;
+        }
+        if (e->disconnect.conn.conn_handle < 8 && guest[e->disconnect.conn.conn_handle] && e->disconnect.conn.conn_handle != b.conn &&
+            e->disconnect.conn.conn_handle != host_conn) { /* a guest that left before saying anything */
+            guest[e->disconnect.conn.conn_handle] = 0;
+            ui_guest_done();
             advertise();
             break;
         }
@@ -822,9 +883,13 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         advertise();
         break;
     case BLE_GAP_EVENT_PASSKEY_ACTION: {
-        bool computer = e->passkey.conn_handle == pending2 || kind_of(e->passkey.conn_handle) > 1;
-        if (computer) as_computer(e->passkey.conn_handle);
-        else if (e->passkey.conn_handle == pending) phone_take(pending);
+        bool computer = false;
+        if (is_guest(e->passkey.conn_handle)) welcome(e->passkey.conn_handle);
+        else {
+            computer = e->passkey.conn_handle == pending2 || kind_of(e->passkey.conn_handle) > 1;
+            if (computer) as_computer(e->passkey.conn_handle);
+            else if (e->passkey.conn_handle == pending) phone_take(pending);
+        }
         pair_conn = e->passkey.conn_handle;
         if (e->passkey.params.action == BLE_SM_IOACT_NUMCMP) { /* both screens show it; the top button confirms */
             b.numcmp = true;
@@ -840,7 +905,13 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     }
     case BLE_GAP_EVENT_ENC_CHANGE: {
         uint16_t c = e->enc_change.conn_handle;
-        if (c == host_conn) break; /* the computer again */
+        if (c == host_conn) { if (is_guest(c)) ui_guest_done(); break; } /* the computer again */
+        if (is_guest(c)) {
+            welcome(c);
+            ui_guest_done();
+            ESP_LOGI(TAG, "guest: %s", e->enc_change.status ? "pairing failed" : "paired and encrypted");
+            break;
+        }
         if (e->enc_change.status) {
             ESP_LOGI(TAG, "encryption failed");
             if (c == b.conn) ui(ui_link_off, NULL);
@@ -911,9 +982,9 @@ static void bt_act(int what)
     for (unsigned i = 0; i < sizeof cs / sizeof cs[0]; i++)
         if (cs[i] != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(cs[i], BLE_ERR_REM_USER_CONN_TERM);
     ble_store_clear();
-    hosts_n = phones_n = 0;
+    hosts_n = phones_n = guests_n = 0;
     nvs_handle_t h;
-    if (nvs_open("keypet", NVS_READWRITE, &h) == ESP_OK) nvs_erase_key(h, "hosts"), nvs_erase_key(h, "phones"), nvs_commit(h), nvs_close(h);
+    if (nvs_open("keypet", NVS_READWRITE, &h) == ESP_OK) nvs_erase_key(h, "hosts"), nvs_erase_key(h, "phones"), nvs_erase_key(h, "apps"), nvs_commit(h), nvs_close(h);
     ESP_LOGI(TAG, "forgot every bonded device");
 }
 
@@ -989,7 +1060,7 @@ static void advertise(void)
 
 /* Bump when the services table changes: phones and computers bonded to the old one are told once (Service Changed, on
    their next connection) to look at our services again instead of trusting the handles they cached. */
-#define GATT_LAYOUT 2 /* 2: the computer's service gained the keyboard and media reports */
+#define GATT_LAYOUT 3 /* 2: the computer's service gained the keyboard and media reports; 3: the knock service */
 
 static void gatt_layout_check(void)
 {
@@ -1031,6 +1102,8 @@ void ble_start(void)
     uuid(&DBG, "50495044-4247-4B45-5950-455400000001");
     uuid(&DBG_RX, "50495044-4247-4B45-5950-455400000002");
     uuid(&DBG_TX, "50495044-4247-4B45-5950-455400000003");
+    uuid(&KNOCK, "50495044-4247-4B45-5950-455400000010");
+    uuid(&KNOCK_RX, "50495044-4247-4B45-5950-455400000011");
     if (nimble_port_init() != ESP_OK) { ESP_LOGE(TAG, "NimBLE did not start"); return; }
     ble_npl_callout_init(&again, nimble_port_get_dflt_eventq(), look_again, NULL);
     ble_npl_callout_init(&claim, nimble_port_get_dflt_eventq(), claim_phone, NULL);

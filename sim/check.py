@@ -252,9 +252,9 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,233 1.25:u", 1.8)
 ok &= check("Приборка list menu: tap the middle row -> clock", st["screen"] == "clock", st)
 _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u 2.2:d233,233 2.25:u", 2.8)
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
-_, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 2.8:P", 3.2)  # it lands on the games: the second press opens one
-ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "noise"), st)
-app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction"]
+_, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P", 2.6)
+ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "weather"), st)
+app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -423,7 +423,7 @@ _, st = run("0.05:H1 " + right + " " + left.format(t=0.9, u=0.93, v=0.96, w=0.98
 ok &= check("notifications: a flick left goes back to Pip", st["screen"] == "pip", st)
 _, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38), 1.0)
 ok &= check("Pip: a flick left with nothing picked does nothing", (st["screen"], st["left"]) == ("pip", "-"), st)
-pick = "0.05:H1 0.3:osettings 0.7:d233,362 0.75:u 1.1:d233,315 1.15:u"  # the chip, then the fifth row: timer
+pick = "0.05:H1 0.3:osettings 0.7:d233,362 0.75:u 1.1:d233,365 1.15:u"  # the chip, then the sixth row: timer
 _, st = run(pick, 1.5)
 ok &= check("settings: the chip picks what a flick left opens (timer), kept", (st["left"], st["saves"], st["screen"]) == ("timer", "1", "settings"), st)
 _, st = run(pick + " 1.5:B " + left.format(t=2.0, u=2.03, v=2.06, w=2.08), 2.6)
@@ -454,6 +454,24 @@ _, st = run("0.05:H1 0.3:oreaction 0.6:P 5.6:P", 6.0)
 ok &= check("reaction: the top button after the green -> a time in ms", st["rt"].isdigit() and 0 < int(st["rt"]) < 4100, st["rt"])
 _, st = run("0.05:H1 0.3:oreaction 0.6:P 5.6:P 5.8:B", 6.2)
 ok &= check("reaction: the bottom button leaves", st["screen"] == "menu", st["screen"])
+
+# weather: the forecast from the phone; a tap or the top button shows the hours; the next day shows its "tomorrow"
+_, st = run("0.05:H1 0.3:oweather", 0.9)
+ok &= check("weather: without a forecast it says so", st["wx"] == "none" and st["screen"] == "weather", st["wx"])
+_, st = run("0.05:H1 0.2:w1 0.3:oweather", 0.9)
+ok &= check("weather: the forecast shows", st["wx"] == "t=9,days=0,page=0", st["wx"])
+_, st = run("0.05:H1 0.2:w1 0.3:oweather 0.7:d233,233 0.75:u", 1.2)
+ok &= check("weather: a tap shows the hours", st["wx"].endswith("page=1"), st["wx"])
+_, st = run("0.05:H1 0.2:w1 0.3:oweather 0.7:P 1.0:P", 1.4)
+ok &= check("weather: the top button flips there and back", st["wx"].endswith("page=0"), st["wx"])
+_, st = run("0.05:H1 0.2:w1 0.3:oweather 0.7:P 1.0:d233,150 1.05:m233,220 1.1:m233,290 1.15:m233,380 1.2:u", 1.8)
+ok &= check("weather: swiping the hours scrolls them, does not leave", (st["screen"], st["wx"][-6:]) == ("weather", "page=1"), (st["screen"], st["wx"]))
+_, st = run("0.05:H1 0.2:w1 0.3:oweather 0.7:P 1.0:B", 1.5)
+ok &= check("weather: the bottom button goes back from the hours first", (st["screen"], st["wx"][-6:]) == ("weather", "page=0"), (st["screen"], st["wx"]))
+_, st = run("0.05:H1 0.2:w1 0.3:oweather 0.7:P 1.1:d233,233 1.15:u", 1.6)
+ok &= check("weather: a tap on the hours goes back", st["wx"].endswith("page=0"), st["wx"])
+_, st = run("0.05:H1 0.2:w2 0.3:T24 0.4:oweather", 1.0)
+ok &= check("weather: a day later its tomorrow is today", st["wx"] == "t=-12,days=1,page=0", st["wx"])
 
 # the iPhone (a fake one): pairing, the banner, calls, music and the camera send the right commands back
 _, st = run("0.1:H3 0.2:L1", 0.6)

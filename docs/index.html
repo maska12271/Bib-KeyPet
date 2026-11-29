@@ -354,12 +354,18 @@ $('bleAll').onclick = e => { e.preventDefault(); connectBle(true); };
 $('ble').onclick = () => connectBle(false);
 async function connectBle(all) {
   const SVC = '50495044-4247-4b45-5950-455400000001', RX = '50495044-4247-4b45-5950-455400000002', TX = '50495044-4247-4b45-5950-455400000003';
+  const KNOCK = '50495044-4247-4b45-5950-455400000010', KNOCK_RX = '50495044-4247-4b45-5950-455400000011';
   try {
-    const dev = await navigator.bluetooth.requestDevice(all ? {acceptAllDevices: true, optionalServices: [SVC]}
-                                                            : {filters: btNames().map(name => ({name})), optionalServices: [SVC]});
-    const svc = await (await dev.gatt.connect()).getPrimaryService(SVC);
+    const dev = await navigator.bluetooth.requestDevice(all ? {acceptAllDevices: true, optionalServices: [SVC, KNOCK]}
+                                                            : {filters: btNames().map(name => ({name})), optionalServices: [SVC, KNOCK]});
+    const srv = await dev.gatt.connect();
+    await (await (await srv.getPrimaryService(KNOCK)).getCharacteristic(KNOCK_RX)).writeValueWithResponse(enc.encode('page'));
+    const svc = await srv.getPrimaryService(SVC);
     const tx = await svc.getCharacteristic(TX);
-    ble = await svc.getCharacteristic(RX);
+    const rx = await svc.getCharacteristic(RX);
+    state('Подтверди код на брелоке верхней кнопкой, если он появился', false);
+    await rx.writeValueWithResponse(enc.encode('\n')); /* a protected write: the computer pairs here */
+    ble = rx;
     let acc = '';
     tx.addEventListener('characteristicvaluechanged', e => {
       acc += new TextDecoder().decode(e.target.value);
