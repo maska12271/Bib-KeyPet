@@ -5,6 +5,8 @@ Build first (idf.py -C firmware build), then:
    python tools/publish.py          the firmware
    python tools/publish.py --app    and the built APK as the newest app: it prints the command that puts it into a
                                     GitHub release; run that, then commit and push (the app sees docs/latest.json)
+What is new in each version is written in tools/notes.json (the app and the panel show it); the current version must
+have its lines there.
 The app updates itself only from an APK signed with the same key as the one installed (this computer's debug key)."""
 import base64
 import hashlib
@@ -17,6 +19,15 @@ import time
 
 REPO = "maska12271/Pip-KeyPet"
 APK = "app/build/app/outputs/flutter-apk/app-release.apk"
+
+
+def notes(kind, version):
+    """[{version, new: [lines]}], newest first, from tools/notes.json."""
+    all_notes = json.loads(read("tools/notes.json"))[kind]
+    if version not in all_notes:
+        sys.exit(f"tools/notes.json: write what is new in {kind} {version}")
+    newest_first = sorted(all_notes, key=lambda v: [int(x) for x in v.split(".")], reverse=True)
+    return [{"version": v, "new": all_notes[v]} for v in newest_first]
 
 
 def read(path):
@@ -33,7 +44,7 @@ def main():
         with open(os.path.join(build, p.pop("file")), "rb") as f:
             p["data"] = base64.b64encode(f.read()).decode()
     version = re.search(r'PROJECT_VER "([^"]+)"', read("firmware/CMakeLists.txt")).group(1)
-    info = {"version": version, "built": time.strftime("%Y-%m-%d"), "parts": parts}
+    info = {"version": version, "built": time.strftime("%Y-%m-%d"), "notes": notes("firmware", version), "parts": parts}
     with open("docs/firmware/firmware.js", "w", newline="\n") as f:
         f.write("/* Pip's firmware for the panel: made by tools/publish.py, do not edit */\nwindow.PIP_FIRMWARE = ")
         json.dump(info, f)
@@ -41,20 +52,20 @@ def main():
     print("firmware", version)
 
     latest = json.loads(read("docs/latest.json")) if os.path.exists("docs/latest.json") else {}
-    latest["firmware"] = {"version": version}
+    latest["firmware"] = {"version": version, "notes": info["notes"]}
     if "--app" in sys.argv:
         name, code = re.search(r"^version:\s*([\d.]+)\+(\d+)", read("app/pubspec.yaml"), re.M).groups()
         with open(APK, "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()
         os.makedirs("backup/release", exist_ok=True)
         shutil.copyfile(APK, "backup/release/pip.apk")
-        latest["app"] = {"version": name, "code": int(code), "sha256": sha,
+        latest["app"] = {"version": name, "code": int(code), "sha256": sha, "notes": notes("app", name),
                          "url": f"https://github.com/{REPO}/releases/download/app-{name}/pip.apk"}
         print("app", name, f"(build {code})")
         print(f'gh release create app-{name} backup/release/pip.apk --repo {REPO} --target main '
               f'--title "Приложение «Пип» {name}" --notes "Приложение для Android {name}"')
     with open("docs/latest.json", "w", encoding="utf-8", newline="\n") as f:
-        json.dump(latest, f, indent=1)
+        json.dump(latest, f, indent=1, ensure_ascii=False)
         f.write("\n")
 
 

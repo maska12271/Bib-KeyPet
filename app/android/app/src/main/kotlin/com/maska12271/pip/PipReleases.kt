@@ -33,6 +33,17 @@ object PipReleases {
 
     private var firmware: String? = null // the newest versions, once asked
     private var app: JSONObject? = null
+    private var firmwareNotes: List<Map<String, Any>> = emptyList()
+
+    /** What is new, newest first: [{version, new: [lines]}] (latest.json "notes"). */
+    private fun notes(of: JSONObject?): List<Map<String, Any>> {
+        val list = of?.optJSONArray("notes") ?: return emptyList()
+        return (0 until list.length()).map { i ->
+            val e = list.getJSONObject(i)
+            val lines = e.getJSONArray("new")
+            mapOf("version" to e.getString("version"), "new" to (0 until lines.length()).map { lines.getString(it) })
+        }
+    }
     private var checkedAt = 0L
     private var checking = false
     private var error = ""
@@ -56,7 +67,7 @@ object PipReleases {
         val newer = app?.takeIf { it.optLong("code") > code }
         return mapOf(
             "type" to "releases", "appVersion" to name, "appNew" to newer?.optString("version"),
-            "firmwareNew" to firmware, "checking" to checking, "error" to error, "firmwareLoading" to fwLoading,
+            "firmwareNew" to firmware, "firmwareNotes" to firmwareNotes, "appNotes" to notes(app), "checking" to checking, "error" to error, "firmwareLoading" to fwLoading,
             "appStage" to appStage, "appPercent" to appPercent, "appNote" to appNote,
         )
     }
@@ -72,6 +83,7 @@ object PipReleases {
                 val j = JSONObject(String(get(SITE + "latest.json?t=" + System.currentTimeMillis()) {}))
                 main.post {
                     firmware = j.optJSONObject("firmware")?.optString("version")
+                    firmwareNotes = notes(j.optJSONObject("firmware"))
                     app = j.optJSONObject("app")
                     checkedAt = SystemClock.elapsedRealtime()
                     checking = false

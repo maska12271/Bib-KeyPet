@@ -204,6 +204,7 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(indev, read_cb);
     shell_create();
     apps_settings_host(sim_brightness, sim_set_brightness, sim_save, sim_bright_force);
+    apps_version("1.4.0");
     fake_phone_init();
     shell_battery(82, false); /* a pretend battery */
 

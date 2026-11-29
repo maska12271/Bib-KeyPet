@@ -34,6 +34,9 @@ static struct { int (*bright)(void); void (*set_bright)(int); void (*save)(void)
 
 static int bright_forced = -2; /* what the panel was last told to show over the owner's own (-1: nothing; -2: not told yet) */
 
+static const char *app_version = "";
+void apps_version(const char *version) { app_version = version; }
+
 void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void), void (*force)(int pct))
 {
     host.bright = brightness, host.set_bright = set_brightness, host.save = save, host.force = force;
@@ -1524,6 +1527,7 @@ static void qs_open(lv_obj_t *scr)
     qs_chip_show();
     qs.caption = th_text(scr, th->small, th->dim, ""); /* says what the last touch changed */
     lv_obj_align(qs.caption, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_TILE + 64);
+    if (*app_version) qs_say("версия", app_version); /* until something is touched */
 }
 
 /* ================= reaction: wait for the green, then tap as fast as you can ================= */

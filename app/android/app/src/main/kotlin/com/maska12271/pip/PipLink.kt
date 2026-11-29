@@ -43,7 +43,6 @@ object PipLink {
     @Volatile var state = "off" // off | connecting | pairing | pairfail | old | on
         private set
     val watchers = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>() // the status changed: the screen, the service's notification
-    var onLine: ((String) -> Unit)? = null      // every line from Pip (the screen shows the last ones)
 
     private val main = Handler(Looper.getMainLooper())
     private var app: Context? = null
@@ -73,7 +72,15 @@ object PipLink {
         set(state)
     }
 
+    /** Pip's battery, from its status line each second; -1 unknown. */
+    @Volatile var pipBattery = -1
+        private set
+    @Volatile var pipCharging = false
+        private set
+    private val bat = Regex("\"bat\":(-?\\d+),\"ch\":(\\d)")
+
     private fun set(s: String) {
+        if (s != "on") { pipBattery = -1; pipCharging = false }
         state = s
         if (s != "on") night = null // whose it was: unknown until a Pip says so again
         main.post { watchers.forEach { it() } }
@@ -189,7 +196,13 @@ object PipLink {
     }
 
     private fun line(l: String) {
-        main.post { onLine?.invoke(l) }
+        if (l.startsWith("@S ")) {
+            val m = bat.find(l) ?: return
+            val pct = m.groupValues[1].toInt()
+            val ch = m.groupValues[2] == "1"
+            if (pct != pipBattery || ch != pipCharging) { pipBattery = pct; pipCharging = ch; set(state) }
+            return
+        }
         if (l.startsWith("@C ")) {
             try {
                 val n = JSONObject(l.substring(3)).optJSONArray("night")

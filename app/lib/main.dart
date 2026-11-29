@@ -2,8 +2,10 @@
 // so it keeps going with the screen closed; this screen picks the keychain, asks for the permissions and shows how
 // it is going. Channels: "pip/link" (methods), "pip/events" (status, keychains found, Pip's lines).
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 const _link = MethodChannel('pip/link');
@@ -55,7 +57,9 @@ class _HomePageState extends State<HomePage> {
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
-  final lines = <String>[]; // the last lines from Pip, for the curious
+  String? offeredApp; // versions already offered in a window since the app was opened
+  String? offeredPip;
+  bool asking = false;
   StreamSubscription? sub;
   void Function(void Function())? sheetSet; // the open picker's setState
 
@@ -90,21 +94,19 @@ class _HomePageState extends State<HomePage> {
     switch (m['type']) {
       case 'status':
         setState(() => st = m);
+        _offerLater();
       case 'update':
         setState(() => up = m);
+        _offerLater();
       case 'releases':
         setState(() => rel = m);
+        _offerLater();
       case 'found':
         found[m['address'] as String] = m;
         sheetSet?.call(() {});
       case 'scanDone':
         scanning = false;
         sheetSet?.call(() {});
-      case 'line':
-        setState(() {
-          lines.add(m['line'] as String);
-          if (lines.length > 6) lines.removeAt(0);
-        });
     }
   }
 
@@ -127,6 +129,7 @@ class _HomePageState extends State<HomePage> {
       if (newest != null)
         Text(onPip != null && !offer ? 'Это последняя версия' : 'Последняя версия: $newest',
             style: TextStyle(color: offer ? _accent : Colors.white54)),
+      if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onPip)),
       if (loading) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Скачиваю прошивку…')),
       if (error.isNotEmpty) Text(error, style: const TextStyle(color: _accent)),
       if (offer && !busy && !loading)
@@ -205,6 +208,62 @@ class _HomePageState extends State<HomePage> {
     ];
   }
 
+  String? get _onPip => (up['pip'] as String?)?.split(' ').first;
+  bool get _pipBusy => const ['starting', 'sending', 'installing'].contains(up['stage']) || rel['firmwareLoading'] == true;
+  bool get _pipUpdateOnTop => _pipBusy || (up['stage'] == 'done' && up['pip'] == null); // until it is back
+
+  /// The lines of every version newer than the one here.
+  static List<String> _newerNotes(dynamic notes, String? have) => [
+        if (notes is List)
+          for (final e in notes)
+            if (have == null || _newer((e as Map)['version'] as String, have))
+              for (final line in (e as Map)['new'] as List) line as String,
+      ];
+
+  void _offerLater() => WidgetsBinding.instance.addPostFrameCallback((_) => _offer());
+
+  /// A new version of the app, or of Pip's firmware: a window as soon as it is known, once; "Позже" skips it.
+  Future<void> _offer() async {
+    if (asking || !mounted) return;
+    final app = rel['appNew'] as String?;
+    if (app != null && offeredApp != app && rel['appStage'] == 'none') {
+      offeredApp = app;
+      final go = await _ask('Новая версия приложения $app', _newerNotes(rel['appNotes'], rel['appVersion'] as String?));
+      if (go) {
+        _call('updateApp'); // the app restarts: nothing else to offer now
+      } else {
+        _offerLater();
+      }
+      return;
+    }
+    final newest = rel['firmwareNew'] as String?;
+    final have = _onPip;
+    final name = st['name'] as String? ?? 'Пипа';
+    if (st['state'] == 'on' && newest != null && have != null && !_pipBusy && _newer(newest, have) && offeredPip != '$name $newest') {
+      offeredPip = '$name $newest';
+      final go = await _ask('Новая прошивка для $name: $newest', _newerNotes(rel['firmwareNotes'], have));
+      if (go) _call('updatePip');
+    }
+  }
+
+  Future<bool> _ask(String title, List<String> notes) async {
+    asking = true;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _panel,
+        title: Text(title, style: const TextStyle(fontSize: 20)),
+        content: SingleChildScrollView(child: _Notes(notes)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Позже')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Обновить')),
+        ],
+      ),
+    );
+    asking = false;
+    return go == true;
+  }
+
   static bool _newer(String a, String b) {
     List<int> parts(String v) => [for (final p in v.split('.')) int.tryParse(p) ?? 0, 0, 0, 0];
     final x = parts(a), y = parts(b);
@@ -220,6 +279,7 @@ class _HomePageState extends State<HomePage> {
     final note = rel['appNote'] as String? ?? '';
     return _Section(title: 'Новая версия приложения', children: [
       Text('Доступна ${rel['appNew']}, у тебя ${rel['appVersion']}.'),
+      _Notes(_newerNotes(rel['appNotes'], rel['appVersion'] as String?)),
       const SizedBox(height: 8),
       if (stage == 'loading') _step('Скачиваю', (rel['appPercent'] as num?)?.toInt() ?? 0),
       if (stage == 'installing') const Text('Подтверди установку в окне Android.', style: TextStyle(color: Colors.white70)),
@@ -352,7 +412,7 @@ class _HomePageState extends State<HomePage> {
               padding: const EdgeInsets.all(18),
               child: Row(children: [
                 _Eyes(on: state == 'on'),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(name ?? 'Брелок не выбран', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
@@ -363,12 +423,18 @@ class _HomePageState extends State<HomePage> {
                         const SizedBox(width: 6),
                         Text(stateText, style: TextStyle(color: stateColor)),
                       ]),
+                    if (state == 'on' && ((st['pipBattery'] as num?)?.toInt() ?? -1) >= 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: _Battery(percent: (st['pipBattery'] as num).toInt(), charging: st['pipCharging'] == true),
+                      ),
                   ]),
                 ),
                 FilledButton.tonal(onPressed: _pick, child: Text(name == null ? 'Найти' : 'Сменить')),
               ]),
             ),
           ),
+          if (_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           if (state == 'pairing' || state == 'pairfail')
             Card(
               child: Padding(
@@ -440,25 +506,11 @@ class _HomePageState extends State<HomePage> {
                 style: TextStyle(color: Colors.white30, fontSize: 11)),
           ]),
           _Section(title: 'Ночной режим', children: _nightRows(state)),
-          _Section(title: 'Обновление Пипа', children: _updateRows(state)),
-          _Section(title: 'Время', children: [
-            Row(children: [
-              const Expanded(
-                child: Text('Ставится само при каждом подключении.', style: TextStyle(color: Colors.white70)),
-              ),
-              TextButton(onPressed: state == 'on' ? () => _call('syncTime') : null, child: const Text('Сейчас')),
-            ]),
-          ]),
+          if (!_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           if (rel['appVersion'] != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text('Версия приложения ${rel['appVersion']}', style: const TextStyle(fontSize: 12, color: Colors.white38)),
-            ),
-          if (lines.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(lines.join('\n'),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.white30)),
             ),
         ]),
       ),
@@ -597,25 +649,163 @@ class _Need extends StatelessWidget {
       );
 }
 
-/// Pip's two eyes: open and white when linked, half shut when not.
-class _Eyes extends StatelessWidget {
+/// "Что нового" and its lines; nothing when there are none.
+class _Notes extends StatelessWidget {
+  const _Notes(this.lines);
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => lines.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            const Text('Что нового:', style: TextStyle(color: Colors.white54, fontSize: 13)),
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('•  ', style: TextStyle(color: _accent)),
+                  Expanded(child: Text(line, style: const TextStyle(color: Colors.white70, fontSize: 14))),
+                ]),
+              ),
+          ]),
+        );
+}
+
+/// Pip's battery: a cell filled by the charge, green while charging, red when low.
+class _Battery extends StatelessWidget {
+  const _Battery({required this.percent, required this.charging});
+  final int percent;
+  final bool charging;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = charging ? _good : (percent <= 20 ? const Color(0xFFFF453A) : Colors.white);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        width: 28,
+        height: 14,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(border: Border.all(color: Colors.white54, width: 1.4), borderRadius: BorderRadius.circular(4)),
+        child: FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: (percent / 100).clamp(0.04, 1.0),
+          child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(1.5))),
+        ),
+      ),
+      Container(width: 2.5, height: 6, color: Colors.white54),
+      const SizedBox(width: 7),
+      Text('$percent%', style: const TextStyle(color: Colors.white70, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+      if (charging) const Icon(Icons.bolt, size: 16, color: _good),
+    ]);
+  }
+}
+
+/// Pip's eyes as on the keychain: white ovals with dark pupils on a round black face, scooped from below when glad.
+/// Linked, they glance about as on a turning head and blink; not linked, they sleep.
+class _Eyes extends StatefulWidget {
   const _Eyes({required this.on});
   final bool on;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: 64,
-        height: 64,
-        decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          for (var i = 0; i < 2; i++)
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              width: 12,
-              height: on ? 20 : 5,
-              decoration: BoxDecoration(color: on ? Colors.white : Colors.white54, borderRadius: BorderRadius.circular(5)),
-            ),
-        ]),
-      );
+  State<_Eyes> createState() => _EyesState();
+}
+
+class _EyesState extends State<_Eyes> with SingleTickerProviderStateMixin {
+  late final Ticker ticker;
+  final frame = ValueNotifier<int>(0);
+  final rnd = Random();
+  double t = 0, gx = -0.6, gy = -0.3, smile = 0.45; // where it looks (-1..1), how glad
+  double toX = -0.6, toY = -0.3, toSmile = 0.45;
+  double nextLook = 1.4, nextBlink = 2.2, blinkAt = -1;
+  Duration last = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    ticker = createTicker(_tick)..start();
+  }
+
+  void _tick(Duration now) {
+    final dt = min(0.05, (now - last).inMicroseconds / 1e6);
+    last = now;
+    t += dt;
+    if (t > nextLook) {
+      nextLook = t + 1.0 + rnd.nextDouble() * 2.4;
+      final straight = rnd.nextDouble() < 0.3; // now and then right at you
+      toX = straight ? 0 : rnd.nextDouble() * 2 - 1;
+      toY = straight ? 0 : rnd.nextDouble() * 1.5 - 0.9;
+      toSmile = rnd.nextDouble() < 0.65 ? 0.45 : 0;
+    }
+    if (t > nextBlink) {
+      blinkAt = t;
+      nextBlink = t + (rnd.nextDouble() < 0.15 ? 0.3 : 2.0 + rnd.nextDouble() * 3.5); // sometimes twice
+    }
+    final k = 1 - exp(-dt * 10);
+    gx += (toX - gx) * k;
+    gy += (toY - gy) * k;
+    smile += (toSmile - smile) * (1 - exp(-dt * 5));
+    frame.value++;
+  }
+
+  @override
+  void dispose() {
+    ticker.dispose();
+    frame.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(width: 88, height: 88, child: CustomPaint(painter: _EyesPainter(this)));
+}
+
+class _EyesPainter extends CustomPainter {
+  _EyesPainter(this.s) : super(repaint: s.frame);
+  final _EyesState s;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 466); // the keychain's own pixels
+    final face = Path()..addOval(const Rect.fromLTWH(0, 0, 466, 466));
+    canvas.drawPath(face, Paint()..color = Colors.black);
+    canvas.clipPath(face);
+    final on = s.widget.on;
+    final since = s.t - s.blinkAt;
+    final shut = s.blinkAt >= 0 && since < 0.18 ? 1 - (since / 0.09 - 1).abs() : 0.0;
+    for (final side in [-1.0, 1.0]) {
+      if (!on) {
+        // asleep: two closed lids, rising and falling with the breath
+        final y = 250 + sin(s.t * 1.7) * 8;
+        canvas.drawArc(Rect.fromCenter(center: Offset(233 + side * 112, y - 22), width: 128, height: 76), 0.35, pi - 0.7, false,
+            Paint()
+              ..color = Colors.white60
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 24
+              ..strokeCap = StrokeCap.round);
+        continue;
+      }
+      // the eyes sit on a round head: turning it moves them and narrows the far one
+      final angle = side * 0.55 + s.gx * 0.36;
+      final persp = (cos(angle) / cos(0.55)).clamp(0.6, 1.18);
+      final w = 162 * persp, h = 160 * (0.8 + 0.2 * persp);
+      final eh = h * max(0.07, 1 - shut);
+      canvas.save();
+      canvas.translate(233 + 226.7 * sin(angle), 225 + s.gy * 56);
+      canvas.rotate(side * 0.07);
+      var eye = Path()..addOval(Rect.fromCenter(center: Offset.zero, width: w, height: eh));
+      if (s.smile > 0.02) {
+        final cut = Path()..addOval(Rect.fromCenter(center: Offset(0, eh * (0.92 - s.smile * 0.6)), width: w * 1.25, height: eh * 0.8));
+        eye = Path.combine(PathOperation.difference, eye, cut);
+      }
+      canvas.drawPath(eye, Paint()..color = Colors.white);
+      canvas.clipPath(eye);
+      canvas.drawOval(Rect.fromCenter(center: Offset(s.gx * w * 0.25, s.gy * h * 0.18 - h * 0.05), width: w * 0.34, height: h * 0.42),
+          Paint()..color = const Color(0xFF181818));
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EyesPainter old) => true;
 }

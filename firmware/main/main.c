@@ -18,6 +18,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_ota_ops.h"
+#include "esp_app_desc.h"
 #include <string.h>
 #include <time.h>
 #include "board.h"
@@ -803,6 +804,7 @@ void app_main(void)
     settings_load();
     weather_load();
     apps_settings_host(settings_brightness, settings_bright, settings_save, settings_bright_force); /* the settings panel changes them too */
+    apps_version(esp_app_get_description()->version);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);

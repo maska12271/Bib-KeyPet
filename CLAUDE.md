@@ -126,7 +126,8 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 also records the built APK (arm64, signed with this computer's debug key - a copy in `backup/`) and prints the
 `gh release create --repo maska12271/Pip-KeyPet` command (without `--repo`, gh may pick the upstream). The app
 (`PipReleases.kt`) reads latest.json from GitHub Pages: firmware out of firmware.js, itself from the release.
-Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing.
+Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing, and write what is new in `tools/notes.json`
+(Russian; the app's update window and the panel show it).
 
 **Updates over Bluetooth** (`firmware/main/ota.c`, protocol at its top; characteristic `…000000000020/21`):
 the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on

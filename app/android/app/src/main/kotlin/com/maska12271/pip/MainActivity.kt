@@ -36,7 +36,6 @@ class MainActivity : FlutterActivity() {
             override fun onListen(args: Any?, sink: EventChannel.EventSink?) {
                 events = sink
                 PipLink.watchers.add(watch)
-                PipLink.onLine = { emit(mapOf("type" to "line", "line" to it)) }
                 PipUpdate.onChange = { emit(PipUpdate.state()) }
                 PipReleases.onChange = { emit(PipReleases.state(this@MainActivity)) }
                 emit(PipReleases.state(this@MainActivity))
@@ -48,7 +47,6 @@ class MainActivity : FlutterActivity() {
             override fun onCancel(args: Any?) {
                 events = null
                 PipLink.watchers.remove(watch)
-                PipLink.onLine = null
                 PipUpdate.onChange = null
                 PipReleases.onChange = null
             }
@@ -79,7 +77,6 @@ class MainActivity : FlutterActivity() {
                     PipLink.prefs(this).edit().putBoolean("forward", call.argument<Boolean>("on") ?: true).apply()
                     result.success(status())
                 }
-                "syncTime" -> { PipLink.sendTime(); result.success(null) }
                 "citySearch" -> PipWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
                 "setCity" -> {
                     PipWeather.choose(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
@@ -166,6 +163,8 @@ class MainActivity : FlutterActivity() {
         "battery" to batteryFree(),
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
         "night" to PipLink.night,
+        "pipBattery" to PipLink.pipBattery,
+        "pipCharging" to PipLink.pipCharging,
         "city" to PipWeather.city(this),
         "weatherAt" to PipWeather.fetchedAt(this),
         "weather" to PipWeather.summary(this),
