@@ -3,6 +3,7 @@ package com.maska12271.pip
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,12 +15,15 @@ import kotlin.math.roundToInt
 /**
  * The forecast for Pip, from Open-Meteo (free, no account; data CC BY 4.0). The city is picked by name in the app, so
  * no location permission: only the chosen city's coordinates go to the service. Fetched at most once an hour while
- * linked, kept here, and sent to Pip on every connection (Pip keeps it for the next day too).
+ * linked, kept here, and sent to Pip on every connection (Pip keeps it for the next day too). Pip's status, each
+ * second, asks too (PipLink): a timer would stand still while the phone sleeps.
  */
 object PipWeather {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private const val MAX_AGE_MS = 60 * 60 * 1000L
+    private const val RETRY_MS = 5 * 60 * 1000L // between tries of its own, e.g. with no internet
+    @Volatile private var triedAt = -RETRY_MS
 
     fun city(ctx: Context): String? = PipLink.prefs(ctx).getString("city", null)
     fun fetchedAt(ctx: Context): Long = PipLink.prefs(ctx).getLong("wxAt", 0)
@@ -49,6 +53,7 @@ object PipWeather {
     }
 
     fun choose(ctx: Context, name: String, lat: Double, lon: Double) {
+        triedAt = -RETRY_MS
         PipLink.prefs(ctx).edit().putString("city", name).putString("lat", lat.toString()).putString("lon", lon.toString())
             .remove("wxLine").remove("wxSummary").putLong("wxAt", 0).apply()
     }
@@ -65,10 +70,12 @@ object PipWeather {
         val lat = p.getString("lat", null)
         val lon = p.getString("lon", null)
         val name = p.getString("city", null)
-        if (lat == null || lon == null || name == null || (!force && System.currentTimeMillis() - fetchedAt(app) < MAX_AGE_MS)) {
+        val recent = System.currentTimeMillis() - fetchedAt(app) < MAX_AGE_MS || SystemClock.elapsedRealtime() - triedAt < RETRY_MS
+        if (lat == null || lon == null || name == null || (!force && recent)) {
             done?.invoke()
             return
         }
+        triedAt = SystemClock.elapsedRealtime()
         io.execute {
             try {
                 val j = get(

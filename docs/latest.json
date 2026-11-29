@@ -24,10 +24,16 @@
   ]
  },
  "app": {
-  "version": "1.3.0",
-  "code": 5,
-  "sha256": "28da181bbe041b572e836344b73e172de3020e4162a4e6f4cfcd08f4a70e2f12",
+  "version": "1.3.1",
+  "code": 6,
+  "sha256": "9f4b07906613623e487b703fee68fb9b223f10c2aafc7b0c2e24b7b1b20ab7e9",
   "notes": [
+   {
+    "version": "1.3.1",
+    "new": [
+     "Погода обновляется каждый час и тогда, когда телефон спит"
+    ]
+   },
    {
     "version": "1.3.0",
     "new": [
@@ -45,6 +51,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Pip-KeyPet/releases/download/app-1.3.0/pip.apk"
+  "url": "https://github.com/maska12271/Pip-KeyPet/releases/download/app-1.3.1/pip.apk"
  }
 }

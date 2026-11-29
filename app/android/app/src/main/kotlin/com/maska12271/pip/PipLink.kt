@@ -197,6 +197,7 @@ object PipLink {
 
     private fun line(l: String) {
         if (l.startsWith("@S ")) {
+            app?.let { PipWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
             val m = bat.find(l) ?: return
             val pct = m.groupValues[1].toInt()
             val ch = m.groupValues[2] == "1"
