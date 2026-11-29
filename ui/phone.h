@@ -19,6 +19,9 @@ enum {
     PHONE_SHUTTER,      /* HID consumer key "volume up": the Camera app's shutter */
     PHONE_PAIR_OK,      /* the passkey matches */
     PHONE_PAIR_CANCEL,
+    PHONE_FIND_PHONE,   /* only the Android app can: ring the phone */
+    PHONE_FIND_STOP,
+    PHONE_FOUND,        /* Pip itself was found: the app's «Найти» is over */
     PHONE_CMD_COUNT
 };
 
@@ -30,7 +33,11 @@ void phone_call(uint32_t uid, const char *name, const char *kind);             /
 void phone_track(const char *title, const char *artist, int dur_s, float pos_s, bool playing); /* title NULL: nothing */
 void phone_volume(float v);                                                     /* 0..1 */
 
+void phone_find_ack(void);  /* the app is ringing */
+void phone_find_over(void); /* the phone was found there */
+
 /* ---------- UI -> host ---------- */
+void phone_found(void);
 void phone_on_command(void (*cb)(int cmd, uint32_t uid));
 const char *phone_command_name(int cmd);
 
@@ -43,6 +50,10 @@ bool phone_notify_button(int id);
 void phone_music_open(lv_obj_t *scr);
 void phone_music_close(void);
 bool phone_music_button(int id);
+void phone_find_open(lv_obj_t *scr);
+void phone_find_close(void);
+bool phone_find_button(int id);
+const char *phone_find_state(void); /* "idle", "calling", "ringing" or "noapp" */
 void phone_camera_open(lv_obj_t *scr);
 void phone_camera_close(void);
 bool phone_camera_button(int id);

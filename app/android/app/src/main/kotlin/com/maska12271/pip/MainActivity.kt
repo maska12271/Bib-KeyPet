@@ -92,6 +92,15 @@ class MainActivity : FlutterActivity() {
                     PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
                     result.success(status())
                 }
+                "findPip" -> { PipLink.findPip(call.argument<Boolean>("on") ?: true); result.success(status()) }
+                "apps" -> Thread {
+                    val list = PipNotifications.apps(applicationContext)
+                    main.post { result.success(list) }
+                }.start()
+                "muteApp" -> {
+                    PipNotifications.setMuted(this, call.argument<String>("pkg")!!, call.argument<Boolean>("off") ?: false)
+                    result.success(status())
+                }
                 "checkReleases" -> { PipReleases.check(true); result.success(null) }
                 "updatePip" -> { PipReleases.updatePip(); result.success(null) }
                 "updateApp" -> { PipReleases.updateApp(this); result.success(null) }
@@ -131,6 +140,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        PipRing.stop(this, true) // the app is open: the phone is found
         emit(status()) // back from the settings: the permissions may have changed
         PipReleases.check(false)
         if (PipLink.state == "on") PipLink.send("config") // night mode may have been switched on Pip itself
@@ -163,6 +173,8 @@ class MainActivity : FlutterActivity() {
         "battery" to batteryFree(),
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
         "night" to PipLink.night,
+        "pipFinding" to PipLink.pipFinding,
+        "muted" to PipNotifications.muted(this).size,
         "pipBattery" to PipLink.pipBattery,
         "pipCharging" to PipLink.pipCharging,
         "city" to PipWeather.city(this),

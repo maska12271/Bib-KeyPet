@@ -236,6 +236,14 @@ void ble_app_phone(bool on) { app_phone = on; }
 
 static void command(int cmd, uint32_t uid)
 {
+    if (cmd >= PHONE_FIND_PHONE) { /* only the app can do these; a web page ignores them */
+        if (ble_debug_on()) {
+            char t[48];
+            snprintf(t, sizeof t, "@A %s %u\n", phone_command_name(cmd), (unsigned)uid);
+            debug_put(t);
+        }
+        return;
+    }
     if (app_phone && cmd <= PHONE_VOL_DOWN) { /* dismiss, a call answered or declined, music: back to the app */
         char t[48];
         snprintf(t, sizeof t, "@A %s %u\n", phone_command_name(cmd), (unsigned)uid);

@@ -472,14 +472,17 @@ static void audio_task(void *arg)
     xTaskCreate(mic_task, "mic", 3072, NULL, 4, NULL); /* after the speaker: it set up the I2S both share */
     static int16_t buf[256];
     bool open = true;
+    int level = 70;
     for (;;) {
+        int want = voice_shouting() ? 90 : 70; /* louder while Pip calls to be found */
+        if (open && want != level) level = want, esp_codec_dev_set_out_vol(spk, level);
         if (!voice_busy()) {
             /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut) */
             if (open && !panel_want && !mic_on()) esp_codec_dev_close(spk), open = false;
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
-        if (!open) open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, 70);
+        if (!open) open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, level = want);
         voice_render(buf, 256);
         esp_codec_dev_write(spk, buf, sizeof buf);
     }

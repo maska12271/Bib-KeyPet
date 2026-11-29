@@ -223,6 +223,14 @@ void weather_load(void)
 static bool app_line(char *line)
 {
     if (!strncmp(line, "ota ", 4)) { ota_command(line + 4); return true; }
+    if (!strcmp(line, "find") || !strcmp(line, "find stop")) { /* «Найти Пипа» */
+        ui_lock(), shell_find(!line[4]), ui_unlock();
+        return true;
+    }
+    if (!strcmp(line, "findack") || !strcmp(line, "findover")) { /* the phone Pip looks for: ringing, found */
+        ui_lock(), line[4] == 'a' ? phone_find_ack() : phone_find_over(), ui_unlock();
+        return true;
+    }
     if (!strncmp(line, "weather ", 8)) {
         ui_lock();
         bool ok = weather_set(line + 8);

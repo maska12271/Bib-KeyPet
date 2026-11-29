@@ -1,6 +1,8 @@
 package com.maska12271.pip
 
 import android.app.Notification
+import android.content.Context
+import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.text.SimpleDateFormat
@@ -35,6 +37,47 @@ class PipNotifications : NotificationListenerService() {
         }
 
         fun uid(sbn: StatusBarNotification): Long = sbn.key.hashCode().toLong() and 0xffffffffL
+
+        // ---- which apps: all, but the ones switched off ("muted"); "seen" are those that have notified ----
+        private fun set(ctx: Context, key: String): Set<String> = PipLink.prefs(ctx).getStringSet(key, null) ?: emptySet()
+
+        fun muted(ctx: Context): Set<String> = set(ctx, "muted")
+
+        private fun saw(ctx: Context, pkg: String) {
+            val seen = set(ctx, "seen")
+            if (pkg !in seen) PipLink.prefs(ctx).edit().putStringSet("seen", seen + pkg).apply()
+        }
+
+        /** Off: its notifications leave Pip too. On again: what is in the shade comes back, quietly. */
+        fun setMuted(ctx: Context, pkg: String, off: Boolean) {
+            val now = muted(ctx)
+            PipLink.prefs(ctx).edit().putStringSet("muted", if (off) now + pkg else now - pkg).apply()
+            if (!off) { sendAll(); return }
+            try {
+                instance?.activeNotifications?.filter { it.packageName == pkg }?.forEach {
+                    if (PipLink.keyByUid.remove(uid(it)) != null) PipLink.send("notegone ${uid(it)}")
+                }
+            } catch (_: SecurityException) {}
+        }
+
+        /** Every app to choose from: [{pkg, name, on, seen}], the ones that have notified first. Not on the main thread. */
+        fun apps(ctx: Context): List<Map<String, Any>> {
+            val pm = ctx.packageManager
+            val launchable = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName }
+            val active = try { instance?.activeNotifications?.map { it.packageName } } catch (_: SecurityException) { null }
+            val seen = set(ctx, "seen") + (active ?: emptyList())
+            val off = muted(ctx)
+            return (launchable + seen + off).distinct().filter { it != ctx.packageName }.map { pkg ->
+                mapOf("pkg" to pkg, "name" to label(ctx, pkg), "on" to (pkg !in off), "seen" to (pkg in seen))
+            }.sortedWith(compareBy({ it["seen"] != true }, { (it["name"] as String).lowercase() }))
+        }
+
+        private fun label(ctx: Context, pkg: String): String = try {
+            ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+            pkg
+        }
     }
 
     override fun onListenerConnected() {
@@ -59,15 +102,13 @@ class PipNotifications : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val n = sbn.notification
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0 || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        saw(this, sbn.packageName)
+        if (sbn.packageName in muted(this)) return
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
-        val app = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
-        } catch (_: Exception) {
-            sbn.packageName
-        }
+        val app = label(this, sbn.packageName)
         val uid = uid(sbn)
         PipLink.keyByUid[uid] = sbn.key
         val at = SimpleDateFormat("HH:mm", Locale.US).format(Date(sbn.postTime))

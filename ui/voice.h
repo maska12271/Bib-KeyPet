@@ -30,6 +30,8 @@ void voice_say(int sound);       /* replaces whatever is playing */
 void voice_set_volume(float v);  /* 0 = mute .. 1 */
 float voice_volume(void);
 void voice_mute(bool m);        /* night: silent, the volume kept as it is */
+void voice_shout(bool on);      /* as loud as the speaker goes, whatever the volume or the night: to be found */
+bool voice_shouting(void);
 bool voice_busy(void);
 /* Fill n mono 16-bit samples (silence when idle); returns true if anything was audible. */
 bool voice_render(int16_t *out, int n);

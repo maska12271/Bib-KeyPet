@@ -434,6 +434,20 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
           ),
+          if (name != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: FilledButton.tonalIcon(
+                onPressed: state == 'on'
+                    ? () async {
+                        final s = await _call('findPip', {'on': st['pipFinding'] != true});
+                        if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+                      }
+                    : null,
+                icon: Icon(st['pipFinding'] == true ? Icons.stop : Icons.notifications_active),
+                label: Text(st['pipFinding'] == true ? '$name звенит — остановить' : 'Найти $name'),
+              ),
+            ),
           if (_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           if (state == 'pairing' || state == 'pairfail')
             Card(
@@ -480,6 +494,19 @@ class _HomePageState extends State<HomePage> {
               title: const Text('Показывать на Пипе'),
               subtitle: const Text('Прочитанное на Пипе убирается и с телефона. Что видно на экране брелока, '
                   'решает его настройка приватности.', style: TextStyle(color: Colors.white54)),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              enabled: st['forward'] != false,
+              title: const Text('Какие приложения'),
+              subtitle: Text(((st['muted'] as num?)?.toInt() ?? 0) == 0 ? 'Все' : 'Выключено: ${st['muted']}',
+                  style: const TextStyle(color: Colors.white54)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => _AppsPage(call: _call)));
+                final s = await _call('status');
+                if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+              },
             ),
           ]),
           _Section(title: 'Погода', children: [
@@ -647,6 +674,73 @@ class _Need extends StatelessWidget {
           if (!done) TextButton(onPressed: onTap, child: Text(action)),
         ]),
       );
+}
+
+/// Whose notifications reach Pip: a switch per app, the ones that have notified on top.
+class _AppsPage extends StatefulWidget {
+  const _AppsPage({required this.call});
+  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
+
+  @override
+  State<_AppsPage> createState() => _AppsPageState();
+}
+
+class _AppsPageState extends State<_AppsPage> {
+  List<Map<String, dynamic>>? apps;
+  String filter = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.call('apps').then((r) {
+      if (mounted) setState(() => apps = r is List ? r.map((e) => Map<String, dynamic>.from(e as Map)).toList() : []);
+    });
+  }
+
+  Widget _row(Map<String, dynamic> a) => SwitchListTile(
+        value: a['on'] == true,
+        title: Text(a['name'] as String),
+        onChanged: (v) {
+          setState(() => a['on'] = v);
+          widget.call('muteApp', {'pkg': a['pkg'], 'off': !v});
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final all = apps;
+    final q = filter.trim().toLowerCase();
+    final shown = all == null ? <Map<String, dynamic>>[] : all.where((a) => (a['name'] as String).toLowerCase().contains(q)).toList();
+    final seen = shown.where((a) => a['seen'] == true).toList();
+    final rest = shown.where((a) => a['seen'] != true).toList();
+    Widget head(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(t.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 12, letterSpacing: 1.2)),
+        );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Какие приложения'), backgroundColor: _bg),
+      body: all == null
+          ? const Center(child: CircularProgressIndicator())
+          : Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  decoration: const InputDecoration(hintText: 'Поиск', prefixIcon: Icon(Icons.search)),
+                  onChanged: (v) => setState(() => filter = v),
+                ),
+              ),
+              Expanded(
+                child: ListView(children: [
+                  if (seen.isNotEmpty) head('Присылали уведомления'),
+                  ...seen.map(_row),
+                  if (rest.isNotEmpty) head('Остальные'),
+                  ...rest.map(_row),
+                  if (shown.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Ничего не нашлось')),
+                ]),
+              ),
+            ]),
+    );
+  }
 }
 
 /// "Что нового" and its lines; nothing when there are none.

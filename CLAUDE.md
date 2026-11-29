@@ -133,6 +133,10 @@ Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing, and write w
 the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on
 (main.c marks a new version good after 15 s).
 
+**Finding** (`shell_find`, «Где телефон» in phone.c, `PipRing.kt`): app -> `find` / `find stop`; Pip -> `@A found`,
+`@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
+volume and night. The app's per-app filter is its own (prefs `muted`), Android only.
+
 **Weather** (`ui/weather.c`): one line from the phone (`weather …`, format in weather.h), kept in NVS `wx`;
 pipsim `w1|w2` loads a sample, status `wx=`.
 

@@ -53,6 +53,7 @@ static void on_command(int cmd, uint32_t uid)
     case PHONE_VOL_UP:
     case PHONE_VOL_DOWN: fp.vol = fmaxf(0, fminf(1, fp.vol + (cmd == PHONE_VOL_UP ? 1 : -1) / 16.0f)), phone_volume(fp.vol); break;
     case PHONE_SHUTTER: fp.shots++; break;
+    case PHONE_FIND_PHONE: if (fp.link == PHONE_ON) phone_find_ack(); break; /* the app answers */
     case PHONE_PAIR_OK:
         if (fp.host == HOST_PAIRING) { fp.host = HOST_ON, phone_host(HOST_ON, 0); break; } /* it was the computer asking */
         fp.link = PHONE_ON, phone_link(PHONE_ON, 0), phone_volume(fp.vol), send_track();

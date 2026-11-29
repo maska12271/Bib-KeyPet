@@ -124,6 +124,9 @@ void voice_set_volume(float vol) { v.volume = vol < 0 ? 0 : vol > 1 ? 1 : vol; }
 float voice_volume(void) { return v.volume; }
 static bool muted;
 void voice_mute(bool m) { muted = m; }
+static bool shout;
+void voice_shout(bool on) { shout = on; }
+bool voice_shouting(void) { return shout; }
 bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
 
 const char *voice_name(int sound)
@@ -165,7 +168,7 @@ bool voice_render(int16_t *out, int n)
             }
             v.t += dt;
         }
-        y *= muted ? 0 : v.volume * 0.6f;
+        y *= shout ? 3.0f : muted ? 0 : v.volume * 0.6f;
         y = y / (1 + fabsf(y)); /* soft clip */
         out[k] = (int16_t)(y * 32000);
         if (fabsf(y) > 0.01f) loud = true;

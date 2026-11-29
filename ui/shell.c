@@ -26,6 +26,9 @@ static struct {
     lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
     lv_obj_t *upd, *upd_pct, *upd_track, *upd_fill;
+    lv_obj_t *find;           /* shell_find(): over everything */
+    lv_timer_t *find_timer;
+    int find_ticks;
     lv_obj_t *lens, *lens_rows[24], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
     th_cell_t scroll_cells[24];
     int tick_row; /* tick_row: the wheel clicks each time a new row reaches the middle */
@@ -182,6 +185,7 @@ int shell_menu_style(void) { return sh.style; }
 
 const char *shell_where(void)
 {
+    if (sh.find) return "find!";
     if (bo.kind) return bo.kind; /* the battery's screen over everything */
     const char *over = phone_where(); /* a call, the pairing or a banner on top */
     if (over) return over;
@@ -773,6 +777,51 @@ void shell_set_theme(int theme)
     }
 }
 
+/* «Найти Пипа» from the phone: a loud song again and again and a blinking screen, so he is heard and seen. A touch or
+   any button means he is found (the app is told). */
+static void find_stop(bool found)
+{
+    if (!sh.find) return;
+    lv_obj_delete_async(sh.find), sh.find = NULL;
+    lv_timer_delete(sh.find_timer), sh.find_timer = NULL;
+    voice_shout(false);
+    apps_find_light(false);
+    if (found) phone_found();
+}
+
+static void find_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (++sh.find_ticks > 150) { find_stop(true); return; } /* a minute is enough */
+    lv_obj_set_style_bg_color(sh.find, lv_color_hex(sh.find_ticks & 1 ? 0xFFFFFF : th->accent), 0);
+    if (!voice_busy()) voice_say(VOICE_ALARM);
+}
+
+static void find_tapped(lv_event_t *e) { (void)e; find_stop(true); }
+
+void shell_find(bool on)
+{
+    if (!on) { find_stop(false); return; }
+    pip_wake();
+    sh.find_ticks = 0;
+    if (sh.find) return;
+    voice_shout(true);
+    apps_find_light(true);
+    lv_obj_t *o = sh.find = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, SCR, SCR);
+    lv_obj_set_style_bg_color(o, lv_color_hex(th->accent), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, find_tapped, LV_EVENT_PRESSED, NULL);
+    th_text_at(o, th->title ? th->title : th->body, 0x000000, th_label("Я здесь!"), -1, 190);
+    th_text_at(o, th->small, 0x000000, th_label("нажми меня"), -1, 266);
+    sh.find_timer = lv_timer_create(find_tick, 400, NULL);
+    voice_say(VOICE_ALARM);
+}
+
+bool shell_finding(void) { return sh.find != NULL; }
+
 /* The panel is about to write new firmware: say so on top of everything. The chip then sits in the flasher and draws
    nothing, but the panel keeps its last frame, so this stays on the glass until the new firmware boots. */
 void shell_updating(void)
@@ -831,6 +880,7 @@ void shell_button(int id)
 {
     bool dark = !pip_display_on();
     pip_seen();
+    if (sh.find) { find_stop(true); return; } /* found, whatever the screen did */
     if (dark) return; /* the press that wakes the screen does nothing else */
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
     lv_obj_t *now = lv_screen_active();
@@ -886,7 +936,7 @@ void shell_gyro(float gx, float gy, float gz, float dt)
 void shell_imu(float ax, float ay, float az, float dt)
 {
     bool awake = sh.open >= 0 && apps[sh.open].awake;
-    pip_hold_awake(awake || sh.updating);
+    pip_hold_awake(awake || sh.updating || sh.find);
     if (!pip_display_on() && lv_screen_active() != sh.pip_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
     pip_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
     pip_imu(ax, ay, az, dt);

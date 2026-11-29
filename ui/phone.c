@@ -57,7 +57,8 @@ void phone_on_command(void (*cb)(int, uint32_t)) { ph.cb = cb; }
 const char *phone_command_name(int cmd)
 {
     static const char *const names[PHONE_CMD_COUNT] = {"note_dismiss", "call_answer", "call_decline", "play_pause", "next",
-                                                       "prev", "vol_up", "vol_down", "shutter", "pair_ok", "pair_cancel"};
+                                                       "prev", "vol_up", "vol_down", "shutter", "pair_ok", "pair_cancel",
+                                                       "find_phone", "find_stop", "found"};
     return cmd >= 0 && cmd < PHONE_CMD_COUNT ? names[cmd] : "";
 }
 
@@ -1440,4 +1441,75 @@ void phone_bt_open(lv_obj_t *scr)
 void phone_bt_close(void)
 {
     if (bt.timer) lv_timer_delete(bt.timer), bt.timer = NULL;
+}
+
+/* ================= find the phone: only the Android app can ring it ================= */
+/* A tap or the top button calls it; the app answers ("findack") or it is not there. Again: stop. */
+
+enum { FIND_IDLE, FIND_CALLING, FIND_RINGING, FIND_NOAPP };
+static struct { lv_obj_t *button, *word, *note; lv_timer_t *timer; int state; uint32_t since; } fd;
+
+static void find_show(int state)
+{
+    fd.state = state, fd.since = lv_tick_get();
+    if (!fd.button) return;
+    static const char *const word[] = {"позвать", "...", "стоп", "ещё раз"};
+    static const char *const note[] = {"зазвонит, даже\nбез звука", "зову телефон", "телефон звонит",
+                                       "не отвечает: нужен\nAndroid с «Пипом»"};
+    lv_label_set_text(fd.word, th_label(word[state]));
+    lv_label_set_text(fd.note, th_label(note[state]));
+    lv_obj_set_style_bg_color(fd.button, lv_color_hex(state == FIND_RINGING ? 0xFF453A : th->accent), 0);
+}
+
+static void find_press(void)
+{
+    if (fd.state == FIND_CALLING || fd.state == FIND_RINGING) send(PHONE_FIND_STOP, 0), find_show(FIND_IDLE);
+    else find_show(FIND_CALLING), send(PHONE_FIND_PHONE, 0); /* shown first: a pretend phone answers at once */
+}
+
+static void find_tapped(lv_event_t *e) { (void)e; find_press(); }
+
+static void find_clock(lv_timer_t *t)
+{
+    (void)t;
+    uint32_t for_ms = lv_tick_elaps(fd.since);
+    if (fd.state == FIND_CALLING && for_ms > 4000) find_show(FIND_NOAPP);
+    if (fd.state == FIND_RINGING && for_ms > 30000) find_show(FIND_IDLE); /* the phone gives up then too */
+}
+
+void phone_find_open(lv_obj_t *scr)
+{
+    th_header(scr, "где телефон", 56);
+    fd.button = th_box(scr, (SCR - 200) / 2, 128, 200, 200, th->radius ? LV_RADIUS_CIRCLE : 0, th->accent);
+    lv_obj_add_flag(fd.button, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(fd.button, find_tapped, LV_EVENT_CLICKED, NULL);
+    fd.word = th_text(fd.button, th->body, 0x000000, "");
+    lv_obj_center(fd.word);
+    fd.note = th_text(scr, th->small, th->dim, "");
+    lv_obj_set_style_text_align(fd.note, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(fd.note, LV_ALIGN_TOP_MID, 0, 352);
+    fd.timer = lv_timer_create(find_clock, 250, NULL);
+    find_show(FIND_IDLE);
+}
+
+void phone_find_close(void) /* the phone goes on ringing: it may be what is being looked for */
+{
+    if (fd.timer) lv_timer_delete(fd.timer);
+    fd.timer = NULL, fd.button = fd.word = fd.note = NULL, fd.state = FIND_IDLE;
+}
+
+bool phone_find_button(int id)
+{
+    if (id != PIP_BTN_PWR) return false;
+    find_press();
+    return true;
+}
+
+void phone_find_ack(void) { if (fd.state == FIND_CALLING || fd.state == FIND_NOAPP) find_show(FIND_RINGING); }
+void phone_find_over(void) { if (fd.state != FIND_IDLE) find_show(FIND_IDLE); }
+void phone_found(void) { send(PHONE_FOUND, 0); }
+const char *phone_find_state(void)
+{
+    static const char *const names[] = {"idle", "calling", "ringing", "noapp"};
+    return names[fd.state];
 }

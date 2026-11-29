@@ -79,7 +79,22 @@ object PipLink {
         private set
     private val bat = Regex("\"bat\":(-?\\d+),\"ch\":(\\d)")
 
+    /** Pip is ringing because «Найти» was pressed here (it gives up by itself after a minute). */
+    @Volatile var pipFinding = false
+        private set
+    private val findOver = Runnable { pipFinding = false; set(state) }
+
+    fun findPip(on: Boolean) {
+        if (state != "on") return
+        send(if (on) "find" else "find stop")
+        pipFinding = on
+        main.removeCallbacks(findOver)
+        if (on) main.postDelayed(findOver, 60_000)
+        set(state)
+    }
+
     private fun set(s: String) {
+        if (s != "on") pipFinding = false
         if (s != "on") { pipBattery = -1; pipCharging = false }
         state = s
         if (s != "on") night = null // whose it was: unknown until a Pip says so again
@@ -217,6 +232,9 @@ object PipLink {
         if (p.size < 2 || p[0] != "@A") return
         val ctx = app ?: return
         when (p[1]) {
+            "find_phone" -> { PipRing.start(ctx); send("findack") }
+            "find_stop" -> PipRing.stop(ctx, false)
+            "found" -> main.post { findOver.run() } // switched off on Pip
             "note_dismiss" -> p.getOrNull(2)?.toLongOrNull()?.let { PipNotifications.dismiss(it) }
             "play_pause" -> mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             "next" -> mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)

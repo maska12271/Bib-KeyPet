@@ -45,6 +45,9 @@ void apps_init(void);                  /* background work that outlives an open 
 /* the Settings app's link to the device: the host owns the panel's brightness and keeps the settings (firmware: NVS);
    without one (the web simulator) the app keeps brightness itself and saves nothing */
 void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void), void (*force)(int pct));
+void shell_find(bool on);               /* «Я здесь!»: loud and blinking until a touch, a button or a minute */
+bool shell_finding(void);
+void apps_find_light(bool on);          /* the screen at full while he calls */
 void apps_version(const char *version); /* the firmware's, shown at the foot of the settings panel */
     /* force: show this % for now, never kept (-1: the owner's own again): the torch's full, the night's dim */
 void apps_night(bool on, int from, int to); /* night mode by the hour: from..to (wrapping midnight), kept by the host */

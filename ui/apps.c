@@ -60,13 +60,15 @@ static const char *const MON[] = {"янв", "фев", "мар", "апр", "ма�
 
 #define NIGHT_BRIGHT 20
 static struct { bool on, now, dim_off; int from, to; } night = {false, false, false, 23, 7};
-static bool torch_lit;
+static bool torch_lit, find_lit;
 
 static void bright_apply(void) /* the torch's full, the night's dim, or the owner's own */
 {
-    int f = torch_lit ? 100 : night.now && !night.dim_off && host.bright() > NIGHT_BRIGHT ? NIGHT_BRIGHT : -1;
+    int f = torch_lit || find_lit ? 100 : night.now && !night.dim_off && host.bright() > NIGHT_BRIGHT ? NIGHT_BRIGHT : -1;
     if (f != bright_forced) bright_forced = f, host.force(f);
 }
+
+void apps_find_light(bool on) { find_lit = on; bright_apply(); }
 
 static bool night_hour(int h)
 {
@@ -2962,6 +2964,8 @@ const app_t apps[] = {
     {.id = "remote", .name = "Пульт", .icon = ICON_REMOTE, .color = 0x5E5CE6, .open = phone_remote_open, .close = phone_remote_close,
      .button = phone_remote_button,
      .button_up = phone_remote_button_up, .imu = phone_remote_imu, .gyro = phone_remote_gyro, .awake = true},
+    {.id = "find", .name = "Где телефон", .icon = ICON_FIND, .color = 0xFF9F0A, .open = phone_find_open, .close = phone_find_close,
+     .button = phone_find_button, .awake = true},
     /* the games, listed by "games" and not in the menu */
     {.id = "ball", .name = "Шарик", .icon = ICON_GAME, .color = 0xDB34F2, .open = game_open, .close = game_close, .imu = game_imu,
      .button = game_button, .group = "games"},

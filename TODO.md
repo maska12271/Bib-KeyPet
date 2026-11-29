@@ -26,24 +26,71 @@ Sizes are rough: **S** small, **M** medium, **L** large.
 - [x] **Reaction game «Реакция»** (S): wait for the green, tap; time in ms, best of the sitting
 - [x] **Battery screens** (S): «мало заряда» at 20, 10 and 5 % (once each, wakes the screen); a charging screen when
   the cable goes in
-- [x] **Night mode** (S–M): the moon in the settings; 23:00–07:00 by default (hours on the web panel): screen at
+- [x] **Night mode** (S–M): the moon in the settings; 23:00–07:00 by default (hours in the app or the web panel): screen at
   20 %, no sound, no notification pop-ups (they are still kept). Dragging the brightness undoes the dim till morning
 - [x] **Pip app for Android** (L, `app/`, Flutter + Kotlin): the phone's notifications and time to Pip, dismiss and
   music back; a background service; Pip's eyes as the icon. The link is paired and encrypted (confirmed on Pip)
 - [x] iPhone: the web panel in Bluefy (weather, settings, the update over Bluetooth); it shares the iPhone's own link
-- [ ] iPhone version of the app (needs a Mac or a cloud build): weather in the background
 - [x] **Weather** (M): the Pip app fetches the forecast (Open-Meteo) for a city and sends it; «Погода» on the keychain
   shows now, today, tomorrow and 24 hours, and still shows tomorrow the day after
 - [x] **Torch** (S): the screen at full brightness while it is open; dragging never closes it, a level bar shows
+- [x] **Notifications on the screen** (S–M): a bigger list, «удалить все», long titles in two lines
+- [x] **Updates over Bluetooth** (L): from the Android app and the web panel, with transfer and installation shown
+  separately on the phone and on Pip; a version that does not start is rolled back
+- [x] **Updates found by themselves** (M): the app reads the newest versions from GitHub, offers them in a window with
+  «Что нового» (skippable), sends Pip's firmware in one tap and updates itself (`tools/publish.py`, `tools/notes.json`)
+- [x] **Web panel on a phone** (M): on GitHub Pages; shows nothing until Pip is connected; «Настройки» and
+  «Обновление»; the cable only on a computer; its firmware is built from this code
+- [x] **More in the app** (S–M): eyes like Pip's that look around, the keychain's battery, night mode hours; no raw log
+- [x] **Firmware version on Pip** (S): at the foot of the settings panel
+- [x] **Weather while the phone sleeps** (S): the forecast's age is checked on Pip's status too (not yet checked
+  overnight)
+
+## Next (picked)
+
+Now
+- [ ] Choose which apps' notifications reach Pip, in the Android app (S–M)
+- [ ] «Найти Пипа» from the app, and «найти телефон» from Pip (S–M)
+
+Fixes
+- [ ] Battery drain: while the app is connected Pip sends its full debug status every second, which costs both
+  batteries (not measured). Send a short one, rarely (S)
+- [ ] Android calls do not reach Pip: call notifications are «ongoing», which the app skips (M)
+- [ ] Android music: Pip's controls work, but it gets no track name (S–M)
+- [ ] Measure battery life with the built-in battery log, before and after changes (S)
+
+Phone and app
+- [ ] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M)
+- [ ] Calendar: the next event on Pip (M)
+
+Pip
+- [ ] Weather affects his mood, or he greets you with the forecast in the morning (S–M)
+- [ ] Alarm clock with a wake-up face (M)
+- [ ] Daily step goal: he asks for a walk and is happy when it is reached; can be switched off (S–M)
+
+Games
+- [ ] Tilt to catch falling things (M)
+
+Boba and Biba
+- [ ] They notice each other nearby and react (M–L)
+- [ ] Send a feeling from one to the other (M)
+
+## Needs checking
+
+- [ ] Try on the real devices: the panel in Bluefy on Biba's iPhone (weather, update, notifications while it is open);
+  the weather after a night; the camera shutter with the Android phone
+- [ ] `tools/release.sh` still writes `firmware.js` without the «Что нового» lines: remove it or make it call
+  `tools/publish.py` (S)
+- [ ] The panel's «Исходный код» link still points to the original author's repository (S)
+- [ ] Keep a copy of `backup/pip-app-signing.keystore` off this PC: without it the app cannot update itself
+- [ ] Boba's cracked BOOT button (hardware), if not replaced yet
 
 ## Planned
 
 - [ ] **More settings** (pick)
   - Pip's reactions: shake, blow, sleep face down, bangs, charging = food (today only on the web panel) (S)
-  - Notifications: shown / hidden until opened / off (S)
   - Set the time and date by hand, for when there is no iPhone (M)
-  - About: Bluetooth name, firmware version, battery %, free memory (S)
-  - Forget paired phone and computers (exists in the Bluetooth app) (S)
+  - About: Bluetooth name, battery %, free memory (the version is shown already) (S)
   - Restart, and reset Pip to a newborn (needs a confirm) (S)
 - [ ] **Clearer buttons** (M–L)
   - Rule: top = select / action, bottom = back.
@@ -52,12 +99,6 @@ Sizes are rough: **S** small, **M** medium, **L** large.
     calls (bottom = decline), camera (bottom = cancel countdown), remote (bottom = previous slide / scroll).
   - The settings panel is touch only today: give it a way with the buttons too.
   - Both buttons are on the right edge, top one higher (check label positions on the real board).
-
-## Leftovers
-
-- [ ] `docs/firmware/firmware.js` is still the original author's 1.1.0: the panel's «Прошить» button would put it
-  back over this version. Rebuild it from this code (`tools/release.sh` is bash: needs a Windows way), or remove
-  the button (S)
 
 ## Ideas (not decided)
 
@@ -70,15 +111,11 @@ Two Pips
   - Room: the advertising packet is full (flags, HID, appearance, name); the scan response has ~13 bytes free for
     manufacturer data, or use extended advertising
   - ESP-NOW is faster and reaches further: worth trying only if a two-Pip game needs it
-- [ ] Two Pips meet: they notice each other over Bluetooth and react (happy, shy, jealous), more when close (M–L)
-- [ ] Send a feeling: pick an emotion on one, the other Pip shows it (M)
 - [ ] Noughts and crosses between two Pips, each on its own screen (L)
 - [ ] Each Pip its own eye colour, so Boba and Biba look different (S–M)
 
 Everyday
-- [ ] Alarm clock using the speaker; Pip wakes up with you (M)
 - [ ] Pomodoro mode in the timer, with Pip reacting to work and breaks (S–M)
-- [ ] Daily steps goal: Pip asks for a walk and is happy when it is reached (steps are counted already) (S–M)
 - [ ] Hide or reorder menu apps from the settings (M)
 
 Fun
@@ -87,9 +124,7 @@ Fun
 - [ ] Pip's diary: his moods of the last days on the device (the history is already kept) (M)
 
 Bigger
-- [ ] Connect an Android phone: notifications, music, time (L; today only iPhone, through Apple's own Bluetooth
-  services, so Android needs a companion app or a different link)
-- [x] The app finds new versions on GitHub: Pip's firmware in one tap, and updates itself
-- [x] Update the firmware over Bluetooth, no cable: from the Android app (a file) and the panel (its own firmware) (L)
+- [ ] iPhone version of the app (L): Flutter screens reused, Bluetooth in Swift, built on GitHub's Macs; installed
+  with a free Apple ID (renewed every 7 days) or TestFlight ($99 a year). Later
 - [ ] English / Russian language switch (L)
 - [ ] Wi-Fi features: automatic time, weather that changes Pip's mood (L, costs battery)
