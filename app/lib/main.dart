@@ -52,6 +52,7 @@ class _HomePageState extends State<HomePage> {
   bool scanning = false;
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
+  Map<String, dynamic> rel = {}; // the newest versions on GitHub
   final lines = <String>[]; // the last lines from Pip, for the curious
   StreamSubscription? sub;
   void Function(void Function())? sheetSet; // the open picker's setState
@@ -89,6 +90,8 @@ class _HomePageState extends State<HomePage> {
         setState(() => st = m);
       case 'update':
         setState(() => up = m);
+      case 'releases':
+        setState(() => rel = m);
       case 'found':
         found[m['address'] as String] = m;
         sheetSet?.call(() {});
@@ -112,9 +115,25 @@ class _HomePageState extends State<HomePage> {
     final inst = (up['install'] as num?)?.toInt() ?? 0;
     final note = up['note'] as String? ?? '';
     final file = up['file'] as String?;
+    final onPip = (up['pip'] as String?)?.split(' ').first;
+    final newest = rel['firmwareNew'] as String?;
+    final loading = rel['firmwareLoading'] == true;
+    final offer = newest != null && onPip != null && _newer(newest, onPip);
+    final error = rel['error'] as String? ?? '';
     return [
       Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: const TextStyle(color: Colors.white70)),
-      if (file != null) Text('Выбран файл: $file', style: const TextStyle(color: Colors.white70)),
+      if (newest != null)
+        Text(onPip != null && !offer ? 'Это последняя версия' : 'Последняя версия: $newest',
+            style: TextStyle(color: offer ? _accent : Colors.white54)),
+      if (loading) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Скачиваю прошивку…')),
+      if (error.isNotEmpty) Text(error, style: const TextStyle(color: _accent)),
+      if (offer && !busy && !loading)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: FilledButton(
+              onPressed: state == 'on' ? () => _call('updatePip') : null, child: Text('Обновить Пипа до $newest')),
+        ),
+      if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: const TextStyle(color: Colors.white38)),
       if (busy || stage == 'done') ...[
         const SizedBox(height: 10),
         _step('Передача на брелок', stage == 'starting' ? null : pct),
@@ -129,13 +148,41 @@ class _HomePageState extends State<HomePage> {
           child: Text(note, style: TextStyle(color: stage == 'done' ? _good : _accent)),
         ),
       Row(children: [
-        TextButton(onPressed: busy ? null : () => _call('pickFirmware'), child: const Text('Выбрать файл')),
+        TextButton(onPressed: busy ? null : () => _call('pickFirmware'), child: const Text('Из файла')),
+        TextButton(onPressed: rel['checking'] == true ? null : () => _call('checkReleases'), child: const Text('Проверить')),
         const Spacer(),
         if (busy && stage != 'installing') TextButton(onPressed: () => _call('cancelUpdate'), child: const Text('Отменить')),
         if (!busy && file != null && stage != 'done')
           FilledButton(onPressed: state == 'on' ? () => _call('startUpdate') : null, child: const Text('Обновить')),
       ]),
     ];
+  }
+
+  static bool _newer(String a, String b) {
+    List<int> parts(String v) => [for (final p in v.split('.')) int.tryParse(p) ?? 0, 0, 0, 0];
+    final x = parts(a), y = parts(b);
+    for (var i = 0; i < 3; i++) {
+      if (x[i] != y[i]) return x[i] > y[i];
+    }
+    return false;
+  }
+
+  /// A newer app on GitHub: at the top of the screen until installed.
+  Widget _appUpdate() {
+    final stage = rel['appStage'] as String? ?? 'none';
+    final note = rel['appNote'] as String? ?? '';
+    return _Section(title: 'Новая версия приложения', children: [
+      Text('Доступна ${rel['appNew']}, у тебя ${rel['appVersion']}.'),
+      const SizedBox(height: 8),
+      if (stage == 'loading') _step('Скачиваю', (rel['appPercent'] as num?)?.toInt() ?? 0),
+      if (stage == 'installing') const Text('Подтверди установку в окне Android.', style: TextStyle(color: Colors.white70)),
+      if (note.isNotEmpty) Text(note, style: const TextStyle(color: _accent)),
+      if (stage != 'loading')
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton(onPressed: () => _call('updateApp'), child: const Text('Обновить приложение')),
+        ),
+    ]);
   }
 
   /// One step of the update: its name, the exact percentage, a bar (null: not started yet, still connecting).
@@ -252,6 +299,7 @@ class _HomePageState extends State<HomePage> {
                 child: Text('На этом телефоне приложение пока не умеет связываться с брелоком: сейчас это только Android.'),
               ),
             ),
+          if (rel['appNew'] != null) _appUpdate(),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(18),
@@ -353,6 +401,11 @@ class _HomePageState extends State<HomePage> {
               TextButton(onPressed: state == 'on' ? () => _call('syncTime') : null, child: const Text('Сейчас')),
             ]),
           ]),
+          if (rel['appVersion'] != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('Версия приложения ${rel['appVersion']}', style: const TextStyle(fontSize: 12, color: Colors.white38)),
+            ),
           if (lines.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

@@ -122,6 +122,12 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 (`mood`, `react`, `need`, `urge`, `set`, `rare`, `game`, `feat`, `demo`, `hist`, `open`, `btn`…); the knobs go out as
 `@K` lines then `@T`. A new branch of the tree needs its `why` text in tools/pipdebug.html and a check in sim/check.py.
 
+**Releases** (`tools/publish.py`): packs `docs/firmware/firmware.js` and `docs/latest.json` from the build; `--app`
+also records the built APK (arm64, signed with this computer's debug key - a copy in `backup/`) and prints the
+`gh release create --repo maska12271/Pip-KeyPet` command (without `--repo`, gh may pick the upstream). The app
+(`PipReleases.kt`) reads latest.json from GitHub Pages: firmware out of firmware.js, itself from the release.
+Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing.
+
 **Updates over Bluetooth** (`firmware/main/ota.c`, protocol at its top; characteristic `…000000000020/21`):
 the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on
 (main.c marks a new version good after 15 s).

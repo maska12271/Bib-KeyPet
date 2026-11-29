@@ -54,7 +54,7 @@ object PipUpdate {
     }
 
     /** "version · build id" of a keypet image, or null (ESP image header, then esp_app_desc_t at 32). */
-    private fun describe(b: ByteArray): String? {
+    fun describe(b: ByteArray): String? {
         if (b.size < 100_000 || b.size > 4 * 1024 * 1024 || b[0] != 0xE9.toByte()) return null
         val bb = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
         if (bb.getInt(32) != 0xABCD5432.toInt()) return null
@@ -89,7 +89,11 @@ object PipUpdate {
         set(s, why)
     }
 
+    fun busy() = stage == "starting" || stage == "sending" || stage == "installing"
+
     fun linkLost() {
+        pipVersion = null // whose it was: unknown until a Pip says so again
+        main.post { onChange?.invoke() }
         if (stage == "starting" || stage == "sending") finish("error", "Связь прервалась: попробуй ещё раз")
         else if (stage == "installing") finish("done", "Пип перезагружается")
     }

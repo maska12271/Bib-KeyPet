@@ -1,0 +1,11 @@
+{
+ "firmware": {
+  "version": "1.3.2"
+ },
+ "app": {
+  "version": "1.1.1",
+  "code": 3,
+  "sha256": "c854d0b36c21dae90158d9cc128a99bc1c9ea791a2da2f141e0f2158f37ab2c1",
+  "url": "https://github.com/maska12271/Pip-KeyPet/releases/download/app-1.1.1/pip.apk"
+ }
+}

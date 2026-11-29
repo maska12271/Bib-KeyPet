@@ -38,6 +38,9 @@ class MainActivity : FlutterActivity() {
                 PipLink.watchers.add(watch)
                 PipLink.onLine = { emit(mapOf("type" to "line", "line" to it)) }
                 PipUpdate.onChange = { emit(PipUpdate.state()) }
+                PipReleases.onChange = { emit(PipReleases.state(this@MainActivity)) }
+                emit(PipReleases.state(this@MainActivity))
+                PipReleases.check(false)
                 emit(status())
                 emit(PipUpdate.state())
             }
@@ -47,6 +50,7 @@ class MainActivity : FlutterActivity() {
                 PipLink.watchers.remove(watch)
                 PipLink.onLine = null
                 PipUpdate.onChange = null
+                PipReleases.onChange = null
             }
         })
         MethodChannel(engine.dartExecutor.binaryMessenger, "pip/link").setMethodCallHandler { call, result ->
@@ -87,6 +91,9 @@ class MainActivity : FlutterActivity() {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
                     result.success(null)
                 }
+                "checkReleases" -> { PipReleases.check(true); result.success(null) }
+                "updatePip" -> { PipReleases.updatePip(); result.success(null) }
+                "updateApp" -> { PipReleases.updateApp(this); result.success(null) }
                 "startUpdate" -> { PipUpdate.start(); result.success(null) }
                 "cancelUpdate" -> { PipUpdate.cancel(); result.success(null) }
                 "send" -> { PipLink.send(call.argument<String>("line") ?: ""); result.success(null) }
@@ -124,6 +131,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         emit(status()) // back from the settings: the permissions may have changed
+        PipReleases.check(false)
     }
 
     private fun emit(m: Map<String, Any?>) = main.post { events?.success(m) }

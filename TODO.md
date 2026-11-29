@@ -89,6 +89,7 @@ Fun
 Bigger
 - [ ] Connect an Android phone: notifications, music, time (L; today only iPhone, through Apple's own Bluetooth
   services, so Android needs a companion app or a different link)
+- [x] The app finds new versions on GitHub: Pip's firmware in one tap, and updates itself
 - [x] Update the firmware over Bluetooth, no cable: from the Android app (a file) and the panel (its own firmware) (L)
 - [ ] English / Russian language switch (L)
 - [ ] Wi-Fi features: automatic time, weather that changes Pip's mood (L, costs battery)

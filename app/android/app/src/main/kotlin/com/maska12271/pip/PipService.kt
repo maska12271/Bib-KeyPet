@@ -96,6 +96,7 @@ class PipService : Service() {
 /** After the phone restarts: back on the link, if a keychain was chosen. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) PipService.start(ctx)
+        // after a restart of the phone, and after the app has updated itself
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) PipService.start(ctx)
     }
 }
