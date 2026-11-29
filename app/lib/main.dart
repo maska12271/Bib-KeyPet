@@ -109,20 +109,19 @@ class _HomePageState extends State<HomePage> {
     final stage = up['stage'] as String? ?? 'none';
     final busy = stage == 'starting' || stage == 'sending' || stage == 'installing';
     final pct = (up['percent'] as num?)?.toInt() ?? 0;
+    final inst = (up['install'] as num?)?.toInt() ?? 0;
     final note = up['note'] as String? ?? '';
     final file = up['file'] as String?;
     return [
       Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: const TextStyle(color: Colors.white70)),
       if (file != null) Text('Выбран файл: $file', style: const TextStyle(color: Colors.white70)),
-      if (busy) ...[
+      if (busy || stage == 'done') ...[
         const SizedBox(height: 10),
-        LinearProgressIndicator(value: stage == 'starting' ? null : pct / 100),
+        _step('Передача на брелок', stage == 'starting' ? null : pct),
+        const SizedBox(height: 10),
+        _step('Установка на брелоке', stage == 'installing' || stage == 'done' ? inst : 0),
         const SizedBox(height: 6),
-        Text(
-          stage == 'installing' ? 'Брелок записывает обновление… $pct%' : 'Передаю на брелок… $pct%',
-          style: const TextStyle(color: Colors.white54),
-        ),
-        const Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+        if (busy) const Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: Colors.white38, fontSize: 12)),
       ],
       if (note.isNotEmpty)
         Padding(
@@ -138,6 +137,16 @@ class _HomePageState extends State<HomePage> {
       ]),
     ];
   }
+
+  /// One step of the update: its name, the exact percentage, a bar (null: not started yet, still connecting).
+  Widget _step(String name, int? pct) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(name, style: const TextStyle(color: Colors.white70))),
+          Text('${pct ?? 0}%', style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+        ]),
+        const SizedBox(height: 4),
+        LinearProgressIndicator(value: pct == null ? null : pct / 100, color: (pct ?? 0) >= 100 ? _good : null),
+      ]);
 
   String _weatherLine() {
     final err = st['weatherError'] as String?;

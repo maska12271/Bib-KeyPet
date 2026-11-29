@@ -15,6 +15,8 @@
 #define MAX_NOTES 16
 #define ROW_H 100 /* notification list: px between rows */
 #define NOTE_H 80 /* and the height of one */
+#define LIST_TOP 112 /* the list shows between the privacy chip and the footer */
+#define LIST_BOTTOM 384
 
 typedef struct {
     uint32_t uid;
@@ -410,7 +412,7 @@ static void offline(lv_obj_t *scr, int icon, const char *name)
 /* ================= notifications: a wheel of two-line rows, then the whole text ================= */
 
 static struct {
-    lv_obj_t *scr, *rows[MAX_NOTES], *grid;
+    lv_obj_t *scr, *list, *rows[MAX_NOTES], *grid, *clear; /* clear: "удалить все", after the last one */
     th_cell_t cells[12];
     float pos, drag_from, vy;
     int focus, tick;
@@ -428,6 +430,8 @@ static int note_find(uint32_t uid)
 }
 
 /* a list row's letters: the app and time on top, the title under it; the terminal keeps its small data rows */
+static int nt_items(void) { return ph.n + (ph.n >= 2); } /* the notes, then "удалить все" when there are two or more */
+
 static const lv_font_t *note_font(bool top, bool focused)
 {
     if (TH_TERMINAL) return top ? (focused ? th->tiny_bold : th->tiny) : (focused && th->button ? th->button : th->small);
@@ -436,13 +440,13 @@ static const lv_font_t *note_font(bool top, bool focused)
 
 static void nt_layout(void)
 {
-    int mid = (int)fmaxf(0, fminf(ph.n - 1, roundf(nt.pos)));
+    int mid = (int)fmaxf(0, fminf(nt_items() - 1, roundf(nt.pos)));
     if (mid != nt.tick) { nt.tick = mid; voice_say(VOICE_TICK); }
     nt.focus = mid;
     for (int i = 0; i < ph.n; i++) {
         float d = i - nt.pos;
         lv_obj_set_flag(nt.rows[i], LV_OBJ_FLAG_HIDDEN, fabsf(d) > 1.6f);
-        lv_obj_set_y(nt.rows[i], (int32_t)lroundf(SCR / 2 - NOTE_H / 2 + d * ROW_H));
+        lv_obj_set_y(nt.rows[i], (int32_t)lroundf(SCR / 2 - NOTE_H / 2 - LIST_TOP + d * ROW_H));
         /* the row in the middle wears the plate */
         bool f = i == mid && fabsf(d) < 0.5f;
         lv_obj_t *plate = lv_obj_get_child(nt.rows[i], 0), *top = lv_obj_get_child(nt.rows[i], 2), *bottom = lv_obj_get_child(nt.rows[i], 3);
@@ -453,6 +457,14 @@ static void nt_layout(void)
         lv_obj_set_style_text_color(bottom, lv_color_hex(f ? (TH_TERMINAL ? th->bg : th->text) : th->dim), 0);
         lv_obj_set_style_text_font(top, note_font(true, f), 0);
         lv_obj_set_style_text_font(bottom, note_font(false, f), 0);
+    }
+    if (nt.clear) {
+        float d = ph.n - nt.pos;
+        bool f = mid == ph.n && fabsf(d) < 0.5f;
+        lv_obj_set_flag(nt.clear, LV_OBJ_FLAG_HIDDEN, fabsf(d) > 1.6f);
+        lv_obj_set_y(nt.clear, (int32_t)lroundf(SCR / 2 - NOTE_H / 2 - LIST_TOP + d * ROW_H));
+        lv_obj_set_style_bg_opa(lv_obj_get_child(nt.clear, 0), f ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(nt.clear, 1), lv_color_hex(f ? (TH_TERMINAL ? th->bg : th->accent) : th->dim), 0);
     }
     for (int i = 0; i < 12 && i < ph.n && nt.grid; i++) th_cell_set(nt.grid, &nt.cells[i], i == mid ? th->text : th_off());
 }
@@ -561,9 +573,15 @@ static void nt_build(void)
         footer(scr, TH_DOWN " назад", 392);
         return;
     }
+    nt.list = lv_obj_create(scr); /* clips the rows that pass under the chip or the footer */
+    lv_obj_remove_style_all(nt.list);
+    lv_obj_set_pos(nt.list, 0, LIST_TOP);
+    lv_obj_set_size(nt.list, SCR, LIST_BOTTOM - LIST_TOP);
+    lv_obj_remove_flag(nt.list, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(nt.list, LV_OBJ_FLAG_SCROLLABLE);
     for (int i = 0; i < ph.n; i++) {
         note_t *n = &ph.notes[i];
-        lv_obj_t *r = nt.rows[i] = lv_obj_create(scr);
+        lv_obj_t *r = nt.rows[i] = lv_obj_create(nt.list);
         lv_obj_remove_style_all(r);
         lv_obj_set_size(r, 353, NOTE_H);
         lv_obj_set_x(r, 50);
@@ -580,18 +598,39 @@ static void nt_build(void)
         lv_obj_t *bottom = th_text_at(r, bf, th->dim, glance_title(n), 45, 8 + lv_font_get_line_height(tf) + 4); /* child 3 */
         lv_obj_set_size(bottom, 286, lv_font_get_line_height(bf)), lv_label_set_long_mode(bottom, LV_LABEL_LONG_DOT);
     }
+    nt.clear = NULL;
+    if (ph.n >= 2) { /* the last row: every one gone, here and on the phone */
+        lv_obj_t *r = nt.clear = lv_obj_create(nt.list);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_size(r, 353, NOTE_H);
+        lv_obj_set_x(r, 50);
+        lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        th_box(r, 13, 0, 340, NOTE_H, TH_TERMINAL ? 0 : 14, TH_TERMINAL ? th->text : th->panel); /* child 0: the plate */
+        lv_obj_t *l = th_text(r, note_font(false, true), th->dim, th_label("удалить все")); /* child 1 */
+        lv_obj_align(l, LV_ALIGN_CENTER, 6, 0);
+    }
     int count = ph.n < 12 ? ph.n : 12, top = SCR / 2 - (count * 11 - 2) / 2;
     for (int i = 0; i < count; i++) nt.cells[i] = (th_cell_t){405, (int16_t)(top + i * 11), 9, 9, th_off()};
     nt.grid = TH_TERMINAL ? th_cells(scr, nt.cells, count) : NULL; /* the position column is the terminal's */
     footer(scr, TH_UP " открыть   " TH_DOWN " назад", 392);
-    nt.pos = (float)(nt.focus < ph.n ? nt.focus : ph.n - 1);
+    nt.pos = (float)(nt.focus < nt_items() ? nt.focus : nt_items() - 1);
     nt.tick = (int)nt.pos;
     nt_layout();
+}
+
+static void nt_clear_all(void) /* "удалить все": gone here and on the phone */
+{
+    for (int i = 0; i < ph.n; i++) send(PHONE_NOTE_DISMISS, ph.notes[i].uid);
+    ph.n = 0; /* the phone's answers find nothing left to remove */
+    if (ph.banner) banner_hide();
+    nt.focus = 0;
+    nt_build();
 }
 
 static void nt_open_focused(void)
 {
     if (!ph.n) return;
+    if (nt.focus >= ph.n) { nt_clear_all(); return; }
     nt.detail = true;
     nt.detail_uid = ph.notes[nt.focus].uid;
     nt_build();
@@ -611,15 +650,15 @@ static void nt_input(lv_event_t *e)
     } else if (code == LV_EVENT_PRESSING) {
         uint32_t el = lv_tick_elaps(nt.last_tick);
         if (el > 0) nt.vy = 0.6f * nt.vy + 0.4f * (p.y - nt.last.y) / el;
-        nt.pos = fmaxf(-0.3f, fminf(ph.n - 0.7f, nt.drag_from - dy / (float)ROW_H));
+        nt.pos = fmaxf(-0.3f, fminf(nt_items() - 0.7f, nt.drag_from - dy / (float)ROW_H));
         nt_layout();
     } else if (code == LV_EVENT_RELEASED) {
         if (abs(dx) < 12 && abs(dy) < 12) { /* tap: the plate opens, a neighbour comes to the middle */
             int row = (int)roundf(nt.pos + (p.y - SCR / 2) / (float)ROW_H);
             if (row == nt.focus) nt_open_focused();
-            else if (row >= 0 && row < ph.n) nt_snap((float)row, 220);
+            else if (row >= 0 && row < nt_items()) nt_snap((float)row, 220);
         } else {
-            float target = fmaxf(0, fminf(ph.n - 1, roundf(nt.pos - nt.vy * 330 / ROW_H)));
+            float target = fmaxf(0, fminf(nt_items() - 1, roundf(nt.pos - nt.vy * 330 / ROW_H)));
             nt_snap(target, (uint32_t)fminf(1000, 240 + 110 * fabsf(target - nt.pos)));
         }
     }
@@ -661,6 +700,8 @@ bool phone_notify_button(int id)
     nt_open_focused();
     return true;
 }
+
+int phone_note_count(void) { return ph.n; }
 
 void phone_set_privacy(int mode)
 {

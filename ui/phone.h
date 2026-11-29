@@ -80,6 +80,7 @@ void phone_bt_close(void);
 void phone_set_privacy(int mode);
 void phone_hush(bool hush);   /* night: notifications are kept, but no banner and no waking him */
 int phone_privacy(void);
+int phone_note_count(void); /* notifications kept */
 void phone_on_privacy(void (*cb)(int mode)); /* the host keeps the choice */
 void phone_remote_open(lv_obj_t *scr);
 void phone_remote_close(void);

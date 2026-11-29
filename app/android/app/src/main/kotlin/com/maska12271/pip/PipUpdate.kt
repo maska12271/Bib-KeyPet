@@ -22,14 +22,15 @@ object PipUpdate {
         private set
     private var sent = 0
     private var acked = 0
-    private var percent = 0
+    private var percent = 0 // sent to Pip
+    private var installed = 0 // written by Pip
     private var note = ""
     private var heard = 0L // the last time Pip answered
     var pipVersion: String? = null // "1.2.0 · 1a2b3c4d", from "@O info"
     var onChange: (() -> Unit)? = null
 
     fun state(): Map<String, Any?> = mapOf(
-        "type" to "update", "stage" to stage, "percent" to percent, "note" to note, "file" to fileVersion, "pip" to pipVersion,
+        "type" to "update", "stage" to stage, "percent" to percent, "install" to installed, "note" to note, "file" to fileVersion, "pip" to pipVersion,
     )
 
     private fun set(s: String, why: String = note) {
@@ -67,7 +68,7 @@ object PipUpdate {
         val d = data ?: return
         if (PipLink.state != "on") { set("error", "Брелок не на связи"); return }
         if (!PipLink.canUpdate()) { set("error", "Этот Пип пока обновляется только по кабелю"); return }
-        synchronized(this) { sent = 0; acked = 0; percent = 0 }
+        synchronized(this) { sent = 0; acked = 0; percent = 0; installed = 0 }
         heard = SystemClock.elapsedRealtime()
         val sha = MessageDigest.getInstance("SHA-256").digest(d).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         set("starting", "")
@@ -121,8 +122,8 @@ object PipUpdate {
             "ready" -> { set("sending", ""); PipLink.kick() }
             "ack" -> { synchronized(this) { if (n > acked) acked = n }; report(n); PipLink.kick() }
             "resend" -> { synchronized(this) { sent = n; acked = n }; PipLink.kick() }
-            "flash" -> { percent = n; set("installing", "") }
-            "done" -> finish("done", "Готово! Пип перезагружается")
+            "flash" -> { percent = 100; installed = n; set("installing", "") }
+            "done" -> { installed = 100; finish("done", "Готово! Пип перезагружается") }
             "error" -> finish("error", when (p.getOrNull(2)) {
                 "battery" -> "Мало заряда: поставь на зарядку"
                 "damaged", "check" -> "Файл дошёл с ошибкой: попробуй ещё раз"

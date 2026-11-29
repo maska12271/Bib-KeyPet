@@ -58,7 +58,7 @@ const char *apps_dice_report(void);
 const char *apps_reaction_report(void); /* the last try: "243" (ms), "early"; "" none yet */    /* the last roll, e.g. "2d6:3+5=8", "d20adv:7,15=15"; "" while rolling or before */
 void shell_home(void);                 /* back to Pip */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel or the app is flashing */
-void shell_update_progress(int percent);
+void shell_update_progress(int step, int percent); /* step 1: receiving it, 2: installing it */
 void shell_updating_end(void);         /* it did not work out: back to what was there */
 int64_t shell_local_time(void);        /* seconds, already shifted to the local zone: feed it to gmtime_r */
 void shell_battery(int percent, bool charging); /* from the power chip; -1 = unknown */

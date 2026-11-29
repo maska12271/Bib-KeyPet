@@ -21,7 +21,7 @@
                  L<0|1|2> N C<0|1> M<0|1>  the fake iPhone: link off/pairing/on, a notification, a call, music
                  X<0|1|2>       a fake computer for the remote: gone, asks to pair, paired and back
                  g<gx>,<gy>,<gz> gyroscope, deg/s, device axes, held until changed
-                 Z              "Обновление" on top: the panel is about to flash
+                 Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
                  r<sides>       open the dice and throw one (r20; r100: the d100)
                  w<1|2>         a forecast from the phone (rainy, snowy)
@@ -30,6 +30,7 @@
 #include "mic.h"
 #include "lvgl.h"
 #include "pet.h"
+#include "phone.h"
 #include "pip.h"
 #include "shell.h"
 #include "theme.h"
@@ -121,7 +122,11 @@ static void run_event(const char *ev)
         if ((boot_hold = (float)atof(ev + 1)) <= 0) shell_button_up(PIP_BTN_BOOT);
     }
     else if (ev[0] == 'P') shell_button(PIP_BTN_PWR);
-    else if (ev[0] == 'Z') shell_updating();
+    else if (ev[0] == 'Z') { /* Z: the notice; Z<step>,<percent>: and how far the update over Bluetooth is */
+        int step, pct;
+        shell_updating();
+        if (sscanf(ev + 1, "%d,%d", &step, &pct) == 2) shell_update_progress(step, pct);
+    }
     else if (ev[0] == 'E') pip_eco(atoi(ev + 1) != 0);
     else if (ev[0] == 'Y') shell_set_menu_style((shell_menu_style() + 1) % 3);
     else if (ev[0] == 'H') shell_set_theme(atoi(ev + 1));
@@ -267,10 +272,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d left=%s dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d left=%s dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *shell_shortcut() ? shell_shortcut() : "-", *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(),
+           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *shell_shortcut() ? shell_shortcut() : "-", *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(),
            fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

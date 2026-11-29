@@ -18,10 +18,14 @@
   color-scheme:dark;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important} /* buttons and grids set their own display, which would beat it */
 html,body{margin:0}
 body{background:var(--bg);color:var(--text);font:16px/1.5 var(--sans)}
 a{color:var(--acc)}
 .app{max-width:1280px;margin:0 auto;padding:24px 24px 64px;display:grid;grid-template-columns:300px minmax(0,1fr);gap:24px;align-items:start}
+/* nothing but the link until a Pip answers (or a new keychain is to be flashed by cable) */
+body:not(.ready):not(.fresh) .gated{display:none!important}
+body:not(.ready) .facts{display:none}
 
 /* ---- the rail ---- */
 .rail{position:sticky;top:24px;display:flex;flex-direction:column;gap:16px}
@@ -41,10 +45,11 @@ body:not(.linked) .eyes i{height:8px;opacity:.55;transform:translateY(10px);anim
 .facts dt{font:500 12px/21px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
 .facts dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .connect{width:100%;display:grid;gap:8px}
-nav{display:flex;flex-direction:column;gap:4px}
-nav button{justify-content:flex-start;background:transparent;border-color:transparent;min-height:44px;color:var(--dim)}
-nav button:hover{background:var(--panel);color:var(--text)}
-nav button.on{background:var(--panel);border-color:var(--line);color:var(--text);box-shadow:inset 3px 0 0 var(--acc)}
+/* two tabs over the content: a line under them, the open one underlined in orange */
+.tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);margin:0 0 20px}
+.tabs button{background:none;border:0;border-radius:0;min-height:48px;color:var(--dim);font-size:16px;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button:hover{color:var(--text);border-color:var(--line)}
+.tabs button.on{color:var(--text);border-bottom-color:var(--acc)}
 .rail footer{color:var(--dim);font-size:13px}
 
 /* ---- the content ---- */
@@ -53,6 +58,7 @@ main{min-width:0}
 .head h2{font:600 26px/1.2 var(--sans);margin:0;text-wrap:balance}
 .head p{margin:4px 0 0;color:var(--dim);max-width:60ch}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card>*{min-width:0}
 .wide{grid-column:1/-1}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card h3{font:600 12px/1 var(--mono);margin:0;color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
@@ -68,7 +74,7 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label,.lbl{display:block;font-size:13px;color:var(--dim);margin:0 0 4px}
-input[type=text],select{width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
+input[type=text],select{width:100%;max-width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
 input:focus,select:focus{border-color:var(--acc);outline:none}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .saved{color:var(--good);font-size:14px;opacity:0;transition:opacity .3s}
@@ -99,20 +105,21 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .cities:empty{display:none}
 .cities button{justify-content:flex-start;text-align:left;flex-direction:column;align-items:flex-start;gap:0;min-height:0;padding:9px 12px}
 .cities button small{color:var(--dim);font-weight:400;font-size:13px}
+.pstep{display:grid;gap:6px}
+.plabel{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--dim)}
+.plabel output{font:600 14px var(--mono);color:var(--text);font-variant-numeric:tabular-nums}
+.pstep.done .bar i{background:var(--good)}
 details summary{cursor:pointer;color:var(--text)}
 details p{margin:8px 0 0}
 
 @media (max-width:1100px){.toggles{grid-template-columns:1fr}}
 @media (max-width:900px){
-  .app{grid-template-columns:1fr;padding:16px}
+  .app{grid-template-columns:minmax(0,1fr);padding:16px}
   .rail{position:static}
   .device{flex-direction:row;flex-wrap:wrap;justify-content:space-between}
   .screen{width:110px;border-width:4px}.eyes{gap:14px}.eyes i{width:18px;height:28px;border-radius:8px}
   .device .facts{flex:1;min-width:180px;width:auto}
-  nav{flex-direction:row;overflow-x:auto}
-  nav button{flex:none}
-  nav button.on{box-shadow:inset 0 -3px 0 var(--acc)}
-  .cards,.steps{grid-template-columns:1fr}
+  .cards,.steps{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:520px){.flashbox{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -127,7 +134,6 @@ details p{margin:8px 0 0}
       <div class="screen" aria-hidden="true"><div class="eyes"><i></i><i></i></div></div>
       <div class="status"><span class="dot"></span><span id="state">Не подключён</span></div>
       <dl class="facts">
-        <dt>Настроение</dt><dd id="mood">—</dd>
         <dt>Батарея</dt><dd id="bat">—</dd>
         <dt>Прошивка</dt><dd id="ver">—</dd>
       </dl>
@@ -135,14 +141,9 @@ details p{margin:8px 0 0}
         <button class="main" id="usb">Подключить по кабелю</button>
         <button id="ble">Без кабеля, по Bluetooth</button>
         <a href="#" id="bleAll" class="muted" style="font-size:13px;text-align:center">Не видно в списке? Показать все устройства</a>
+        <a href="#" id="fresh" class="muted" style="font-size:13px;text-align:center">Брелок ещё не прошит? Прошить по кабелю</a>
       </div>
     </div>
-
-    <nav id="tabs">
-      <button data-tab="settings" class="on">Настройки</button>
-      <button data-tab="flash">Прошить / обновить</button>
-      <button data-tab="dev">Для разработчиков</button>
-    </nav>
 
     <footer>На компьютере и Android — Chrome или Edge, на iPhone — бесплатный браузер Bluefy. Ничего не устанавливается:
       страница говорит с брелоком прямо из браузера.
@@ -155,11 +156,13 @@ details p{margin:8px 0 0}
       (на компьютере или Android), а на iPhone — в бесплатном браузере <b>Bluefy</b> из App Store.
     </div>
 
-    <section data-tab="settings">
-      <div class="head"><div>
-        <h2>Настройки</h2>
-        <p id="needlink">Подключи Пипа, кабелем или по Bluetooth: его текущие настройки загрузятся сюда. Изменения сохраняются в самом брелоке.</p>
-      </div></div>
+    <nav id="tabs" class="tabs gated" role="tablist">
+      <button data-tab="settings" class="on" role="tab">Настройки</button>
+      <button data-tab="flash" role="tab">Обновление</button>
+    </nav>
+
+    <section data-tab="settings" class="gated">
+      <p class="muted" style="margin:0 0 16px">Изменения сохраняются в самом брелоке сразу.</p>
 
       <div class="cards">
         <div class="card">
@@ -228,20 +231,19 @@ details p{margin:8px 0 0}
       </div>
     </section>
 
-    <section data-tab="flash" hidden>
-      <div class="head"><div>
-        <h2>Прошить или обновить Пипа</h2>
-        <p id="fwinfo"></p>
-      </div></div>
+    <section data-tab="flash" class="gated" hidden>
+      <p class="muted" id="fwinfo" style="margin:0 0 16px"></p>
       <div class="cards">
-        <div class="card wide">
-          <h3>По Bluetooth, без кабеля</h3>
+        <div class="card wide" id="otaCard">
+          <h3>По Bluetooth</h3>
           <p class="muted" id="otaInfo">Подключи Пипа по Bluetooth.</p>
-          <div class="flashbox">
-            <button class="main" id="ota" disabled>Обновить по Bluetooth</button>
-            <div><div class="bar"><i id="otaProg"></i></div><p id="otaState" class="muted" style="margin-top:8px">Около двух минут. Держи брелок
-              рядом и не закрывай страницу. Питомец, настройки и подключённый телефон сохраняются.</p></div>
-          </div>
+          <div class="pstep" id="sendStep" hidden><div class="plabel"><span>Передача на брелок</span><output id="sendPct">0%</output></div>
+            <div class="bar"><i id="sendBar"></i></div></div>
+          <div class="pstep" id="instStep" hidden><div class="plabel"><span>Установка на брелоке</span><output id="instPct">0%</output></div>
+            <div class="bar"><i id="instBar"></i></div></div>
+          <p id="otaState" class="muted">Около двух минут. Держи брелок рядом и не закрывай страницу. Питомец, настройки и подключённый
+            телефон сохраняются.</p>
+          <div class="row"><button class="main" id="ota" disabled>Обновить по Bluetooth</button></div>
         </div>
         <ol class="steps wide" id="usbSteps">
           <li><b>Подключи кабель</b><span class="muted">USB-C, который передаёт данные, а не «только зарядка».</span></li>
@@ -263,29 +265,6 @@ details p{margin:8px 0 0}
       </div>
     </section>
 
-    <section data-tab="dev" hidden>
-      <div class="head"><div>
-        <h2>Для разработчиков</h2>
-        <p>Почему у Пипа такое настроение (дерево эмоций), история за сутки, показ любой эмоции, ручки всех правил.</p>
-      </div></div>
-      <div class="cards">
-        <div class="card">
-          <h3>Отладка</h3>
-          <p class="muted">Откроется в новой вкладке; кабель перейдёт к ней.</p>
-          <div class="row"><button id="openDebug">Открыть отладку</button></div>
-        </div>
-        <div class="card">
-          <h3>Режим разработчика</h3>
-          <p class="muted">Каркас глаз, взгляд, области перерисовки и цифры поверх Пипа, прямо на экране брелока.</p>
-          <div class="row"><button id="devOn">Включить</button><button id="devOff">Выключить</button></div>
-        </div>
-        <div class="card">
-          <h3>Лог батареи</h3>
-          <p class="muted">Пип каждую минуту пишет заряд и напряжение в свою память (~17 часов). Зарядить до 100%, отключить кабель, дождаться, пока сядет, подключить и скачать.</p>
-          <div class="row"><button id="batGet">Скачать CSV</button><button id="batClear">Очистить</button><span class="saved" id="batState"></span></div>
-        </div>
-      </div>
-    </section>
   </main>
 </div>
 
@@ -300,8 +279,10 @@ const FEATS = [
   [4, 'Зарядка = еда', 'на зарядке радуется и наедается'],
   [6, 'Громкие звуки', 'хлопок рядом его пугает'],
 ];
-if (!('serial' in navigator)) { /* a phone: Bluetooth only (Bluefy on the iPhone, Chrome on Android) */
-  $('usb').hidden = $('usbSteps').hidden = $('usbFlash').hidden = true;
+/* the cable only on a computer: a phone (Bluefy on the iPhone, Chrome on Android) gets Bluetooth only */
+const desktop = 'serial' in navigator && !(navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+if (!desktop) {
+  $('usb').hidden = $('usbSteps').hidden = $('usbFlash').hidden = $('fresh').hidden = true;
   $('ble').classList.add('main');
   $('ble').textContent = 'Подключить по Bluetooth';
 }
@@ -310,7 +291,7 @@ if (!('bluetooth' in navigator)) {
   if (!('serial' in navigator)) $('nobrowser').hidden = false;
 }
 const fw = window.PIP_FIRMWARE;
-$('fwinfo').textContent = fw ? `В панели прошивка ${fw.version} от ${fw.built}.` : 'Файл прошивки не найден (docs/firmware/firmware.js).';
+$('fwinfo').textContent = fw ? `Самая новая версия: ${fw.version} от ${fw.built}.` : 'Файл прошивки не найден (docs/firmware/firmware.js).';
 
 /* ---------- the link: a USB serial port (Web Serial) or Bluetooth ---------- */
 const SVC = '50495044-4247-4b45-5950-455400000001', RX = '50495044-4247-4b45-5950-455400000002', TX = '50495044-4247-4b45-5950-455400000003';
@@ -338,21 +319,14 @@ function onLine(l) {
   if (l.startsWith('@O ')) otaLine(l.split(' '));
   else if (l.startsWith('@S ')) {
     const s = JSON.parse(l.slice(3));
-    $('mood').textContent = s.m;
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
-  else if (l.startsWith('@B ') && batRows) {
-    if (l === '@B end') {
-      const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent\n' + batRows.map(r => {
-        const [seq, up, mv, pct, fl, lit] = r.split(' ').map(Number);
-        return [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit].join(',');
-      }).join('\n') + '\n';
-      const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([csv], {type: 'text/csv'})), download: 'pip-battery.csv'});
-      a.click();
-      $('batState').textContent = `${batRows.length} строк`; $('batState').classList.add('show');
-      batRows = null;
-    } else batRows.push(l.slice(3));
-  }
+}
+/* the settings and the update show only while a Pip answers */
+function ready(on) {
+  document.body.classList.toggle('ready', on);
+  if (on) document.body.classList.remove('fresh');
+  else cfg = null;
 }
 async function readLoop() {
   const dec = new TextDecoder();
@@ -371,6 +345,10 @@ async function readLoop() {
     }
   } catch (e) { /* unplugged */ }
   reader = null;
+  if (!port) return; /* closed on purpose (the flasher takes the port) */
+  port = null;
+  ready(false);
+  state('Кабель отключён', false);
 }
 async function openPort(p) {
   port = p;
@@ -427,8 +405,8 @@ async function connectBle(all) {
     await tx.startNotifications();
     dev.addEventListener('gattserverdisconnected', () => {
       ble = otaChr = null;
-      state('Bluetooth отключился', false);
-      otaLost();
+      ready(false);
+      state(otaLost() || 'Bluetooth отключился', false);
       otaInfo();
     });
     state('По Bluetooth', true);
@@ -453,7 +431,7 @@ function fill() {
   $('privacy').value = cfg.privacy;
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
-  $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
+  ready(true);
   otaInfo();
   if (!wxSent) { wxSent = true; weather(false); } /* the forecast on every connection */
 }
@@ -487,18 +465,12 @@ $('privacy').onchange = e => send('privacy ' + e.target.value);
 $('feats').onchange = e => send(`feat ${e.target.id.slice(1)} ${e.target.checked ? 1 : 0}`);
 
 /* ---------- tabs ---------- */
-$('tabs').onclick = e => {
-  const t = e.target.dataset.tab;
-  if (!t) return;
+function showTab(t) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('section[data-tab]').forEach(s => s.hidden = s.dataset.tab !== t);
-};
-$('openDebug').onclick = async () => { await closePort(); state('Отладка открыта в новой вкладке', false); window.open('debug.html', '_blank'); };
-$('devOn').onclick = () => send('dev 1');
-let batRows = null;
-$('batGet').onclick = () => { batRows = []; send('bat'); };
-$('batClear').onclick = () => { if (confirm('Стереть лог батареи на брелоке?')) send('bat clear'); };
-$('devOff').onclick = () => send('dev 0');
+}
+$('tabs').onclick = e => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); };
+$('fresh').onclick = e => { e.preventDefault(); document.body.classList.add('fresh'); showTab('flash'); }; /* a keychain with no Pip on it yet */
 
 /* ---------- weather (Open-Meteo: free, no account; the same line the Android app sends, ui/weather.h) ---------- */
 let wxSent = false, typing = null, asked = 0;
@@ -587,7 +559,7 @@ wxShow();
    Announced with its size and SHA-256, then [offset LE32][bytes] packets, never more than a window ahead of what Pip
    has acknowledged; Pip checks it all, writes the spare slot and restarts (the old version stays if anything fails). */
 const WINDOW = 24 * 1024;
-let ota = null, appBin;
+let ota = null, otaDone = false, appBin;
 function describe(b) { /* the version of a Pip app image (esp_app_desc_t at 32), or null */
   if (b.length < 100000 || b[0] !== 0xE9 || new DataView(b.buffer, b.byteOffset).getUint32(32, true) !== 0xABCD5432) return null;
   const str = (at, n) => new TextDecoder().decode(b.subarray(at, at + n)).split('\0')[0];
@@ -614,7 +586,18 @@ function otaInfo() {
   $('otaInfo').textContent = text;
   $('ota').disabled = !can;
 }
-function otaShow(text, pct) { $('otaState').textContent = text; $('otaProg').style.width = pct + '%'; }
+function step(id, pct) { /* one step's bar and its percentage */
+  pct = Math.max(0, Math.min(100, Math.floor(pct)));
+  $(id + 'Step').hidden = false;
+  $(id + 'Step').classList.toggle('done', pct >= 100);
+  $(id + 'Bar').style.width = pct + '%';
+  $(id + 'Pct').textContent = pct + '%';
+}
+function otaShow(text, send, inst) {
+  if (text) $('otaState').textContent = text;
+  step('send', send);
+  step('inst', inst);
+}
 function otaEnd(text) {
   if (!ota) return;
   clearInterval(ota.timer);
@@ -622,9 +605,13 @@ function otaEnd(text) {
   $('otaState').textContent = text;
   otaInfo();
 }
-function otaLost() {
-  if (ota && ota.stage === 'installing') { otaShow('Готово! Пип перезагружается: через полминуты подключи его снова.', 100); otaEnd($('otaState').textContent); }
-  else otaEnd('Связь прервалась: старая версия осталась. Подойди ближе и попробуй ещё раз.');
+const RESTART = 'Пип обновился и перезагружается: через полминуты подключи его снова.';
+function otaLost() { /* the link went down: what to say instead of the hidden card */
+  if (otaDone) { otaDone = false; return RESTART; }
+  if (!ota) return '';
+  const installing = ota.stage === 'installing';
+  otaEnd('');
+  return installing ? RESTART : 'Связь прервалась во время обновления: старая версия осталась. Подойди ближе и попробуй ещё раз.';
 }
 $('ota').onclick = async () => {
   const data = app();
@@ -633,21 +620,29 @@ $('ota').onclick = async () => {
   ota = {data, sent: 0, acked: 0, size: 20, stage: 'starting', heard: Date.now(), fails: 0};
   ota.timer = setInterval(otaWatch, 1000);
   $('ota').disabled = true;
-  otaShow('Связываюсь с брелоком…', 0);
+  otaDone = false;
+  otaShow('Связываюсь с брелоком…', 0, 0);
   await send(`ota begin ${data.length} ${sha}`);
 };
 function otaLine(p) {
   if (!ota || p[1] === 'info') return;
   ota.heard = Date.now();
   const n = +p[2] || 0;
-  if (p[1] === 'ready') { ota.stage = 'sending'; ota.size = Math.min((n || 23) - 3, 512) - 4; otaPump(); }
-  else if (p[1] === 'ack') {
+  if (p[1] === 'ready') {
+    ota.stage = 'sending';
+    ota.size = Math.min((n || 23) - 3, 512) - 4;
+    otaShow('Передаю обновление на брелок. Держи его рядом и не закрывай страницу.', 0, 0);
+    otaPump();
+  } else if (p[1] === 'ack') {
     if (n > ota.acked) ota.acked = n;
-    if (ota.stage === 'sending') otaShow(`Передаю на брелок… ${Math.floor(ota.acked * 100 / ota.data.length)}%`, ota.acked * 80 / ota.data.length);
+    if (ota.stage === 'sending') step('send', ota.acked * 100 / ota.data.length);
     otaPump();
   } else if (p[1] === 'resend') { ota.sent = ota.acked = n; otaPump(); }
-  else if (p[1] === 'flash') { ota.stage = 'installing'; otaShow(`Брелок записывает обновление… ${n}%`, 80 + n / 5); }
-  else if (p[1] === 'done') { otaShow('Готово! Пип перезагружается: через полминуты подключи его снова.', 100); otaEnd($('otaState').textContent); }
+  else if (p[1] === 'flash') {
+    if (ota.stage !== 'installing') $('otaState').textContent = 'Брелок проверил файл и устанавливает его. Не выключай Пипа.';
+    ota.stage = 'installing';
+    otaShow('', 100, n);
+  } else if (p[1] === 'done') { otaShow('', 100, 100); otaDone = true; otaEnd(RESTART); }
   else if (p[1] === 'error') otaEnd({
     battery: 'Мало заряда: поставь Пипа на зарядку и попробуй снова.', damaged: 'Файл дошёл с ошибкой: попробуй ещё раз.',
     check: 'Файл дошёл с ошибкой: попробуй ещё раз.', 'not-pip': 'Это не прошивка Пипа.', memory: 'Не хватило памяти: перезагрузи Пипа.',

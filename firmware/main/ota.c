@@ -2,7 +2,7 @@
      "ota begin <bytes> <sha256 hex>"  -> "@O ready <ATT MTU>" (or "@O error <why>"); packets up to MTU - 3 bytes
      data on the update characteristic: [offset, 4 bytes LE][bytes], in order -> "@O ack <bytes in>" now and then,
                                         "@O resend <offset>" after a gap
-     all in: checked (SHA-256, a keypet image), then written to the spare slot -> "@O flash <percent>" ... "@O done",
+     all in: checked (SHA-256, a keypet image), then written to the spare slot -> "@O flash <percent>" (each) ... "@O done",
      restart. "ota abort" stops; "ota info" -> "@O info <version> <build id>".
    The whole image waits in PSRAM, so the flash is only touched once it is complete and right. With rollback on, a new
    version that does not come up is replaced by the one before (main.c marks it good after a while). */
@@ -49,11 +49,11 @@ static void say(const char *fmt, ...)
     debug_put(t);
 }
 
-static void screen(int pct)
+static void screen(int step, int pct) /* step 1: receiving, 2: installing */
 {
     ui_lock();
     shell_updating();
-    shell_update_progress(pct);
+    shell_update_progress(step, pct);
     ui_unlock();
 }
 
@@ -86,7 +86,7 @@ static const char *install(void) /* NULL: done; else why not */
     if (!is_keypet(ota.buf, ota.size)) return "not-pip";
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     if (!slot || ota.size > slot->size) return "too-big";
-    screen(0);
+    screen(2, 0);
     say("@O flash 0");
     esp_ota_handle_t h;
     if (esp_ota_begin(slot, ota.size, &h) != ESP_OK) return "flash";
@@ -95,7 +95,7 @@ static const char *install(void) /* NULL: done; else why not */
         if (esp_ota_write(h, ota.buf + at, k) != ESP_OK) { esp_ota_abort(h); return "flash"; }
         at += k;
         uint32_t pct = (uint32_t)((uint64_t)at * 100 / ota.size);
-        if (pct >= last + 10) last = pct - pct % 10, say("@O flash %u", (unsigned)last), screen((int)last);
+        if (pct != last) last = pct, say("@O flash %u", (unsigned)pct), screen(2, (int)pct); /* every percent */
     }
     if (esp_ota_end(h) != ESP_OK) return "check";
     if (esp_ota_set_boot_partition(slot) != ESP_OK) return "flash";
@@ -116,7 +116,7 @@ static void ota_task(void *arg)
         else if (got - acked >= ACK_EVERY || (got != acked && idle > 300) || (idle > 1500 && idle % 1500 < 150))
             say("@O ack %u", (unsigned)got), acked = got;
         int pct = (int)((uint64_t)got * 100 / ota.size);
-        if (pct / 5 != shown / 5) shown = pct, screen(pct);
+        if (pct != shown) shown = pct, screen(1, pct);
         if (got == ota.size) {
             ota.receiving = false;
             say("@O ack %u", (unsigned)got);
@@ -158,7 +158,7 @@ static void begin(const char *args)
     ota.size = size, ota.got = 0, ota.gap = ota.abort = false;
     ota.last_data = esp_timer_get_time();
     ota.busy = ota.receiving = true;
-    screen(0);
+    screen(1, 0);
     if (xTaskCreate(ota_task, "ota", 6144, NULL, 4, &ota.task) != pdPASS) { finish_failed("memory"); return; }
     ESP_LOGI(TAG, "receiving %u bytes", size);
     say("@O ready %d", ble_debug_mtu());

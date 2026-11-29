@@ -25,7 +25,7 @@ static struct {
     lv_obj_t *icons[24], *rows[24], *marker;
     lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
-    lv_obj_t *upd, *upd_pct;
+    lv_obj_t *upd, *upd_pct, *upd_track, *upd_fill;
     lv_obj_t *lens, *lens_rows[24], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
     th_cell_t scroll_cells[24];
     int tick_row; /* tick_row: the wheel clicks each time a new row reaches the middle */
@@ -786,22 +786,29 @@ void shell_updating(void)
     th_screen(o);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); /* swallows touches */
     th_text_at(o, th->title ? th->title : th->body, th->text, th_label("Обновление"), -1, 176);
-    th_text_at(o, th->small, th->accent, th_label("Не выключай брелок"), -1, 252);
-    sh.upd_pct = th_text(o, th->body, th->dim, "");
-    lv_obj_align(sh.upd_pct, LV_ALIGN_TOP_MID, 0, 300);
+    th_text_at(o, th->small, th->accent, th_label("Не выключай брелок"), -1, 236);
+    sh.upd_pct = th_text(o, th->small, th->dim, "");
+    lv_obj_align(sh.upd_pct, LV_ALIGN_TOP_MID, 0, 290);
+    /* the bar: shown once there is a step to show (flashing by cable has none) */
+    sh.upd_track = th_box(o, (SCR - 260) / 2, 326, 260, 10, th->radius ? 5 : 0, th->faint);
+    sh.upd_fill = th_box(sh.upd_track, 0, 0, 0, 10, th->radius ? 5 : 0, th->accent);
+    lv_obj_add_flag(sh.upd_track, LV_OBJ_FLAG_HIDDEN);
 }
 
-void shell_update_progress(int percent)
+void shell_update_progress(int step, int percent)
 {
     if (!sh.updating) return;
-    lv_label_set_text_fmt(sh.upd_pct, "%d%%", percent);
+    percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    lv_label_set_text_fmt(sh.upd_pct, "%s %d%%", th_label(step == 2 ? "установка" : "приём"), percent);
+    lv_obj_remove_flag(sh.upd_track, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_width(sh.upd_fill, 260 * percent / 100);
 }
 
 void shell_updating_end(void)
 {
     if (!sh.updating) return;
     sh.updating = false;
-    lv_obj_delete(sh.upd), sh.upd = sh.upd_pct = NULL;
+    lv_obj_delete(sh.upd), sh.upd = sh.upd_pct = sh.upd_track = sh.upd_fill = NULL;
 }
 
 void shell_home(void)
