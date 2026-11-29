@@ -42,9 +42,12 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 
 ## The panel (what end users get)
 
-`docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), settings (sleep timer,
+`docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), weather (Open-Meteo, the app's line), the update
+over Bluetooth (the app part of `docs/firmware/firmware.js`, ota.c's protocol), settings (sleep timer,
 brightness, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
-pet, settings, bonds - survives). Works as a plain file (`Pip-Windows.bat` / `Pip-Mac.command` / `Pip-Linux.sh` open it
+pet, settings, bonds - survives). On a phone it is Bluetooth only (Bluefy on the iPhone, Chrome on Android). iOS keeps one link per device, so a page
+in Bluefy arrives on the iPhone's own link: ble.c leaves it the phone, and the page pings every 20 s (90 s quiet =
+gone, as that link stays up). Works as a plain file (`Pip-Windows.bat` / `Pip-Mac.command` / `Pip-Linux.sh` open it
 in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (USB/Bluetooth buttons, or served by
 `tools/pipdebug.py`). Board commands for settings: `btname <name>` (the Bluetooth name, ≤ 18 bytes, NVS `btname`), `power s`,
 `bright %`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
@@ -118,6 +121,10 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 (a minute per row, a flash ring in the `storage` partition, survives reboots), text commands in
 (`mood`, `react`, `need`, `urge`, `set`, `rare`, `game`, `feat`, `demo`, `hist`, `open`, `btn`…); the knobs go out as
 `@K` lines then `@T`. A new branch of the tree needs its `why` text in tools/pipdebug.html and a check in sim/check.py.
+
+**Updates over Bluetooth** (`firmware/main/ota.c`, protocol at its top; characteristic `…000000000020/21`):
+the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on
+(main.c marks a new version good after 15 s).
 
 **Weather** (`ui/weather.c`): one line from the phone (`weather …`, format in weather.h), kept in NVS `wx`;
 pipsim `w1|w2` loads a sample, status `wx=`.

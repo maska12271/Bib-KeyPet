@@ -12,6 +12,8 @@ static const struct { const char *app, *title, *text; int h, m; } notes[] = {
     {"Telegram", "Чат «Студия» 🎬", "Миша: короче, план на завтра — в 10:00 созвон по проекту №4, потом “финальный” монтаж. "
      "Не забудь скинуть исходники 👍 и обложку, а то опять будем сидеть до ночи. Если что-то не успеваешь — пиши заранее, "
      "перенесём. Всем спасибо за сегодня ✌️", 15, 2},
+    {"LinkedIn", "Founder, Talent Partner из компании и ещё длинная подпись", "A senior developer I spoke to this week applied for a "
+     "role and did two interviews", 23, 50}, /* a title longer than a line */
 };
 static const struct { const char *title, *artist; int dur; } tracks[] = {
     {"Nightcall", "Kavinsky", 258}, {"Midnight City", "M83", 244}, {"Resonance", "Home", 213}, {"Everything In Its Right Place", "Radiohead", 251},

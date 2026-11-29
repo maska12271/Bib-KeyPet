@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,6 +35,8 @@ object PipLink {
     private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     private val KNOCK: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000010")
     private val KNOCK_RX: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000011")
+    private val OTA: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000020")
+    private val OTA_RX: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000021")
 
     @Volatile var state = "off" // off | connecting | pairing | pairfail | old | on
         private set
@@ -45,6 +48,7 @@ object PipLink {
     private var gatt: BluetoothGatt? = null
     private var rx: BluetoothGattCharacteristic? = null
     private var bonding: BroadcastReceiver? = null // waiting for the pairing to end
+    private var ota: BluetoothGattCharacteristic? = null // the update's data
     private var mtu = 23
     private val queue = ArrayDeque<ByteArray>()
     private var writing = false
@@ -81,7 +85,9 @@ object PipLink {
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
         rx = null
+        ota = null
         synchronized(queue) { queue.clear(); writing = false }
+        PipUpdate.linkLost()
         set("off")
     }
 
@@ -110,28 +116,67 @@ object PipLink {
     private fun pump() {
         val g = gatt ?: return
         val c = rx ?: return
-        val next: ByteArray
+        var next: ByteArray? = null
+        var packet: ByteArray? = null
         synchronized(queue) {
-            if (writing || queue.isEmpty()) return
-            next = queue.removeFirst()
+            if (writing) return
+            next = queue.removeFirstOrNull()
+            if (next == null && ota != null) packet = PipUpdate.nextPacket(mtu - 3)
+            if (next == null && packet == null) return
             writing = true
         }
         try {
-            if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(c, next, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-            else {
-                @Suppress("DEPRECATION")
-                c.value = next
-                @Suppress("DEPRECATION")
-                g.writeCharacteristic(c)
+            val p = packet
+            val ok = if (p != null) {
+                val o = ota!!
+                if (Build.VERSION.SDK_INT >= 33)
+                    g.writeCharacteristic(o, p, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothStatusCodes.SUCCESS
+                else {
+                    @Suppress("DEPRECATION")
+                    o.value = p
+                    o.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                    @Suppress("DEPRECATION")
+                    g.writeCharacteristic(o)
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= 33)
+                    g.writeCharacteristic(c, next!!, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS
+                else {
+                    @Suppress("DEPRECATION")
+                    c.value = next
+                    @Suppress("DEPRECATION")
+                    g.writeCharacteristic(c)
+                }
+            }
+            if (!ok) { // busy: back it goes, and again in a moment
+                synchronized(queue) {
+                    writing = false
+                    next?.let { queue.addFirst(it) }
+                }
+                p?.let { PipUpdate.unsent(it) }
+                main.postDelayed({ pump() }, 20)
             }
         } catch (_: SecurityException) {
             synchronized(queue) { writing = false }
         }
     }
 
+    fun kick() = pump()
+
+    fun canUpdate() = ota != null
+
+    /** Short connection intervals while an update goes: several times quicker. */
+    @SuppressLint("MissingPermission")
+    fun fast(on: Boolean) {
+        try {
+            gatt?.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+        } catch (_: SecurityException) {}
+    }
+
     private fun line(l: String) {
         main.post { onLine?.invoke(l) }
         val p = l.split(" ")
+        if (p.firstOrNull() == "@O") { PipUpdate.onLine(p); return }
         if (p.size < 2 || p[0] != "@A") return
         val ctx = app ?: return
         when (p[1]) {
@@ -218,6 +263,7 @@ object PipLink {
         val svc = g.getService(SVC) ?: return
         val tx = svc.getCharacteristic(TX) ?: return
         rx = svc.getCharacteristic(RX)
+        ota = g.getService(OTA)?.getCharacteristic(OTA_RX)
         try {
             g.setCharacteristicNotification(tx, true)
             val d = tx.getDescriptor(CCCD)
@@ -240,6 +286,8 @@ object PipLink {
                     if (!g.requestMtu(247)) g.discoverServices()
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     rx = null
+                    ota = null
+                    PipUpdate.linkLost()
                     synchronized(queue) { queue.clear(); writing = false }
                     if (gatt === g) {
                         set("connecting")
@@ -284,6 +332,7 @@ object PipLink {
     private fun hello() {
         send("app android")
         sendTime()
+        send("ota info")
         set("on")
         app?.let { PipWeather.send(it); PipWeather.refresh(it, false) }
         main.postDelayed({ PipNotifications.sendAll() }, 500)

@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "esp_ota_ops.h"
 #include <string.h>
 #include <time.h>
 #include "board.h"
@@ -357,6 +358,8 @@ static void sensors_task(void *arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(20));
         int64_t now = esp_timer_get_time();
+        static bool kept; /* up and running a while: an update over Bluetooth is good, no going back */
+        if (!kept && now > 15000000) kept = true, esp_ota_mark_app_valid_cancel_rollback();
         float dt = (now - last) / 1e6f, a[3], g[3];
         last = now;
         int boot = gpio_get_level(BOOT_GPIO);

@@ -8,6 +8,7 @@ import android.bluetooth.le.ScanResult
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.Activity
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -24,6 +25,7 @@ import io.flutter.plugin.common.MethodChannel
  * The link itself lives in PipLink and PipService, so it goes on with the screen closed.
  */
 class MainActivity : FlutterActivity() {
+    private val PICK = 42 // the firmware file picker
     private var events: EventChannel.EventSink? = null
     private val main = Handler(Looper.getMainLooper())
     private val watch: () -> Unit = { emit(status()) }
@@ -35,13 +37,16 @@ class MainActivity : FlutterActivity() {
                 events = sink
                 PipLink.watchers.add(watch)
                 PipLink.onLine = { emit(mapOf("type" to "line", "line" to it)) }
+                PipUpdate.onChange = { emit(PipUpdate.state()) }
                 emit(status())
+                emit(PipUpdate.state())
             }
 
             override fun onCancel(args: Any?) {
                 events = null
                 PipLink.watchers.remove(watch)
                 PipLink.onLine = null
+                PipUpdate.onChange = null
             }
         })
         MethodChannel(engine.dartExecutor.binaryMessenger, "pip/link").setMethodCallHandler { call, result ->
@@ -78,11 +83,42 @@ class MainActivity : FlutterActivity() {
                     result.success(status())
                 }
                 "weatherRefresh" -> PipWeather.refresh(this, true) { result.success(status()) }
+                "pickFirmware" -> {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
+                    result.success(null)
+                }
+                "startUpdate" -> { PipUpdate.start(); result.success(null) }
+                "cancelUpdate" -> { PipUpdate.cancel(); result.success(null) }
                 "send" -> { PipLink.send(call.argument<String>("line") ?: ""); result.success(null) }
                 else -> result.notImplemented()
             }
         }
         PipService.start(this) // a keychain chosen before: back on the link
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread {
+            val bytes = try {
+                contentResolver.openInputStream(uri)?.use { it.readNBytesCapped(4 * 1024 * 1024 + 1) }
+            } catch (_: Exception) {
+                null
+            }
+            main.post { PipUpdate.load(bytes ?: ByteArray(0)) }
+        }.start()
+    }
+
+    private fun java.io.InputStream.readNBytesCapped(cap: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (out.size() < cap) {
+            val n = read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     override fun onResume() {

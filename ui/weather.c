@@ -26,7 +26,7 @@ bool weather_set(const char *line)
 {
     long long at;
     int v[10], used = 0;
-    char hours[320];
+    static char hours[320]; /* off the stack: the debug task's is small */
     if (sscanf(line, "%lld %d %d %d %d %d %d %d %d %d %d %319s %n", &at, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8],
                &v[9], hours, &used) != 12 || !used)
         return false;

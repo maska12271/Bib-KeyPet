@@ -7,7 +7,7 @@
 #define SCR 466
 
 LV_FONT_DECLARE(font_silence_20) LV_FONT_DECLARE(font_silence_28) LV_FONT_DECLARE(font_silence_96)
-LV_FONT_DECLARE(font_instr_20) LV_FONT_DECLARE(font_instr_28) LV_FONT_DECLARE(font_instr_96) LV_FONT_DECLARE(font_instr_40)
+LV_FONT_DECLARE(font_instr_20) LV_FONT_DECLARE(font_instr_24) LV_FONT_DECLARE(font_instr_28) LV_FONT_DECLARE(font_instr_96) LV_FONT_DECLARE(font_instr_40)
 LV_FONT_DECLARE(font_apple_20) LV_FONT_DECLARE(font_apple_28) LV_FONT_DECLARE(font_apple_96)
 LV_FONT_DECLARE(font_diag_16) LV_FONT_DECLARE(font_diag_16b) LV_FONT_DECLARE(font_diag_20) LV_FONT_DECLARE(font_diag_20b)
 LV_FONT_DECLARE(font_diag_28)
@@ -20,7 +20,7 @@ const theme_t themes[TH_COUNT] = {
                     .clock = CLOCK_DOTS, .meter = METER_DOTS, .menu = MENU_HONEYCOMB,
                     .hidden = true /* the honeycomb lags on the board; back when it is fast */},
     [TH_INSTRUMENT] = {.name = "Приборка", .bg = 0x000000, .text = 0xE8E6E1, .dim = 0xA3A09A, .faint = 0x2A2A2A, .panel = 0x1C1C1C,
-                       .accent = 0xFF5A1F, .good = 0xE8E6E1, .small = &font_instr_20, .tiny = &font_instr_20, .tiny_bold = &font_instr_20, .body = &font_instr_28,
+                       .accent = 0xFF5A1F, .good = 0xE8E6E1, .small = &font_instr_20, .tiny = &font_instr_20, .tiny_bold = &font_instr_20, .mid = &font_instr_24, .body = &font_instr_28,
                        .digits = &font_instr_96, .title = &font_instr_40, .caps = true, .radius = 6, .icons = ICONS_OUTLINE, .clock = CLOCK_DIAL,
                        .meter = METER_SEGMENTS, .menu = MENU_LIST},
     [TH_APPLE] = {.name = "Apple", .bg = 0x000000, .text = 0xFFFFFF, .dim = 0x8E8E93, .faint = 0x3A3A3C, .panel = 0x1C1C1E,

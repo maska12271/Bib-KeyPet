@@ -25,6 +25,7 @@ static struct {
     lv_obj_t *icons[24], *rows[24], *marker;
     lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
+    lv_obj_t *upd, *upd_pct;
     lv_obj_t *lens, *lens_rows[24], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
     th_cell_t scroll_cells[24];
     int tick_row; /* tick_row: the wheel clicks each time a new row reaches the middle */
@@ -779,13 +780,28 @@ void shell_updating(void)
     if (sh.updating) return;
     sh.updating = true;
     pip_wake();
-    lv_obj_t *o = lv_obj_create(lv_layer_top());
+    lv_obj_t *o = sh.upd = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, SCR, SCR);
     th_screen(o);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); /* swallows touches */
     th_text_at(o, th->title ? th->title : th->body, th->text, th_label("Обновление"), -1, 176);
-    th_text_at(o, th->small, th->accent, th_label("Не отключай кабель"), -1, 252);
+    th_text_at(o, th->small, th->accent, th_label("Не выключай брелок"), -1, 252);
+    sh.upd_pct = th_text(o, th->body, th->dim, "");
+    lv_obj_align(sh.upd_pct, LV_ALIGN_TOP_MID, 0, 300);
+}
+
+void shell_update_progress(int percent)
+{
+    if (!sh.updating) return;
+    lv_label_set_text_fmt(sh.upd_pct, "%d%%", percent);
+}
+
+void shell_updating_end(void)
+{
+    if (!sh.updating) return;
+    sh.updating = false;
+    lv_obj_delete(sh.upd), sh.upd = sh.upd_pct = NULL;
 }
 
 void shell_home(void)

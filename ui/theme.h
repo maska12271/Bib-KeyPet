@@ -15,6 +15,7 @@ typedef struct {
     uint32_t mute, off;                       /* terminal only: third ink, an unlit cell */
     const lv_font_t *small, *body, *digits, *title; /* title: capitals only, may be NULL, for a track */
     const lv_font_t *tiny, *tiny_bold, *button; /* terminal only: 16 px data rows and headers, 20 px semibold buttons */
+    const lv_font_t *mid; /* between small and body (a notification's title in the list); may be NULL */
     bool caps;   /* labels in capitals */
     int radius;  /* buttons and cards; LV_RADIUS_CIRCLE for pills */
     int icons, clock, meter, menu; /* menu: MENU_* from shell.h */

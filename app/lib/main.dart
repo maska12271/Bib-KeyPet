@@ -51,6 +51,7 @@ class _HomePageState extends State<HomePage> {
   final found = <String, Map<String, dynamic>>{}; // address -> name, rssi
   bool scanning = false;
   bool supported = true; // false where the native side is not there yet (iPhone for now)
+  Map<String, dynamic> up = {}; // the firmware update
   final lines = <String>[]; // the last lines from Pip, for the curious
   StreamSubscription? sub;
   void Function(void Function())? sheetSet; // the open picker's setState
@@ -86,6 +87,8 @@ class _HomePageState extends State<HomePage> {
     switch (m['type']) {
       case 'status':
         setState(() => st = m);
+      case 'update':
+        setState(() => up = m);
       case 'found':
         found[m['address'] as String] = m;
         sheetSet?.call(() {});
@@ -101,6 +104,40 @@ class _HomePageState extends State<HomePage> {
   }
 
   bool get _ready => st['bluetooth'] == true;
+
+  List<Widget> _updateRows(String state) {
+    final stage = up['stage'] as String? ?? 'none';
+    final busy = stage == 'starting' || stage == 'sending' || stage == 'installing';
+    final pct = (up['percent'] as num?)?.toInt() ?? 0;
+    final note = up['note'] as String? ?? '';
+    final file = up['file'] as String?;
+    return [
+      Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: const TextStyle(color: Colors.white70)),
+      if (file != null) Text('Выбран файл: $file', style: const TextStyle(color: Colors.white70)),
+      if (busy) ...[
+        const SizedBox(height: 10),
+        LinearProgressIndicator(value: stage == 'starting' ? null : pct / 100),
+        const SizedBox(height: 6),
+        Text(
+          stage == 'installing' ? 'Брелок записывает обновление… $pct%' : 'Передаю на брелок… $pct%',
+          style: const TextStyle(color: Colors.white54),
+        ),
+        const Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+      ],
+      if (note.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(note, style: TextStyle(color: stage == 'done' ? _good : _accent)),
+        ),
+      Row(children: [
+        TextButton(onPressed: busy ? null : () => _call('pickFirmware'), child: const Text('Выбрать файл')),
+        const Spacer(),
+        if (busy && stage != 'installing') TextButton(onPressed: () => _call('cancelUpdate'), child: const Text('Отменить')),
+        if (!busy && file != null && stage != 'done')
+          FilledButton(onPressed: state == 'on' ? () => _call('startUpdate') : null, child: const Text('Обновить')),
+      ]),
+    ];
+  }
 
   String _weatherLine() {
     final err = st['weatherError'] as String?;
@@ -298,6 +335,7 @@ class _HomePageState extends State<HomePage> {
             const Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранного города.',
                 style: TextStyle(color: Colors.white30, fontSize: 11)),
           ]),
+          _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           _Section(title: 'Время', children: [
             Row(children: [
               const Expanded(

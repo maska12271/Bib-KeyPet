@@ -187,7 +187,7 @@ static void config(void) /* @C: everything the settings page shows */
                      esp_app_get_description()->version, ble_name(), pip_power_after(), settings_brightness(), pip_eco_on(),
                      phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
-    snprintf(b + n, sizeof b - n, "]}\n");
+    snprintf(b + n, sizeof b - n, "],\"mtu\":%d}\n", ble_debug_mtu()); /* how much a page may write at once over Bluetooth */
     put(b);
 }
 
@@ -213,7 +213,7 @@ static void weather_keep(const char *s)
 void weather_load(void)
 {
     nvs_handle_t h;
-    char s[400];
+    static char s[400];
     size_t n = sizeof s;
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     if (nvs_get_str(h, "wx", s, &n) == ESP_OK) weather_set(s);
@@ -222,6 +222,7 @@ void weather_load(void)
 
 static bool app_line(char *line)
 {
+    if (!strncmp(line, "ota ", 4)) { ota_command(line + 4); return true; }
     if (!strncmp(line, "weather ", 8)) {
         ui_lock();
         bool ok = weather_set(line + 8);
@@ -274,6 +275,7 @@ static void command(char *line)
     if (!strcmp(c, "tune")) { tune(); return; }
     if (!strcmp(c, "config")) { config(); return; }
     if (!strcmp(c, "dicet")) { char t[96]; snprintf(t, sizeof t, "@D %s\n", apps_dice_timing()); put(t); return; }
+    if (!strcmp(c, "stack")) { printf("stack: debug task %u bytes never used\n", (unsigned)uxTaskGetStackHighWaterMark(NULL)); return; }
     if (!strcmp(c, "pm")) { esp_pm_dump_locks(stdout); return; } /* who keeps the chip awake */
     if (!strcmp(c, "bat")) { if (n > 1 && !strcmp(arg[1], "clear")) batlog_clear(); batlog_dump(put); return; }
     ui_lock();
@@ -339,7 +341,7 @@ static void debug_task(void *arg)
         static char bl[400];
         while (xQueueReceive(ble_lines, bl, 0)) command(bl);
         int64_t now = esp_timer_get_time();
-        if (now >= next_status) next_status = now + 1000000, status();
+        if (now >= next_status) next_status = now + 1000000, ota_active() ? (void)0 : status(); /* quiet while updating */
         if (now >= next_hist && time(NULL) > 1735689600) { next_hist = now + 60000000; ui_lock(), hist_add(), ui_unlock(); }
         if (demo_s && now >= demo_next) { /* the show: one mood after another */
             demo_next = now + (int64_t)demo_s * 1000000;
@@ -348,4 +350,5 @@ static void debug_task(void *arg)
     }
 }
 
-void debug_start(void) { xTaskCreate(debug_task, "debug", 4096, NULL, 3, NULL); }
+/* 8 KB: it runs the app's lines - a forecast into NVS, a notification's banner and an update's screen drawn by LVGL */
+void debug_start(void) { xTaskCreate(debug_task, "debug", 8192, NULL, 3, NULL); }

@@ -522,6 +522,8 @@ static int hid_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
 
 static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg);
 static int knock_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg);
+static int ota_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg);
+static ble_uuid128_t OTA, OTA_RX;
 static ble_uuid128_t DBG, DBG_RX, DBG_TX, KNOCK, KNOCK_RX;
 static uint16_t dbg_tx;
 
@@ -570,6 +572,11 @@ static const struct ble_gatt_svc_def services[] = {
     {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &KNOCK.u,
      .characteristics = (struct ble_gatt_chr_def[]){
          {.uuid = &KNOCK_RX.u, .access_cb = knock_access, .flags = BLE_GATT_CHR_F_WRITE}, {0}}},
+    /* the update's data (ota.c): only the paired link, confirmed on Pip */
+    {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &OTA.u,
+     .characteristics = (struct ble_gatt_chr_def[]){
+         {.uuid = &OTA_RX.u, .access_cb = ota_access,
+          .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN}, {0}}},
     {0},
 };
 
@@ -681,6 +688,7 @@ static void host_cmd(int what, int dx, int dy) /* from the UI: the remote and th
    page; otherwise it is the phone (or the phone is already here, so it is the page). */
 static uint16_t dbg_conn = BLE_HS_CONN_HANDLE_NONE, pending = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t pending2 = BLE_HS_CONN_HANDLE_NONE; /* came while the phone was here: the debug page or a computer */
+static int64_t dbg_last; /* when the debug page last wrote (a page on the phone's own link pings while open) */
 static int64_t since[8]; /* when each connection came (handles are small numbers), for the Bluetooth page */
 static struct ble_npl_callout claim;
 static void advertise(void);
@@ -782,7 +790,14 @@ static int knock_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
     char who[8] = "";
     uint16_t n = 0;
     ble_hs_mbuf_to_flat(ctxt->om, who, sizeof who - 1, &n);
-    guest[conn] = !strncmp(who, "app", 3) ? 2 : 1;
+    bool app = !strncmp(who, "app", 3);
+    /* a web page on a link that already has its owner changes nothing: Bluefy on the iPhone shares the phone's own link
+       (iOS keeps one per device), Chrome on Android the app's */
+    if (!app && ((b.connected && conn == b.conn) || guest[conn] == 2 || phone_known(conn))) {
+        ESP_LOGI(TAG, "a knock: a web page on the %s's link", guest[conn] == 2 ? "app" : "phone");
+        return 0;
+    }
+    guest[conn] = app ? 2 : 1;
     welcome(conn);
     ESP_LOGI(TAG, "a knock: the %s", guest[conn] == 2 ? "app" : "web page");
     return 0;
@@ -793,12 +808,24 @@ static void ui_guest_done(void) /* the pairing screen away; the phone's state as
     ui(b.connected ? ui_link_on : ui_link_off, NULL);
 }
 
+static int ota_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR || conn != dbg_conn) return 0; /* the app that asked for the update */
+    static uint8_t d[512];
+    uint16_t n = 0;
+    ble_hs_mbuf_to_flat(ctxt->om, d, sizeof d, &n);
+    dbg_last = esp_timer_get_time();
+    ota_data(d, n);
+    return 0;
+}
+
 static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return 0;
     if (conn < 8 && guest[conn] == 2) addr_add(conn, guest_addrs, &guests_n, "apps"); /* paired by now: its address is known */
     if (conn == pending) ble_npl_callout_stop(&claim), pending = BLE_HS_CONN_HANDLE_NONE;
     if (conn == pending2) pending2 = BLE_HS_CONN_HANDLE_NONE;
+    dbg_last = esp_timer_get_time();
     if (dbg_conn != conn) {
         dbg_conn = conn;
         ESP_LOGI(TAG, "debug page connected");
@@ -816,7 +843,17 @@ static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     return 0;
 }
 
-bool ble_debug_on(void) { return dbg_conn != BLE_HS_CONN_HANDLE_NONE; }
+bool ble_debug_on(void)
+{
+    uint16_t c = dbg_conn;
+    if (c != BLE_HS_CONN_HANDLE_NONE && b.connected && c == b.conn && !ota_active() && esp_timer_get_time() - dbg_last > 90000000LL) {
+        dbg_conn = BLE_HS_CONN_HANDLE_NONE; /* a page on the phone's link that stopped pinging: closed, or in the background */
+        ESP_LOGI(TAG, "debug page left (quiet)");
+    }
+    return dbg_conn != BLE_HS_CONN_HANDLE_NONE;
+}
+
+int ble_debug_mtu(void) { uint16_t c = dbg_conn; return c == BLE_HS_CONN_HANDLE_NONE ? 23 : ble_att_mtu(c); }
 
 void ble_debug_send(const char *s, int n) /* notifications as big as the link allows; waits when the buffers are full */
 {
@@ -857,9 +894,10 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         if (e->disconnect.conn.conn_handle == dbg_conn) {
             dbg_conn = BLE_HS_CONN_HANDLE_NONE;
             ESP_LOGI(TAG, "debug page left");
+            ota_disconnected();
             if (app_phone && !b.connected) app_phone = false, ui(ui_link_off, NULL); /* the app was the phone */
-            advertise();
-            break;
+            if (!b.connected || e->disconnect.conn.conn_handle != b.conn) { advertise(); break; }
+            /* the phone's own link (a page in Bluefy was on it): the phone is gone as well, below */
         }
         if (e->disconnect.conn.conn_handle < 8 && guest[e->disconnect.conn.conn_handle] && e->disconnect.conn.conn_handle != b.conn &&
             e->disconnect.conn.conn_handle != host_conn) { /* a guest that left before saying anything */
@@ -906,7 +944,11 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     case BLE_GAP_EVENT_ENC_CHANGE: {
         uint16_t c = e->enc_change.conn_handle;
         if (c == host_conn) { if (is_guest(c)) ui_guest_done(); break; } /* the computer again */
-        if (is_guest(c)) {
+        if (is_guest(c) && guest[c] == 1 && !e->enc_change.status && !b.connected && phone_known(c)) {
+            guest[c] = 0; /* Bluefy on our iPhone opened the link: the phone's way below (notifications, music) */
+            pending = c;
+            ESP_LOGI(TAG, "the web page came on the phone's link");
+        } else if (is_guest(c)) {
             welcome(c);
             ui_guest_done();
             ESP_LOGI(TAG, "guest: %s", e->enc_change.status ? "pairing failed" : "paired and encrypted");
@@ -1060,7 +1102,7 @@ static void advertise(void)
 
 /* Bump when the services table changes: phones and computers bonded to the old one are told once (Service Changed, on
    their next connection) to look at our services again instead of trusting the handles they cached. */
-#define GATT_LAYOUT 3 /* 2: the computer's service gained the keyboard and media reports; 3: the knock service */
+#define GATT_LAYOUT 4 /* 2: the computer's keyboard and media reports; 3: the knock service; 4: updates */
 
 static void gatt_layout_check(void)
 {
@@ -1104,6 +1146,8 @@ void ble_start(void)
     uuid(&DBG_TX, "50495044-4247-4B45-5950-455400000003");
     uuid(&KNOCK, "50495044-4247-4B45-5950-455400000010");
     uuid(&KNOCK_RX, "50495044-4247-4B45-5950-455400000011");
+    uuid(&OTA, "50495044-4247-4B45-5950-455400000020");
+    uuid(&OTA_RX, "50495044-4247-4B45-5950-455400000021");
     if (nimble_port_init() != ESP_OK) { ESP_LOGE(TAG, "NimBLE did not start"); return; }
     ble_npl_callout_init(&again, nimble_port_get_dflt_eventq(), look_again, NULL);
     ble_npl_callout_init(&claim, nimble_port_get_dflt_eventq(), claim_phone, NULL);

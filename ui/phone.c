@@ -13,7 +13,8 @@
 
 #define SCR 466
 #define MAX_NOTES 16
-#define ROW_H 87 /* notification list: px between rows */
+#define ROW_H 100 /* notification list: px between rows */
+#define NOTE_H 80 /* and the height of one */
 
 typedef struct {
     uint32_t uid;
@@ -426,6 +427,13 @@ static int note_find(uint32_t uid)
     return -1;
 }
 
+/* a list row's letters: the app and time on top, the title under it; the terminal keeps its small data rows */
+static const lv_font_t *note_font(bool top, bool focused)
+{
+    if (TH_TERMINAL) return top ? (focused ? th->tiny_bold : th->tiny) : (focused && th->button ? th->button : th->small);
+    return top || !th->mid ? th->small : th->mid;
+}
+
 static void nt_layout(void)
 {
     int mid = (int)fmaxf(0, fminf(ph.n - 1, roundf(nt.pos)));
@@ -434,7 +442,7 @@ static void nt_layout(void)
     for (int i = 0; i < ph.n; i++) {
         float d = i - nt.pos;
         lv_obj_set_flag(nt.rows[i], LV_OBJ_FLAG_HIDDEN, fabsf(d) > 1.6f);
-        lv_obj_set_y(nt.rows[i], (int32_t)lroundf(SCR / 2 - 32 + d * ROW_H));
+        lv_obj_set_y(nt.rows[i], (int32_t)lroundf(SCR / 2 - NOTE_H / 2 + d * ROW_H));
         /* the row in the middle wears the plate */
         bool f = i == mid && fabsf(d) < 0.5f;
         lv_obj_t *plate = lv_obj_get_child(nt.rows[i], 0), *top = lv_obj_get_child(nt.rows[i], 2), *bottom = lv_obj_get_child(nt.rows[i], 3);
@@ -443,8 +451,8 @@ static void nt_layout(void)
         if (TH_TERMINAL) lv_obj_set_style_bg_color(lv_obj_get_child(nt.rows[i], 1), lv_color_hex(f ? th->bg : th->text), 0); /* on the ink plate */
         lv_obj_set_style_text_color(top, lv_color_hex(f ? (TH_TERMINAL ? th->bg : th->dim) : th_mute()), 0);
         lv_obj_set_style_text_color(bottom, lv_color_hex(f ? (TH_TERMINAL ? th->bg : th->text) : th->dim), 0);
-        lv_obj_set_style_text_font(top, f ? th->tiny_bold : th->tiny, 0);
-        lv_obj_set_style_text_font(bottom, f && th->button ? th->button : th->small, 0);
+        lv_obj_set_style_text_font(top, note_font(true, f), 0);
+        lv_obj_set_style_text_font(bottom, note_font(false, f), 0);
     }
     for (int i = 0; i < 12 && i < ph.n && nt.grid; i++) th_cell_set(nt.grid, &nt.cells[i], i == mid ? th->text : th_off());
 }
@@ -513,11 +521,16 @@ static void nt_build(void)
         th_header(scr, t, 40);
         lv_obj_t *l = th_text_at(scr, th->body, th->text, n->secret ? "скрыто" : n->title, 83, 86); /* one column of 300 px, centred */
         lv_obj_set_width(l, 300), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-        /* the whole text in a window that scrolls with the finger; a thin bar shows where you are */
+        lv_obj_update_layout(l);
+        int two = 2 * lv_font_get_line_height(th->body) + lv_obj_get_style_text_line_space(l, 0);
+        int title_h = lv_obj_get_height(l) > two ? two : lv_obj_get_height(l);
+        lv_obj_set_height(l, title_h); /* a long title: two lines, then "…" */
+        /* the whole text under it, in a window that scrolls with the finger; a thin bar shows where you are */
+        int y = 86 + title_h + 12, row = lv_font_get_line_height(th->small) + 6, lines = (300 - 18 - y + 6) / row;
         lv_obj_t *win = lv_obj_create(scr);
         lv_obj_remove_style_all(win);
-        lv_obj_set_pos(win, 83, 152);
-        lv_obj_set_size(win, 310, 4 * (lv_font_get_line_height(th->small) + 6) - 6 + 2); /* four whole lines */
+        lv_obj_set_pos(win, 83, y);
+        lv_obj_set_size(win, 310, (lines < 2 ? 2 : lines) * row - 6 + 2); /* whole lines, down to the button */
         lv_obj_set_scroll_dir(win, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(win, LV_SCROLLBAR_MODE_ACTIVE);
         lv_obj_set_style_width(win, 3, LV_PART_SCROLLBAR);
@@ -552,19 +565,20 @@ static void nt_build(void)
         note_t *n = &ph.notes[i];
         lv_obj_t *r = nt.rows[i] = lv_obj_create(scr);
         lv_obj_remove_style_all(r);
-        lv_obj_set_size(r, 313, 64);
-        lv_obj_set_x(r, 70);
+        lv_obj_set_size(r, 353, NOTE_H);
+        lv_obj_set_x(r, 50);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_t *plate = th_box(r, 13, 0, 300, 64, TH_TERMINAL ? 0 : 12, TH_TERMINAL ? th->text : th->panel); /* child 0 */
-        if (TH_TERMINAL) lv_obj_set_pos(th_cursor(plate, 12, 18, th->bg), 269, 36);
-        th_box(r, 27, 15, 9, 9, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, TH_TERMINAL ? th->text : th->accent); /* child 1: unread, inside the plate */
+        lv_obj_t *plate = th_box(r, 13, 0, 340, NOTE_H, TH_TERMINAL ? 0 : 14, TH_TERMINAL ? th->text : th->panel); /* child 0 */
+        if (TH_TERMINAL) lv_obj_set_pos(th_cursor(plate, 12, 18, th->bg), 309, 44);
+        th_box(r, 27, 19, 10, 10, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, TH_TERMINAL ? th->text : th->accent); /* child 1: unread, inside the plate */
         if (!n->unread) lv_obj_add_flag(lv_obj_get_child(r, 1), LV_OBJ_FLAG_HIDDEN);
         char t[64];
         snprintf(t, sizeof t, "%s // %02d:%02d", n->app, n->hour, n->min);
-        lv_obj_t *top = th_text_at(r, th->tiny, th_mute(), t, 45, 6); /* child 2 */
-        lv_obj_set_size(top, 222, lv_font_get_line_height(th->tiny_bold)), lv_label_set_long_mode(top, LV_LABEL_LONG_DOT);
-        lv_obj_t *bottom = th_text_at(r, th->small, th->dim, glance_title(n), 45, 28); /* child 3 */
-        lv_obj_set_size(bottom, 222, lv_font_get_line_height(th->button ? th->button : th->small)), lv_label_set_long_mode(bottom, LV_LABEL_LONG_DOT);
+        const lv_font_t *tf = note_font(true, false), *bf = note_font(false, true);
+        lv_obj_t *top = th_text_at(r, tf, th_mute(), t, 45, 8); /* child 2 */
+        lv_obj_set_size(top, 286, lv_font_get_line_height(note_font(true, true))), lv_label_set_long_mode(top, LV_LABEL_LONG_DOT);
+        lv_obj_t *bottom = th_text_at(r, bf, th->dim, glance_title(n), 45, 8 + lv_font_get_line_height(tf) + 4); /* child 3 */
+        lv_obj_set_size(bottom, 286, lv_font_get_line_height(bf)), lv_label_set_long_mode(bottom, LV_LABEL_LONG_DOT);
     }
     int count = ph.n < 12 ? ph.n : 12, top = SCR / 2 - (count * 11 - 2) / 2;
     for (int i = 0; i < count; i++) nt.cells[i] = (th_cell_t){405, (int16_t)(top + i * 11), 9, 9, th_off()};

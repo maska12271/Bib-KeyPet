@@ -30,7 +30,8 @@ Sizes are rough: **S** small, **M** medium, **L** large.
   20 %, no sound, no notification pop-ups (they are still kept). Dragging the brightness undoes the dim till morning
 - [x] **Pip app for Android** (L, `app/`, Flutter + Kotlin): the phone's notifications and time to Pip, dismiss and
   music back; a background service; Pip's eyes as the icon. The link is paired and encrypted (confirmed on Pip)
-- [ ] iPhone version of the app (needs a Mac or a cloud build)
+- [x] iPhone: the web panel in Bluefy (weather, settings, the update over Bluetooth); it shares the iPhone's own link
+- [ ] iPhone version of the app (needs a Mac or a cloud build): weather in the background
 - [x] **Weather** (M): the Pip app fetches the forecast (Open-Meteo) for a city and sends it; «Погода» on the keychain
   shows now, today, tomorrow and 24 hours, and still shows tomorrow the day after
 - [x] **Torch** (S): the screen at full brightness while it is open; dragging never closes it, a level bar shows
@@ -88,6 +89,6 @@ Fun
 Bigger
 - [ ] Connect an Android phone: notifications, music, time (L; today only iPhone, through Apple's own Bluetooth
   services, so Android needs a companion app or a different link)
-- [ ] Update the firmware over Bluetooth from the panel, no cable (L)
+- [x] Update the firmware over Bluetooth, no cable: from the Android app (a file) and the panel (its own firmware) (L)
 - [ ] English / Russian language switch (L)
 - [ ] Wi-Fi features: automatic time, weather that changes Pip's mood (L, costs battery)

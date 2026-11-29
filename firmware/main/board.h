@@ -1,6 +1,7 @@
 /* What the board glue in main.c shares with ble.c. */
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 void ui_lock(void);   /* LVGL is not thread-safe: every touch of the UI from another task goes inside */
 void ui_unlock(void);
@@ -19,8 +20,14 @@ void settings_bright(int pct);  /* the panel's full brightness, 10..100 */
 int settings_brightness(void);
 void debug_line(char *line);              /* a command line from the BLE debug link (queued for the debug task) */
 bool ble_debug_on(void);
+int ble_debug_mtu(void); /* the debug link's ATT MTU: an update packet is at most this - 3 */
 void ble_app_phone(bool on);   /* the Pip app (Android) on the debug link is the phone: notifications, the actions back */
 void weather_load(void);        /* the last forecast from NVS */
+/* updates over Bluetooth (ota.c) */
+void ota_command(const char *args); /* "begin <size> <sha256>", "abort", "info" */
+void ota_data(const uint8_t *d, int n); /* from the update characteristic: [offset LE32][bytes] */
+void ota_disconnected(void);
+bool ota_active(void);
 void debug_put(const char *s); /* a line out on the debug link: USB, and Bluetooth when the page or the app is there */
 void ble_debug_send(const char *s, int n); /* to the BLE debug page */
  /* the USB debug link: status out, commands in (tools/pipdebug.py) */

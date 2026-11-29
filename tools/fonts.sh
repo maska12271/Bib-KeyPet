@@ -18,6 +18,7 @@ text() { # name size family weight [triangles]
 title() { conv --size $2 --font $F/$3-latin-$4.woff -r 0x20-0x5F,0xAB,0xBB,0x2013,0x2014,0x2026 --font $F/$3-cyrillic-$4.woff -r 0x401,0x410-0x42F --lv-font-name $1 -o ui/fonts/$1.c; } # capitals for big titles
 digits() { conv --size $2 --font $F/$3-latin-$4.woff -r 0x25,0x2E,0x30-0x3A --lv-font-name $1 -o ui/fonts/$1.c; }
 text font_instr_20 20 jetbrains-mono 400
+text font_instr_24 24 jetbrains-mono 700
 text font_instr_28 28 jetbrains-mono 700
 digits font_instr_96 96 jetbrains-mono 700
 title font_instr_40 40 jetbrains-mono 700

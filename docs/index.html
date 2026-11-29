@@ -95,6 +95,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .flashbox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center}
 .bar{height:10px;background:#222225;border-radius:5px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.cities{display:flex;flex-direction:column;gap:6px}
+.cities:empty{display:none}
+.cities button{justify-content:flex-start;text-align:left;flex-direction:column;align-items:flex-start;gap:0;min-height:0;padding:9px 12px}
+.cities button small{color:var(--dim);font-weight:400;font-size:13px}
 details summary{cursor:pointer;color:var(--text)}
 details p{margin:8px 0 0}
 
@@ -140,19 +144,21 @@ details p{margin:8px 0 0}
       <button data-tab="dev">Для разработчиков</button>
     </nav>
 
-    <footer>Работает в Chrome и Edge. Ничего не устанавливается: страница говорит с брелоком прямо из браузера.
+    <footer>На компьютере и Android — Chrome или Edge, на iPhone — бесплатный браузер Bluefy. Ничего не устанавливается:
+      страница говорит с брелоком прямо из браузера.
       <a href="https://github.com/NovikovVisuals/Pip-KeyPet" target="_blank" rel="noopener">Исходный код</a></footer>
   </aside>
 
   <main>
     <div class="notice" id="nobrowser" hidden>
-      Этот браузер не умеет работать с брелоком. Открой эту страницу в <b>Google Chrome</b> или <b>Microsoft Edge</b> на компьютере.
+      Этот браузер не умеет работать с брелоком. Открой эту страницу в <b>Google Chrome</b> или <b>Microsoft Edge</b>
+      (на компьютере или Android), а на iPhone — в бесплатном браузере <b>Bluefy</b> из App Store.
     </div>
 
     <section data-tab="settings">
       <div class="head"><div>
         <h2>Настройки</h2>
-        <p id="needlink">Подключи Пипа кнопкой «Подключить по кабелю»: его текущие настройки загрузятся сюда. Изменения сохраняются в самом брелоке.</p>
+        <p id="needlink">Подключи Пипа, кабелем или по Bluetooth: его текущие настройки загрузятся сюда. Изменения сохраняются в самом брелоке.</p>
       </div></div>
 
       <div class="cards">
@@ -172,6 +178,17 @@ details p{margin:8px 0 0}
           <p class="muted">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Таймер, секундомер и фонарик не дают уснуть, пока открыты.</p>
           <div><label for="bright">Яркость</label>
             <div class="range"><input type="range" id="bright" min="10" max="100" step="5" value="80"><output id="brightOut">80%</output></div></div>
+        </div>
+
+        <div class="card">
+          <h3>Погода</h3>
+          <div><label for="city">Город</label>
+            <input type="text" id="city" placeholder="Начни писать название" autocomplete="off" enterkeyhint="search"></div>
+          <div class="cities" id="cities"></div>
+          <p class="muted" id="wx">Выбери город: прогноз уйдёт в приложение «Погода» на брелоке.</p>
+          <div class="row"><button id="wxRefresh" hidden>Обновить прогноз</button><span class="saved" id="wxSent">Отправлено на брелок</span></div>
+          <p class="muted" style="font-size:12px">Прогноз <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
+            приходит на брелок, когда эта страница к нему подключена. Сервису уходят только координаты выбранного города.</p>
         </div>
 
         <div class="card">
@@ -217,12 +234,22 @@ details p{margin:8px 0 0}
         <p id="fwinfo"></p>
       </div></div>
       <div class="cards">
-        <ol class="steps wide">
+        <div class="card wide">
+          <h3>По Bluetooth, без кабеля</h3>
+          <p class="muted" id="otaInfo">Подключи Пипа по Bluetooth.</p>
+          <div class="flashbox">
+            <button class="main" id="ota" disabled>Обновить по Bluetooth</button>
+            <div><div class="bar"><i id="otaProg"></i></div><p id="otaState" class="muted" style="margin-top:8px">Около двух минут. Держи брелок
+              рядом и не закрывай страницу. Питомец, настройки и подключённый телефон сохраняются.</p></div>
+          </div>
+        </div>
+        <ol class="steps wide" id="usbSteps">
           <li><b>Подключи кабель</b><span class="muted">USB-C, который передаёт данные, а не «только зарядка».</span></li>
           <li><b>Нажми «Прошить»</b><span class="muted">и выбери в списке <b>USB JTAG/serial</b>.</span></li>
           <li><b>Подожди минуту</b><span class="muted">Не отключай кабель, пока полоска не дойдёт до конца.</span></li>
         </ol>
-        <div class="card wide">
+        <div class="card wide" id="usbFlash">
+          <h3>По кабелю</h3>
           <div class="flashbox">
             <button class="main" id="flash">Прошить</button>
             <div><div class="bar"><i id="prog"></i></div><p id="flashState" class="muted" style="margin-top:8px">Питомец, настройки и подключённый iPhone при обновлении сохраняются.</p></div>
@@ -273,21 +300,43 @@ const FEATS = [
   [4, 'Зарядка = еда', 'на зарядке радуется и наедается'],
   [6, 'Громкие звуки', 'хлопок рядом его пугает'],
 ];
-if (!('serial' in navigator)) $('nobrowser').hidden = false;
-if (!('bluetooth' in navigator)) $('ble').hidden = $('bleAll').hidden = true;
+if (!('serial' in navigator)) { /* a phone: Bluetooth only (Bluefy on the iPhone, Chrome on Android) */
+  $('usb').hidden = $('usbSteps').hidden = $('usbFlash').hidden = true;
+  $('ble').classList.add('main');
+  $('ble').textContent = 'Подключить по Bluetooth';
+}
+if (!('bluetooth' in navigator)) {
+  $('ble').hidden = $('bleAll').hidden = true;
+  if (!('serial' in navigator)) $('nobrowser').hidden = false;
+}
 const fw = window.PIP_FIRMWARE;
 $('fwinfo').textContent = fw ? `В панели прошивка ${fw.version} от ${fw.built}.` : 'Файл прошивки не найден (docs/firmware/firmware.js).';
 
 /* ---------- the link: a USB serial port (Web Serial) or Bluetooth ---------- */
-let port = null, reader = null, ble = null, bleq = Promise.resolve(), alive = 0, cfg = null;
+const SVC = '50495044-4247-4b45-5950-455400000001', RX = '50495044-4247-4b45-5950-455400000002', TX = '50495044-4247-4b45-5950-455400000003';
+const KNOCK = '50495044-4247-4b45-5950-455400000010', KNOCK_RX = '50495044-4247-4b45-5950-455400000011';
+const OTA = '50495044-4247-4b45-5950-455400000020', OTA_RX = '50495044-4247-4b45-5950-455400000021';
+let port = null, reader = null, ble = null, otaChr = null, bleq = Promise.resolve(), alive = 0, cfg = null;
 const enc = new TextEncoder();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* one Bluetooth write at a time (phones refuse a second one while the first is on its way) */
+function bleWrite(chr, data) {
+  const p = bleq.then(() => chr.writeValueWithoutResponse ? chr.writeValueWithoutResponse(data) : chr.writeValue(data));
+  bleq = p.catch(() => {});
+  return p;
+}
 async function send(c) {
-  if (port && port.writable) { const w = port.writable.getWriter(); await w.write(enc.encode(c + '\n')); w.releaseLock(); }
-  else if (ble) { bleq = bleq.then(() => ble.writeValueWithoutResponse(enc.encode(c + '\n'))).catch(() => {}); return bleq; }
+  const data = enc.encode(c + '\n');
+  if (port && port.writable) { const w = port.writable.getWriter(); await w.write(data); w.releaseLock(); }
+  else if (ble) { /* in pieces the link takes (Pip joins them into the line); 20 bytes until it has said its size */
+    const k = Math.min(Math.max((cfg && cfg.mtu || 23) - 3, 20), 240);
+    for (let at = 0; at < data.length; at += k) await bleWrite(ble, data.subarray(at, at + k)).catch(() => {});
+  }
 }
 function onLine(l) {
-  if (l.startsWith('@S ')) {
-    alive = Date.now();
+  alive = Date.now();
+  if (l.startsWith('@O ')) otaLine(l.split(' '));
+  else if (l.startsWith('@S ')) {
     const s = JSON.parse(l.slice(3));
     $('mood').textContent = s.m;
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
@@ -329,6 +378,7 @@ async function openPort(p) {
   try { await port.setSignals({dataTerminalReady: false, requestToSend: false}); } catch (e) {}
   readLoop();
   state('По кабелю', true);
+  wxSent = false;
   /* opening the port may reset the keychain: ask until it answers (it boots in ~4 s) */
   cfg = null;
   const ask = setInterval(() => { if (cfg || !port) clearInterval(ask); else send('config'); }, 1000);
@@ -353,11 +403,11 @@ const btNames = () => [...new Set(['Pip', localStorage.getItem('pip.btname')].fi
 $('bleAll').onclick = e => { e.preventDefault(); connectBle(true); };
 $('ble').onclick = () => connectBle(false);
 async function connectBle(all) {
-  const SVC = '50495044-4247-4b45-5950-455400000001', RX = '50495044-4247-4b45-5950-455400000002', TX = '50495044-4247-4b45-5950-455400000003';
-  const KNOCK = '50495044-4247-4b45-5950-455400000010', KNOCK_RX = '50495044-4247-4b45-5950-455400000011';
+  const optionalServices = [SVC, KNOCK, OTA];
   try {
-    const dev = await navigator.bluetooth.requestDevice(all ? {acceptAllDevices: true, optionalServices: [SVC, KNOCK]}
-                                                            : {filters: btNames().map(name => ({name})), optionalServices: [SVC, KNOCK]});
+    /* the first time every device nearby (a renamed Pip has no name to look for yet), then the one it was */
+    const dev = await navigator.bluetooth.requestDevice(all || !localStorage.getItem('pip.btname') ? {acceptAllDevices: true, optionalServices}
+                                                            : {filters: btNames().map(name => ({name})), optionalServices});
     const srv = await dev.gatt.connect();
     await (await (await srv.getPrimaryService(KNOCK)).getCharacteristic(KNOCK_RX)).writeValueWithResponse(enc.encode('page'));
     const svc = await srv.getPrimaryService(SVC);
@@ -366,6 +416,8 @@ async function connectBle(all) {
     state('Подтверди код на брелоке верхней кнопкой, если он появился', false);
     await rx.writeValueWithResponse(enc.encode('\n')); /* a protected write: the computer pairs here */
     ble = rx;
+    cfg = null;
+    try { otaChr = await (await srv.getPrimaryService(OTA)).getCharacteristic(OTA_RX); } catch (e) { otaChr = null; } /* older Pips */
     let acc = '';
     tx.addEventListener('characteristicvaluechanged', e => {
       acc += new TextDecoder().decode(e.target.value);
@@ -373,12 +425,20 @@ async function connectBle(all) {
       while ((i = acc.indexOf('\n')) >= 0) { onLine(acc.slice(0, i)); acc = acc.slice(i + 1); }
     });
     await tx.startNotifications();
-    dev.addEventListener('gattserverdisconnected', () => { ble = null; state('Bluetooth отключился', false); });
+    dev.addEventListener('gattserverdisconnected', () => {
+      ble = otaChr = null;
+      state('Bluetooth отключился', false);
+      otaLost();
+      otaInfo();
+    });
     state('По Bluetooth', true);
+    wxSent = false;
     send('config');
   } catch (e) { if (e.name !== 'NotFoundError') state('Bluetooth: ' + e.message, false); }
 }
-setInterval(() => { if ((port || ble) && Date.now() - alive > 4000 && alive) state('Пип не отвечает — переподключи', false); }, 1000);
+setInterval(() => { if ((port || ble) && Date.now() - alive > 4000 && alive && !ota) state('Пип не отвечает — переподключи', false); }, 1000);
+/* a page on the iPhone's own link: Pip cannot see it close, so it says it is still here */
+setInterval(() => { if (ble && !ota) send('ping'); }, 20000);
 
 /* ---------- settings ---------- */
 for (const [f, name, note] of FEATS) $('feats').insertAdjacentHTML('beforeend',
@@ -394,6 +454,8 @@ function fill() {
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
   $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
+  otaInfo();
+  if (!wxSent) { wxSent = true; weather(false); } /* the forecast on every connection */
 }
 function showBtName(name) {
   $('btname').value = name;
@@ -437,6 +499,186 @@ let batRows = null;
 $('batGet').onclick = () => { batRows = []; send('bat'); };
 $('batClear').onclick = () => { if (confirm('Стереть лог батареи на брелоке?')) send('bat clear'); };
 $('devOff').onclick = () => send('dev 0');
+
+/* ---------- weather (Open-Meteo: free, no account; the same line the Android app sends, ui/weather.h) ---------- */
+let wxSent = false, typing = null, asked = 0;
+const savedCity = () => JSON.parse(localStorage.getItem('pip.city') || 'null');
+function wxLine(j, city) {
+  const r = Math.round, cur = j.current, d = j.daily, h = j.hourly;
+  const local = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000); /* as Pip counts days */
+  const day = i => [r(d.temperature_2m_min[i]), r(d.temperature_2m_max[i]), d.weather_code[i], d.precipitation_probability_max[i] ?? 0].join(' ');
+  const code = (c, isDay) => isDay === 0 ? c + 100 : c; /* night: Pip draws a moon */
+  let from = h.time.findIndex(t => t > cur.time); /* the city's local times, both */
+  if (from < 0) from = h.time.length;
+  const hours = h.time.slice(from, from + 24).map((t, k) =>
+    `${+t.slice(11, 13)},${r(h.temperature_2m[from + k])},${code(h.weather_code[from + k], h.is_day[from + k])}`).join(';') || '-';
+  const t = r(cur.temperature_2m);
+  return {line: `${local} ${t} ${code(cur.weather_code, cur.is_day)} ${day(0)} ${day(1)} ${hours} ${city.replace(/\s+/g, ' ').slice(0, 24)}`,
+          text: `${t}°, сегодня ${r(d.temperature_2m_min[0])}°…${r(d.temperature_2m_max[0])}°`};
+}
+function wxShow() {
+  const c = savedCity(), kept = JSON.parse(localStorage.getItem('pip.wx') || 'null');
+  $('wxRefresh').hidden = !c;
+  if (!c) return;
+  if (document.activeElement !== $('city')) $('city').value = c.name;
+  if (kept) $('wx').textContent = `${c.name}: ${kept.text} · обновлено ${new Date(kept.at).toTimeString().slice(0, 5)}`;
+}
+/* a forecast younger than an hour is sent as it is; then to Pip if linked */
+async function weather(force) {
+  const c = savedCity();
+  if (!c) return;
+  let kept = JSON.parse(localStorage.getItem('pip.wx') || 'null');
+  if (force || !kept || Date.now() - kept.at > 3600e3) {
+    try {
+      const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto&forecast_days=3` +
+        '&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max');
+      if (!res.ok) throw new Error(res.status);
+      kept = {at: Date.now(), ...wxLine(await res.json(), c.name)};
+      localStorage.setItem('pip.wx', JSON.stringify(kept));
+    } catch (e) {
+      $('wx').textContent = 'Не получилось загрузить прогноз: проверь интернет.';
+      if (!kept) return;
+    }
+  }
+  wxShow();
+  if (port || ble) {
+    await send('weather ' + kept.line);
+    $('wxSent').classList.add('show');
+    setTimeout(() => $('wxSent').classList.remove('show'), 1500);
+  }
+}
+async function findCities(q) {
+  const me = ++asked;
+  let list;
+  try {
+    list = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=' + encodeURIComponent(q))).json()).results || [];
+  } catch (e) { list = null; }
+  if (me !== asked) return; /* only the newest search counts */
+  $('cities').replaceChildren(...(list || []).map(c => {
+    const b = document.createElement('button'), small = document.createElement('small');
+    b.type = 'button';
+    b.append(c.name, small);
+    small.textContent = [c.admin1, c.country].filter(Boolean).join(', ');
+    b.onclick = () => {
+      localStorage.setItem('pip.city', JSON.stringify({name: c.name, lat: c.latitude, lon: c.longitude}));
+      localStorage.removeItem('pip.wx');
+      $('city').value = c.name;
+      $('city').blur();
+      $('cities').replaceChildren();
+      $('wx').textContent = 'Загружаю прогноз…';
+      weather(true);
+    };
+    return b;
+  }));
+  if (!list) $('wx').textContent = 'Поиск не отвечает: проверь интернет.';
+  else if (!list.length) $('wx').textContent = 'Ничего не нашлось.';
+}
+$('city').oninput = e => { /* searches a moment after the last letter */
+  clearTimeout(typing);
+  const q = e.target.value.trim();
+  if (q.length < 2) { asked++; $('cities').replaceChildren(); return; }
+  typing = setTimeout(() => findCities(q), 400);
+};
+$('wxRefresh').onclick = () => weather(true);
+wxShow();
+
+/* ---------- the update over Bluetooth (firmware/main/ota.c): the app part of the panel's firmware ----------
+   Announced with its size and SHA-256, then [offset LE32][bytes] packets, never more than a window ahead of what Pip
+   has acknowledged; Pip checks it all, writes the spare slot and restarts (the old version stays if anything fails). */
+const WINDOW = 24 * 1024;
+let ota = null, appBin;
+function describe(b) { /* the version of a Pip app image (esp_app_desc_t at 32), or null */
+  if (b.length < 100000 || b[0] !== 0xE9 || new DataView(b.buffer, b.byteOffset).getUint32(32, true) !== 0xABCD5432) return null;
+  const str = (at, n) => new TextDecoder().decode(b.subarray(at, at + n)).split('\0')[0];
+  return str(80, 32) === 'keypet' ? str(48, 32) : null;
+}
+function app() {
+  if (appBin === undefined) appBin = (fw ? fw.parts.map(p => Uint8Array.from(atob(p.data), c => c.charCodeAt(0))) : []).find(describe) || null;
+  return appBin;
+}
+const newer = (a, b) => { /* "1.3.0" after "1.2.1" */
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+function otaInfo() {
+  if (ota) return;
+  let text, can = false;
+  if (!fw) text = 'Файл прошивки не найден.';
+  else if (!ble) text = `В панели прошивка ${fw.version}. Подключи Пипа по Bluetooth.`;
+  else if (!cfg) text = 'Связываюсь с брелоком…';
+  else if (!otaChr) text = `На брелоке ${cfg.ver}: он пока обновляется только по кабелю. Прошей его так один раз — дальше можно по Bluetooth.`;
+  else if (newer(fw.version, cfg.ver)) { text = `На брелоке ${cfg.ver}, доступна ${fw.version}.`; can = true; }
+  else text = `На брелоке ${cfg.ver} — это последняя версия.`;
+  $('otaInfo').textContent = text;
+  $('ota').disabled = !can;
+}
+function otaShow(text, pct) { $('otaState').textContent = text; $('otaProg').style.width = pct + '%'; }
+function otaEnd(text) {
+  if (!ota) return;
+  clearInterval(ota.timer);
+  ota = null;
+  $('otaState').textContent = text;
+  otaInfo();
+}
+function otaLost() {
+  if (ota && ota.stage === 'installing') { otaShow('Готово! Пип перезагружается: через полминуты подключи его снова.', 100); otaEnd($('otaState').textContent); }
+  else otaEnd('Связь прервалась: старая версия осталась. Подойди ближе и попробуй ещё раз.');
+}
+$('ota').onclick = async () => {
+  const data = app();
+  if (!data || !ble || !otaChr || ota) return;
+  const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
+  ota = {data, sent: 0, acked: 0, size: 20, stage: 'starting', heard: Date.now(), fails: 0};
+  ota.timer = setInterval(otaWatch, 1000);
+  $('ota').disabled = true;
+  otaShow('Связываюсь с брелоком…', 0);
+  await send(`ota begin ${data.length} ${sha}`);
+};
+function otaLine(p) {
+  if (!ota || p[1] === 'info') return;
+  ota.heard = Date.now();
+  const n = +p[2] || 0;
+  if (p[1] === 'ready') { ota.stage = 'sending'; ota.size = Math.min((n || 23) - 3, 512) - 4; otaPump(); }
+  else if (p[1] === 'ack') {
+    if (n > ota.acked) ota.acked = n;
+    if (ota.stage === 'sending') otaShow(`Передаю на брелок… ${Math.floor(ota.acked * 100 / ota.data.length)}%`, ota.acked * 80 / ota.data.length);
+    otaPump();
+  } else if (p[1] === 'resend') { ota.sent = ota.acked = n; otaPump(); }
+  else if (p[1] === 'flash') { ota.stage = 'installing'; otaShow(`Брелок записывает обновление… ${n}%`, 80 + n / 5); }
+  else if (p[1] === 'done') { otaShow('Готово! Пип перезагружается: через полминуты подключи его снова.', 100); otaEnd($('otaState').textContent); }
+  else if (p[1] === 'error') otaEnd({
+    battery: 'Мало заряда: поставь Пипа на зарядку и попробуй снова.', damaged: 'Файл дошёл с ошибкой: попробуй ещё раз.',
+    check: 'Файл дошёл с ошибкой: попробуй ещё раз.', 'not-pip': 'Это не прошивка Пипа.', memory: 'Не хватило памяти: перезагрузи Пипа.',
+    busy: 'Пип уже обновляется.', timeout: 'Передача остановилась: подойди ближе и попробуй ещё раз.',
+  }[p[2]] || `Не получилось (${p[2]}). Старая версия осталась.`);
+}
+async function otaPump() {
+  if (!ota || ota.pumping) return;
+  const o = ota;
+  o.pumping = true;
+  while (ota === o && o.stage === 'sending' && otaChr && o.sent < o.data.length && o.sent - o.acked < WINDOW) {
+    const at = o.sent, k = Math.min(o.size, o.data.length - at), pkt = new Uint8Array(4 + k);
+    new DataView(pkt.buffer).setUint32(0, at, true);
+    pkt.set(o.data.subarray(at, at + k), 4);
+    o.sent = at + k;
+    try { await bleWrite(otaChr, pkt); o.fails = 0; }
+    catch (e) {
+      o.sent = Math.min(o.sent, at);
+      if (++o.fails > 50) { otaEnd('Bluetooth не принимает данные: переподключи Пипа и попробуй ещё раз.'); break; }
+      await sleep(30);
+    }
+  }
+  o.pumping = false;
+}
+function otaWatch() { /* a stalled window goes again; long silence ends it */
+  if (!ota) return;
+  const quiet = Date.now() - ota.heard;
+  if (quiet > 30000) otaEnd('Пип не отвечает: старая версия осталась. Попробуй ещё раз.');
+  else if (ota.stage === 'sending' && quiet > 3000) { ota.sent = ota.acked; otaPump(); }
+}
+otaInfo();
 
 /* ---------- flashing (esptool-js) ---------- */
 $('flash').onclick = async () => {
