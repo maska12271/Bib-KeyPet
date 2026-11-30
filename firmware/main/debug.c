@@ -284,6 +284,16 @@ static bool app_line(char *line)
         tz_min = tz;
         return true;
     }
+    /* what plays on the Android phone: "track <dur s> <pos s> <0|1> title|artist", "track none", "mvol <0..100>" */
+    if (!strcmp(line, "track none")) { ui_lock(), phone_track(NULL, NULL, 0, 0, false), ui_unlock(); return true; }
+    int tdur, tplay, tat = 0, tvol;
+    float tpos;
+    if (sscanf(line, "track %d %f %d %n", &tdur, &tpos, &tplay, &tat) == 3 && tat) {
+        char *s = line + tat, *title = next_field(&s);
+        ui_lock(), phone_track(title, s, tdur, tpos, tplay != 0), ui_unlock();
+        return true;
+    }
+    if (sscanf(line, "mvol %d", &tvol) == 1) { ui_lock(), phone_volume(tvol / 100.0f), ui_unlock(); return true; }
     unsigned uid;
     int hh, mm, quiet, at = 0;
     if (sscanf(line, "note %u %d:%d %d %n", &uid, &hh, &mm, &quiet, &at) == 4 && at) { /* note <uid> <hh:mm> <quiet> app|title|text */

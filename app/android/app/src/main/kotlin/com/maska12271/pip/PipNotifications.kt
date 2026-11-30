@@ -82,11 +82,13 @@ class PipNotifications : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        PipMedia.start(this) // the phone's media sessions need this access too
         sendAll()
     }
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        PipMedia.stop()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

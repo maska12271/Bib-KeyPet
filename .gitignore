@@ -11,5 +11,4 @@ backup/
 private/
 .DS_Store
 pip video/
-firmware/build-release/
 build-pub/

@@ -56,7 +56,7 @@ Fixes
 - [x] Battery drain: a short status every 30 s to the app and the panel; the microphone off with the screen (it kept
   the chip from sleeping); fewer wakeups on the app's link (not yet measured)
 - [ ] Android calls do not reach Pip: call notifications are «ongoing», which the app skips (M)
-- [ ] Android music: Pip's controls work, but it gets no track name (S–M)
+- [x] Android music: the track, its place and the volume on Pip; its buttons drive the playing app (app 1.6.0, firmware 1.7.0)
 - [ ] Measure battery life with the built-in battery log, before and after changes (S)
 
 Phone and app
@@ -83,9 +83,6 @@ Boba and Biba
 
 - [ ] Try on the real devices: the panel in Bluefy on Biba's iPhone (weather, update, notifications while it is open);
   the weather after a night; the camera shutter with the Android phone
-- [ ] `tools/release.sh` still writes `firmware.js` without the «Что нового» lines: remove it or make it call
-  `tools/publish.py` (S)
-- [ ] The panel's «Исходный код» link still points to the original author's repository (S)
 - [ ] Keep a copy of `backup/pip-app-signing.keystore` off this PC: without it the app cannot update itself
 - [ ] Boba's cracked BOOT button (hardware), if not replaced yet
 

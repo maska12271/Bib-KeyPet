@@ -1,8 +1,11 @@
 # Пип — питомец в брелоке
 
 Пип живёт в круглом брелоке с экраном: смотрит на тебя, радуется, обижается, засыпает, просит погулять и поесть.
-Ещё он показывает уведомления с iPhone, управляет музыкой, бывает пультом для презентаций и шумомером, и в нём есть
-мини-игры.
+Ещё он показывает уведомления с телефона, погоду, управляет музыкой, бывает пультом для презентаций и шумомером, и в
+нём есть мини-игры.
+
+Это версия на основе [Pip-KeyPet](https://github.com/NovikovVisuals/Pip-KeyPet) NovikovVisuals: со своими приложениями,
+приложением для Android и обновлением по Bluetooth.
 
 *English below.*
 
@@ -14,8 +17,9 @@
 
 ## Как прошить своего Пипа (3 шага)
 
-**Самый простой путь:** открой в Chrome или Edge **https://novikovvisuals.github.io/Pip-KeyPet/**, подключи брелок
-кабелем, нажми «Подключить по кабелю», затем вкладка **«Прошить / обновить»** → **«Прошить»**. Ничего скачивать не надо.
+**Самый простой путь:** открой на компьютере в Chrome или Edge **https://maska12271.github.io/Pip-KeyPet/**, нажми
+«Брелок ещё не прошит? Прошить по кабелю» и **«Прошить»**. Ничего скачивать не надо. Дальше Пип обновляется без кабеля:
+из приложения для Android или с этой же страницы (на iPhone — в браузере Bluefy).
 
 Без интернета — так:
 
@@ -26,7 +30,7 @@
    - Linux — **`Pip-Linux.sh`**
 
    Откроется панель Пипа в браузере.
-3. **Прошей.** Подключи брелок кабелем, открой вкладку **«Прошить / обновить»**, нажми **«Прошить»**
+3. **Прошей.** Подключи брелок кабелем, нажми «Брелок ещё не прошит? Прошить по кабелю», затем **«Прошить»**
    и выбери в списке **USB JTAG/serial**. Через минуту Пип проснётся.
 
 Дальше на вкладке **«Настройки»** выбери, через сколько Пип будет засыпать, и включи или выключи то, что нужно.
@@ -35,23 +39,28 @@
 **iPhone:** Настройки → Bluetooth → Pip, затем подтверди код на брелоке верхней кнопкой. Разреши показывать
 уведомления, когда iPhone спросит.
 
+**Android:** установи приложение «Пип» из [релизов](https://github.com/maska12271/Pip-KeyPet/releases) (файл
+`pip.apk`), выбери в нём брелок и подтверди код. Дальше приложение обновляется само.
+
 ## Если что-то не так
 
 - **Брелок не виден в списке.** Попробуй другой кабель или другой USB-порт. На Linux один раз выполни
   `sudo usermod -aG dialout $USER` и перезайди в систему.
 - **Прошивка не начинается.** Зажми нижнюю кнопку брелока, коротко нажми верхнюю и отпусти нижнюю — брелок войдёт в
   режим прошивки. Нажми «Прошить» ещё раз.
-- **Страница пишет, что браузер не подходит.** Открой её в Chrome или Edge: Safari и Firefox не умеют работать с USB.
+- **Страница пишет, что браузер не подходит.** Открой её в Chrome или Edge (на iPhone — в Bluefy): Safari и Firefox не
+  умеют работать с USB и Bluetooth.
 - **Батарея быстро садится.** В настройках поставь «засыпать через 15–30 секунд»: экран и рисование лица — почти весь
-  расход.
+  расход. Сколько уходит в час, видно в приложении («Батарея брелока») и на странице («Батарея»).
 
 ## Что умеет Пип
 
 - **Характер:** около 45 эмоций; настроение складывается из еды, сна, игр, внимания и прогулок, времени суток и того,
   что с ним происходит. Гладь его, тряси, переворачивай экраном вниз, дуй на него, знакомь с людьми (нижняя кнопка).
-- **Приложения:** часы, уход за Пипом, шумомер, таймер, секундомер, фонарик, Bluetooth,
+- **Приложения:** часы, уход за Пипом, погода, шумомер, таймер, секундомер, фонарик, Bluetooth,
   уведомления, музыка, камера (кнопка спуска для iPhone), пульт для презентаций (листание, указка, скролл,
-  перетаскивание) и игры: шарик, бесконечные крестики-нолики, шар-восьмёрка, монетка, кубик, лабиринт.
+  перетаскивание) и игры: шарик, бесконечные крестики-нолики, шар-восьмёрка, монетка, кости, лабиринт, реакция.
+- **Настройки на брелоке:** свайп вниз по Пипу — яркость, громкость, энергосбережение, сон, ночной режим, «где телефон».
 - **Энергосбережение:** засыпает сам, просыпается от касания, кнопки, если взять в руку, и при уведомлении.
 - **Приватность:** уведомления по умолчанию скрыты до открытия; коды, пароли и банки не хранятся вообще.
 
@@ -65,22 +74,22 @@ git submodule update --init                                     # LVGL
 cmake -S sim -B build -G Ninja && cmake --build build && python3 sim/check.py   # симулятор и проверки
 emcmake cmake -S sim -B build-web -G Ninja && cmake --build build-web && python3 sim/serve.py   # веб-симулятор
 . ~/esp/esp-idf/export.sh && firmware/flash.sh                  # своя сборка на плату, с логом
-tools/release.sh                                                # прошивка для панели: docs/firmware/firmware.js
+python tools/publish.py [--app | --app-only]                    # выпуск: docs/firmware, docs/latest.json, приложение
 ```
 
-Панель — это `docs/index.html` (настройки и прошивка, Web Serial и Web Bluetooth прямо из браузера) и
+Панель — это `docs/index.html` (настройки, погода, батарея и обновление; Web Serial и Web Bluetooth прямо из браузера) и
 `docs/debug.html` (дерево эмоций, история, показ эмоций, ручки правил, режим разработчика).
 
 ---
 
 ## English
 
-**Pip** is a pet living in a round keychain (Waveshare ESP32-S3-Touch-AMOLED-1.75C). Easiest: open
-**https://novikovvisuals.github.io/Pip-KeyPet/** in Chrome or Edge. Offline: download this
-repository as a ZIP, unzip, double-click `Pip-Windows.bat`, `Pip-Mac.command` or `Pip-Linux.sh`, plug the keychain in
-with a USB-C data cable, open **«Прошить / обновить»** (Flash / update) and press **«Прошить»** (Flash), choosing
-**USB JTAG/serial**. Chrome or Edge is required (Web Serial). Settings — sleep timer,
-brightness, sounds and reactions — are on the **«Настройки»** (Settings) tab and are stored on the keychain.
+**Pip** is a pet living in a round keychain (Waveshare ESP32-S3-Touch-AMOLED-1.75C); this fork of
+[NovikovVisuals/Pip-KeyPet](https://github.com/NovikovVisuals/Pip-KeyPet) adds its own apps, an Android app and updates
+over Bluetooth. Easiest: open **https://maska12271.github.io/Pip-KeyPet/** in Chrome or Edge on a computer, press
+«Брелок ещё не прошит? Прошить по кабелю» (not flashed yet?) and **«Прошить»** (Flash), choosing **USB JTAG/serial**.
+After that it updates without a cable, from the Android app (`pip.apk` in the releases) or the same page (Bluefy on an
+iPhone). Settings are on the **«Настройки»** (Settings) tab and are stored on the keychain.
 
 ## Лицензия / License
 

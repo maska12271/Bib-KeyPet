@@ -269,9 +269,9 @@ object PipLink {
             "find_stop" -> PipRing.stop(ctx, false)
             "found" -> main.post { findOver.run() } // switched off on Pip
             "note_dismiss" -> p.getOrNull(2)?.toLongOrNull()?.let { PipNotifications.dismiss(it) }
-            "play_pause" -> mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-            "next" -> mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
-            "prev" -> mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            "play_pause" -> main.post { if (!PipMedia.command("play_pause")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+            "next" -> main.post { if (!PipMedia.command("next")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT) }
+            "prev" -> main.post { if (!PipMedia.command("prev")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
             "vol_up" -> volume(ctx, AudioManager.ADJUST_RAISE)
             "vol_down" -> volume(ctx, AudioManager.ADJUST_LOWER)
         }
@@ -425,5 +425,6 @@ object PipLink {
         send("config")
         app?.let { PipWeather.send(it); PipWeather.refresh(it, false) }
         main.postDelayed({ PipNotifications.sendAll() }, 500)
+        PipMedia.sendNow() // what plays, for Pip's music screen
     }
 }

@@ -37,8 +37,8 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
   `sim/check.py` is a list of such runs with asserts. Theme in events: `H1` Приборка (default), `H3` Диагностика.
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
-- Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/release.sh` (the public firmware for the panel:
-  `docs/firmware/firmware.js`, built with `KEYPET_PUBLIC=1` in `firmware/build-release`).
+- Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/publish.py` (the public firmware for the panel:
+  `docs/firmware/firmware.js` and `docs/latest.json`, from `firmware/build`; see Releases below).
 
 ## The panel (what end users get)
 
@@ -133,6 +133,9 @@ Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing, and write w
 **Updates over Bluetooth** (`firmware/main/ota.c`, protocol at its top; characteristic `…000000000020/21`):
 the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on
 (main.c marks a new version good after 15 s).
+
+**Android music** (`PipMedia.kt`): the phone's active media session -> `track <dur> <pos> <0|1> title|artist`,
+`track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Pip's buttons -> the session's controls.
 
 **Finding** (`shell_find`, «Где телефон» in phone.c, `PipRing.kt`): app -> `find` / `find stop`; Pip -> `@A found`,
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores

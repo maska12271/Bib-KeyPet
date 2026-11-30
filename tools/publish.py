@@ -1,5 +1,5 @@
 """What the panel and the Android app take their updates from (GitHub Pages serves docs/):
-   docs/firmware/firmware.js  the firmware, every part of it (tools/release.sh's packing, from firmware/build)
+   docs/firmware/firmware.js  the firmware, every part of it, from firmware/build
    docs/latest.json           the newest versions, small: the app asks this first
 Build first (idf.py -C firmware build), then:
    python tools/publish.py          the firmware
