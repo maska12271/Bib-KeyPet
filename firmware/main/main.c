@@ -98,7 +98,6 @@ void settings_save(void)
     nvs_set_u8(h, "bright", (uint8_t)bright);
     nvs_set_u8(h, "eco", pip_eco_on());
     nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
-    nvs_set_str(h, "left", shell_shortcut()); /* the app a flick left on Pip opens */
     nvs_set_u8(h, "night", apps_night_on()), nvs_set_u8(h, "nfrom", (uint8_t)apps_night_from()), nvs_set_u8(h, "nto", (uint8_t)apps_night_to());
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
     nvs_commit(h);
@@ -117,9 +116,6 @@ static void settings_load(void)
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
         if (nvs_get_u8(h, "eco", &eco) == ESP_OK) pip_eco(eco);
         if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);
-        char left[16];
-        size_t n = sizeof left;
-        if (nvs_get_str(h, "left", left, &n) == ESP_OK) shell_set_shortcut(left);
         uint8_t nt, nf, nto;
         if (nvs_get_u8(h, "night", &nt) == ESP_OK && nvs_get_u8(h, "nfrom", &nf) == ESP_OK && nvs_get_u8(h, "nto", &nto) == ESP_OK)
             apps_night(nt, nf, nto);

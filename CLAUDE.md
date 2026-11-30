@@ -81,8 +81,8 @@ Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, n
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
 **Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Pip (`pip_on_swipe`,
-`PIP_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications (not in the menu), left the
-app picked in the settings (`shell_shortcut`, NVS `left`; nothing if none). Pages brought from Pip's face go back to
+`PIP_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications, left the care page «Пип»
+(none of these three is in the menu, nor are the torch and «где телефон», which are buttons on the panel). Pages brought from Pip's face go back to
 him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Pip. `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,

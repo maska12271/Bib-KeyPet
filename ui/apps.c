@@ -1308,16 +1308,18 @@ static void nz_open(lv_obj_t *scr)
    them, and a line saying what the last touch changed. Every change is kept at once. */
 
 #define QS_W 96   /* a slider */
-#define QS_H 160
-#define QS_Y 88
-#define QS_TILE 60 /* a toggle, and its row */
-#define QS_TILE_Y 266
+#define QS_H 130
+#define QS_Y 80
+#define QS_TILE 72 /* a button: two rows of them, 4 and 3 */
+#define QS_TILE_Y 226
+#define QS_PITCH 86
+#define QS_ROW 84
 enum { QS_BRIGHT, QS_VOL };
-enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_FIND, QS_TILES };
+enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_TORCH, QS_FIND, QS_TILES };
 static const int qs_sleeps[] = {15, 30, 60, 120, 300, 0}; /* the panel's choices too; 0: never */
 static struct {
     lv_obj_t *fill[2], *icon[2], *tile[QS_TILES], *ink[QS_TILES], *caption, *clock;
-    lv_obj_t *scr, *chip, *picker; /* the "flick left" choice, and its list while it is open */
+    lv_obj_t *scr;
     lv_timer_t *timer;
     float from;
     int y0, dnd_was; /* dnd_was: the privacy to go back to, + 1 (0: none yet) */
@@ -1325,8 +1327,8 @@ static struct {
 
 static lv_obj_t *qs_glyph(lv_obj_t *parent, int glyph, int size, uint32_t color)
 {
-    static lv_draw_buf_t *bufs[9][2]; /* each glyph once, at the two sizes the panel uses; the last: the phone finder */
-    lv_draw_buf_t **b = &bufs[glyph == ICON_FIND ? 8 : (glyph - GLYPH_SETTINGS) & 7][size > 34];
+    static lv_draw_buf_t *bufs[10][2]; /* each glyph once, at the two sizes the panel uses; the last two: app icons */
+    lv_draw_buf_t **b = &bufs[glyph == ICON_FIND ? 8 : glyph == ICON_TORCH ? 9 : (glyph - GLYPH_SETTINGS) & 7][size > 34];
     if (!*b && (*b = lv_draw_buf_create((uint32_t)size, (uint32_t)size, LV_COLOR_FORMAT_A8, 0)))
         doodle_icon_mask(glyph, (*b)->data, (int)(*b)->header.stride, size);
     lv_obj_t *img = lv_image_create(parent);
@@ -1407,7 +1409,7 @@ static void qs_tile_show(int t)
 static void qs_tap(lv_event_t *e)
 {
     int t = (int)(intptr_t)lv_event_get_user_data(e);
-    if (t == QS_FIND) { shell_open("find"); return; } /* «где телефон»: its own screen; back goes to Pip */
+    if (t == QS_FIND || t == QS_TORCH) { shell_open(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back goes to Pip */
     if (t == QS_ECO) pip_eco(!pip_eco_on());
     else if (t == QS_VOICE) pip_feature(PIP_F_VOICE, !pip_feature_on(PIP_F_VOICE));
     else if (t == QS_NIGHT) apps_night(!night.on, night.from, night.to);
@@ -1422,7 +1424,7 @@ static void qs_tap(lv_event_t *e)
     }
     host.save();
     qs_tile_show(t);
-    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить", "Ночью", ""};
+    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить", "Ночью", "", ""};
     char hours[24];
     snprintf(hours, sizeof hours, "%02d:00\xE2\x80\x93%02d:00", night.from, night.to);
     qs_say(what[t], t == QS_SLEEP ? qs_sleep_text(pip_power_after(), false) : t == QS_NIGHT && night.on ? hours : qs_on(t) ? "вкл" : "выкл");
@@ -1437,65 +1439,15 @@ static void qs_clock(lv_timer_t *t)
 
 /* ---- the app a flick left on Pip's face opens ---- */
 
-static void qs_chip_show(void)
-{
-    const char *id = shell_shortcut(), *name = "ничего";
-    for (int i = 0; i < app_count; i++)
-        if (!strcmp(apps[i].id, id)) name = apps[i].name;
-    char t[48];
-    snprintf(t, sizeof t, "свайп влево: %s", name);
-    lv_label_set_text(qs.chip, th_label(t));
-}
+static bool qs_button(int id) { return id == PIP_BTN_PWR; } /* top: nothing to pick; bottom: back up */
 
-static void qs_pick(lv_event_t *e)
-{
-    int i = (int)(intptr_t)lv_event_get_user_data(e); /* -1: nothing */
-    shell_set_shortcut(i < 0 ? "" : apps[i].id);
-    host.save();
-    lv_obj_delete_async(qs.picker), qs.picker = NULL; /* not from inside its own row's event */
-    qs_chip_show();
-    qs_say("свайп влево:", i < 0 ? "ничего" : apps[i].name);
-}
-
-static void qs_picker_open(lv_event_t *e)
-{
-    (void)e;
-    lv_obj_t *o = qs.picker = th_box(qs.scr, 0, 0, SCR, SCR, 0, th->bg);
-    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);         /* swallows touches meant for the panel under it */
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_GESTURE_BUBBLE); /* and its swipes */
-    lv_obj_align(th_text(o, th->small, th->dim, th_label("свайп влево открывает")), LV_ALIGN_TOP_MID, 0, 50);
-    lv_obj_t *list = lv_obj_create(o);
-    lv_obj_remove_style_all(list);
-    lv_obj_set_size(list, 300, 300);
-    lv_obj_set_pos(list, (SCR - 300) / 2, 92);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, 4, 0);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_remove_flag(list, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    const char *now = shell_shortcut();
-    for (int i = -1; i < app_count; i++) { /* "nothing", then the menu's apps (the games as one) */
-        bool on = i < 0 ? !*now : !strcmp(apps[i].id, now);
-        lv_obj_t *r = th_box(list, 0, 0, 300, 46, TH_TERMINAL ? 0 : 23, on ? th->accent : th->bg);
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(r, qs_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_center(th_text(r, th->small, on ? th->bg : th->text, th_label(i < 0 ? "ничего" : apps[i].name)));
-    }
-}
-
-static bool qs_button(int id) /* bottom: the list closes first, then the panel goes back up; top: nothing to pick */
-{
-    if (qs.picker && id == PIP_BTN_BOOT) { lv_obj_delete(qs.picker), qs.picker = NULL; return true; }
-    return id == PIP_BTN_PWR;
-}
-
-static void qs_close(void) { lv_timer_delete(qs.timer), qs.picker = NULL; }
+static void qs_close(void) { lv_timer_delete(qs.timer); }
 
 static void qs_open(lv_obj_t *scr)
 {
     int radius = TH_TERMINAL ? 0 : 28;
     uint32_t well = TH_TERMINAL ? th_off() : th->panel;
-    qs.scr = scr, qs.picker = NULL;
+    qs.scr = scr;
     qs.clock = th_text(scr, th->body, th->text, "");
     lv_obj_align(qs.clock, LV_ALIGN_TOP_MID, 0, 36);
     qs.timer = lv_timer_create(qs_clock, 1000, NULL);
@@ -1512,24 +1464,19 @@ static void qs_open(lv_obj_t *scr)
         lv_obj_align(qs.icon[s], LV_ALIGN_BOTTOM_MID, 0, -16);
         qs_slider_show(s);
     }
-    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON, ICON_FIND};
+    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON, ICON_TORCH, ICON_FIND};
     for (int t = 0; t < QS_TILES; t++) {
-        int cx = SCR / 2 - 170 + t * 68; /* six, 68 px apart */
-        lv_obj_t *b = qs.tile[t] = th_box(scr, cx - QS_TILE / 2, QS_TILE_Y, QS_TILE, QS_TILE, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, well);
+        bool low = t >= 4;
+        int cx = SCR / 2 + (low ? (t - 5) * QS_PITCH : (2 * t - 3) * QS_PITCH / 2), y = QS_TILE_Y + (low ? QS_ROW : 0);
+        lv_obj_t *b = qs.tile[t] = th_box(scr, cx - QS_TILE / 2, y, QS_TILE, QS_TILE, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, well);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b, qs_tap, LV_EVENT_CLICKED, (void *)(intptr_t)t);
-        qs.ink[t] = t == QS_SLEEP ? th_text(b, th->small, th->text, "") : qs_glyph(b, tile_glyphs[t], 30, th->text);
+        qs.ink[t] = t == QS_SLEEP ? th_text(b, th->mid ? th->mid : th->small, th->text, "") : qs_glyph(b, tile_glyphs[t], 38, th->text);
         lv_obj_center(qs.ink[t]);
         qs_tile_show(t);
     }
-    lv_obj_t *chip = th_box(scr, (SCR - 300) / 2, QS_TILE_Y + QS_TILE + 12, 300, 40, TH_TERMINAL ? 0 : 20, well);
-    lv_obj_add_flag(chip, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(chip, qs_picker_open, LV_EVENT_CLICKED, NULL);
-    qs.chip = th_text(chip, th->small, th->text, "");
-    lv_obj_center(qs.chip);
-    qs_chip_show();
     qs.caption = th_text(scr, th->small, th->dim, ""); /* says what the last touch changed */
-    lv_obj_align(qs.caption, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_TILE + 64);
+    lv_obj_align(qs.caption, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_ROW + QS_TILE + 12);
     if (*app_version) qs_say("версия", app_version); /* until something is touched */
 }
 
@@ -2946,7 +2893,6 @@ void apps_dice_roll(int sides)
 
 const app_t apps[] = {
     {.id = "clock", .name = "Часы", .icon = ICON_CLOCK, .color = 0x0091FF, .open = clock_open, .close = clock_close},
-    {.id = "care", .name = "Пип", .icon = ICON_PIP, .color = 0x00DAC3, .open = care_open, .close = care_close},
     {.id = "weather", .name = "Погода", .icon = ICON_WEATHER, .color = 0x32ADE6, .open = weather_open, .close = weather_close,
      .button = weather_button},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
@@ -2954,8 +2900,6 @@ const app_t apps[] = {
      .button = timer_button, .awake = true, .horizontal = true},
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .color = 0xFF4245, .open = sw_open, .close = sw_close,
      .button = sw_button, .awake = true},
-    {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .close = torch_close,
-     .awake = true, .vertical = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .color = 0xDB34F2, .open = games_open},
     {.id = "music", .name = "Музыка", .icon = ICON_MUSIC, .color = 0xFF375F, .open = phone_music_open, .close = phone_music_close,
      .button = phone_music_button, .vertical = true, .horizontal = true},
@@ -2988,9 +2932,13 @@ const app_t apps[] = {
     /* from the settings panel, not in the menu */
     {.id = "find", .name = "Где телефон", .icon = ICON_FIND, .color = 0xFF9F0A, .open = phone_find_open, .close = phone_find_close,
      .button = phone_find_button, .awake = true},
+    /* a flick left on Pip (care) and the settings panel (torch): not in the menu */
+    {.id = "care", .name = "Пип", .icon = ICON_PIP, .color = 0x00DAC3, .open = care_open, .close = care_close},
+    {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .close = torch_close,
+     .awake = true, .vertical = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 10; /* the games (7), the settings, the notifications and «где телефон» are not in the menu */
+const int app_count = app_total - 12; /* not in the menu: the games (7), settings, notifications, find, care, torch */
 
 void apps_init(void)
 {

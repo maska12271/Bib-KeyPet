@@ -35,7 +35,6 @@ static struct {
     lv_draw_buf_t *sprites[ICON_COUNT];
     int open;  /* app index, -1 = none */
     int came, next_came; /* PIP_SWIPE_* that brought the open app from Pip's face (0: from the menu); next: for open_app */
-    int shortcut1;       /* the app a flick left on Pip opens, + 1 (0: none) */
     int style; /* MENU_* */
     /* carousel */
     float pos, drag_from, anim_from, anim_to;
@@ -896,24 +895,14 @@ void shell_button(int id)
     }
 }
 
-/* like a phone: push up for the apps, pull down for the settings; right brings the notifications, left the app picked
-   in the settings (nothing if none is) */
+/* like a phone: push up for the apps, pull down for the settings; right brings the notifications, left (the page to
+   his right) how he is */
 static void from_pip(int dir)
 {
     if (dir == PIP_SWIPE_UP) { show_menu(sh.style == MENU_HONEYCOMB ? LV_SCREEN_LOAD_ANIM_FADE_IN : LV_SCREEN_LOAD_ANIM_MOVE_TOP); return; }
-    const char *id = dir == PIP_SWIPE_DOWN ? "settings" : dir == PIP_SWIPE_RIGHT ? "notify" : shell_shortcut();
-    if (!*id) return;
+    const char *id = dir == PIP_SWIPE_DOWN ? "settings" : dir == PIP_SWIPE_RIGHT ? "notify" : "care";
     sh.next_came = dir;
     shell_open(id);
-}
-
-const char *shell_shortcut(void) { return sh.shortcut1 ? apps[sh.shortcut1 - 1].id : ""; }
-
-void shell_set_shortcut(const char *id)
-{
-    sh.shortcut1 = 0;
-    for (int i = 0; i < app_count; i++)
-        if (!strcmp(apps[i].id, id)) sh.shortcut1 = i + 1;
 }
 
 void shell_time(int64_t unix_s, int tz_min)

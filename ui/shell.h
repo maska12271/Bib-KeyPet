@@ -17,8 +17,6 @@ void shell_set_menu_style(int style);                   /* honeycomb, the first 
 void shell_set_theme(int theme);                        /* TH_* from theme.h: restyles the menu and the apps */
 int shell_menu_style(void);
 bool shell_open(const char *id);                        /* jump straight into an app */
-const char *shell_shortcut(void);                       /* the app a flick left on Pip opens: its id, "" for none */
-void shell_set_shortcut(const char *id);                /* a menu app's id; anything else ("") clears it */
 
 /* ---------- for the apps ---------- */
 typedef struct {
