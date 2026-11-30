@@ -47,6 +47,7 @@ const char *phone_where(void);  /* "pair", "call" or "banner" while one is up, e
 void phone_notify_open(lv_obj_t *scr);
 void phone_notify_close(void);
 bool phone_notify_button(int id);
+bool phone_notify_gesture(int dir); /* an open one: a swipe left, right or down goes back to the list */
 void phone_music_open(lv_obj_t *scr);
 void phone_music_close(void);
 bool phone_music_button(int id);

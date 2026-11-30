@@ -668,6 +668,7 @@ static void app_gesture(lv_event_t *e)
     (void)e;
     if (sh.open < 0) return;
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+    if (apps[sh.open].gesture && apps[sh.open].gesture((int)d)) return; /* a page inside the app goes back first */
     if (apps[sh.open].panel) { if (d == LV_DIR_TOP) shell_home(); return; } /* pushed back up */
     /* a page flicked in from the side goes back the way it came, unless it takes sideways swipes itself */
     if (((sh.came == PIP_SWIPE_RIGHT && d == LV_DIR_LEFT) || (sh.came == PIP_SWIPE_LEFT && d == LV_DIR_RIGHT)) && !apps[sh.open].horizontal) {
@@ -926,6 +927,7 @@ void shell_imu(float ax, float ay, float az, float dt)
 {
     bool awake = sh.open >= 0 && apps[sh.open].awake;
     pip_hold_awake(awake || sh.updating || sh.find);
+    pip_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
     if (!pip_display_on() && lv_screen_active() != sh.pip_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
     pip_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
     pip_imu(ax, ay, az, dt);

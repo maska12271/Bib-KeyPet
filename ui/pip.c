@@ -342,12 +342,14 @@ bool pip_display_on(void) { return !s.dark; }
 #define DIM_BEFORE_S 5.0f
 static struct {
     int after;      /* seconds to sleep, 0 = never */
-    float idle, lp[3], g[3];
+    float idle, lp[3], g[3], ref[3]; /* ref: gravity, slowly: where the device was a second or two ago */
+    bool moving_counts;
     bool dozed, dim, hold;
 } pw = {.after = 30};
 void pip_power(int seconds) { pw.after = seconds < 0 ? 0 : seconds, pw.idle = 0; }
 int pip_power_after(void) { return pw.after; }
 void pip_hold_awake(bool on) { pw.hold = on; }
+void pip_motion_counts(bool on) { pw.moving_counts = on; }
 int pip_display_level(void) { return s.dark ? 0 : pw.dim ? 25 : 100; }
 
 static void light_up(void)
@@ -428,6 +430,17 @@ void pip_imu(float ax, float ay, float az, float dt)
     float k = fminf(1, dt * 5);
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
     if (s.imu.energy > 0.35f) pw.idle = 0; /* handled, not just carried */
+    float k2 = fminf(1, dt * 0.7f);
+    if (pw.ref[0] == 0 && pw.ref[1] == 0 && pw.ref[2] == 0) memcpy(pw.ref, pw.lp, sizeof pw.ref);
+    pw.ref[0] += (pw.lp[0] - pw.ref[0]) * k2, pw.ref[1] += (pw.lp[1] - pw.ref[1]) * k2, pw.ref[2] += (pw.lp[2] - pw.ref[2]) * k2;
+    if (pw.moving_counts && !s.dark) { /* a tilt game: tilting it is playing, though nothing touches the glass */
+        float d = pw.lp[0] * pw.ref[0] + pw.lp[1] * pw.ref[1] + pw.lp[2] * pw.ref[2];
+        float n = sqrtf((pw.lp[0] * pw.lp[0] + pw.lp[1] * pw.lp[1] + pw.lp[2] * pw.lp[2]) * (pw.ref[0] * pw.ref[0] + pw.ref[1] * pw.ref[1] + pw.ref[2] * pw.ref[2]));
+        if (n > 0.1f && d / n < 0.9962f) { /* more than 5 degrees within the last second or two */
+            if (pw.dim) light_up();
+            pw.idle = 0;
+        }
+    }
     if (pw.dozed) {
         float d = pw.lp[0] * pw.g[0] + pw.lp[1] * pw.g[1] + pw.lp[2] * pw.g[2];
         float n = sqrtf((pw.lp[0] * pw.lp[0] + pw.lp[1] * pw.lp[1] + pw.lp[2] * pw.lp[2]) * (pw.g[0] * pw.g[0] + pw.g[1] * pw.g[1] + pw.g[2] * pw.g[2]));

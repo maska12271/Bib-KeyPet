@@ -704,6 +704,14 @@ bool phone_notify_button(int id)
 
 int phone_note_count(void) { return ph.n; }
 
+bool phone_notify_gesture(int dir)
+{
+    if (!nt.detail || !(dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT || dir == LV_DIR_BOTTOM)) return false;
+    nt.detail = false;
+    nt_build();
+    return true;
+}
+
 void phone_set_privacy(int mode)
 {
     privacy = mode >= 0 && mode < PHONE_PRIV_COUNT ? mode : PHONE_PRIV_HIDE;

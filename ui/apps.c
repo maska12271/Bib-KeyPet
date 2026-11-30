@@ -1307,18 +1307,19 @@ static void nz_open(lv_obj_t *scr)
 /* Like a phone's control centre: two tall sliders dragged up and down (brightness, volume), four round toggles under
    them, and a line saying what the last touch changed. Every change is kept at once. */
 
-#define QS_W 96   /* a slider */
-#define QS_H 130
+#define QS_W 300  /* a bar: brightness, then volume */
+#define QS_H 52
 #define QS_Y 80
-#define QS_TILE 72 /* a button: two rows of them, 4 and 3 */
-#define QS_TILE_Y 226
-#define QS_PITCH 86
-#define QS_ROW 84
+#define QS_GAP 10
+#define QS_TILE 80 /* a button: two rows of them, 4 and 3 */
+#define QS_TILE_Y 212
+#define QS_PITCH 92
+#define QS_ROW 92
 enum { QS_BRIGHT, QS_VOL };
 enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_TORCH, QS_FIND, QS_TILES };
 static const int qs_sleeps[] = {15, 30, 60, 120, 300, 0}; /* the panel's choices too; 0: never */
 static struct {
-    lv_obj_t *fill[2], *icon[2], *tile[QS_TILES], *ink[QS_TILES], *caption, *clock;
+    lv_obj_t *fill[2], *icon[2], *pct[2], *tile[QS_TILES], *ink[QS_TILES], *clock;
     lv_obj_t *scr;
     lv_timer_t *timer;
     float from;
@@ -1338,33 +1339,30 @@ static lv_obj_t *qs_glyph(lv_obj_t *parent, int glyph, int size, uint32_t color)
     return img;
 }
 
-static void qs_say(const char *what, const char *value)
-{
-    char t[64];
-    snprintf(t, sizeof t, "%s %s", what, value);
-    lv_label_set_text(qs.caption, th_label(t));
-    lv_obj_set_style_text_color(qs.caption, lv_color_hex(th->text), 0);
-}
-
 static float qs_level(int s) { return s == QS_BRIGHT ? (host.bright() - 10) / 90.0f : voice_volume(); } /* 0..1 */
 
-static void qs_slider_show(int s) /* the level is the fill; the number shows in the caption while it moves */
+static void qs_slider_show(int s) /* the level is the fill; its number shows inside only while the finger is on it */
 {
-    int h = (int)lroundf(fminf(1, fmaxf(0, qs_level(s))) * QS_H);
-    lv_obj_set_height(qs.fill[s], h);
-    lv_obj_set_flag(qs.fill[s], LV_OBJ_FLAG_HIDDEN, h < 2);
-    lv_obj_set_style_image_recolor(qs.icon[s], lv_color_hex(h > 46 ? th->bg : th->dim), 0); /* dark once the fill is under it */
+    int w = (int)lroundf(fminf(1, fmaxf(0, qs_level(s))) * QS_W);
+    lv_obj_set_width(qs.fill[s], w);
+    lv_obj_set_flag(qs.fill[s], LV_OBJ_FLAG_HIDDEN, w < 2);
+    lv_obj_set_style_image_recolor(qs.icon[s], lv_color_hex(w > 56 ? th->bg : th->dim), 0); /* dark once the fill is under it */
+    char t[16];
+    if (s == QS_VOL && voice_volume() <= 0) snprintf(t, sizeof t, "%s", th_label("выкл"));
+    else snprintf(t, sizeof t, "%d%%", s == QS_BRIGHT ? host.bright() : (int)lroundf(voice_volume() * 100));
+    lv_label_set_text(qs.pct[s], t);
+    lv_obj_set_style_text_color(qs.pct[s], lv_color_hex(w > QS_W - 70 ? th->bg : th->text), 0);
 }
 
-static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finger lands, up is more */
+static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finger lands, right is more */
 {
     int s = (int)(intptr_t)lv_event_get_user_data(e);
     lv_event_code_t c = lv_event_get_code(e);
     if (c != LV_EVENT_PRESSED && c != LV_EVENT_PRESSING && c != LV_EVENT_RELEASED) return;
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    if (c == LV_EVENT_PRESSED) { qs.from = qs_level(s), qs.y0 = p.y; return; }
-    float f = fminf(1, fmaxf(0, qs.from + (float)(qs.y0 - p.y) / QS_H));
+    if (c == LV_EVENT_PRESSED) { qs.from = qs_level(s), qs.y0 = p.x, lv_obj_remove_flag(qs.pct[s], LV_OBJ_FLAG_HIDDEN); return; }
+    float f = fminf(1, fmaxf(0, qs.from + (float)(p.x - qs.y0) / QS_W));
     if (s == QS_BRIGHT) { /* the panel follows the finger (at night too: the dim is off till morning) */
         host.set_bright((int)lroundf(10 + f * 90));
         night.dim_off = night.now;
@@ -1372,11 +1370,8 @@ static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finge
     }
     else voice_set_volume(f < 0.03f ? 0 : f);
     qs_slider_show(s);
-    char t[16];
-    if (s == QS_VOL && voice_volume() <= 0) snprintf(t, sizeof t, "выкл");
-    else snprintf(t, sizeof t, "%d%%", s == QS_BRIGHT ? host.bright() : (int)lroundf(voice_volume() * 100));
-    qs_say(s == QS_BRIGHT ? "Яркость" : "Громкость", t);
     if (c == LV_EVENT_RELEASED) {
+        lv_obj_add_flag(qs.pct[s], LV_OBJ_FLAG_HIDDEN);
         if (s == QS_VOL) voice_say(VOICE_HAPPY); /* how loud it is now */
         host.save();
     }
@@ -1397,11 +1392,15 @@ static bool qs_on(int t)
          : t == QS_NIGHT ? night.on : false;
 }
 
+/* each button its own colour: the symbol wears it, and on, the whole button does (the terminal keeps one ink) */
 static void qs_tile_show(int t)
 {
+    static const uint32_t own[QS_TILES] = {[QS_ECO] = 0x30D158, [QS_SLEEP] = 0x64D2FF, [QS_VOICE] = 0xFF9F0A, [QS_DND] = 0xFF453A,
+                                           [QS_NIGHT] = 0xBF5AF2, [QS_TORCH] = 0xFFD60A, [QS_FIND] = 0x0A84FF};
     bool on = qs_on(t);
-    lv_obj_set_style_bg_color(qs.tile[t], lv_color_hex(on ? th->accent : TH_TERMINAL ? th_off() : th->panel), 0);
-    uint32_t ink = on ? th->bg : th->text;
+    uint32_t color = TH_TERMINAL ? th->accent : own[t];
+    lv_obj_set_style_bg_color(qs.tile[t], lv_color_hex(on ? color : TH_TERMINAL ? th_off() : th->panel), 0);
+    uint32_t ink = on ? th->bg : TH_TERMINAL ? th->text : color;
     if (t == QS_SLEEP) lv_label_set_text(qs.ink[t], th_label(qs_sleep_text(pip_power_after(), true))), lv_obj_set_style_text_color(qs.ink[t], lv_color_hex(ink), 0);
     else lv_obj_set_style_image_recolor(qs.ink[t], lv_color_hex(ink), 0);
 }
@@ -1424,10 +1423,8 @@ static void qs_tap(lv_event_t *e)
     }
     host.save();
     qs_tile_show(t);
-    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить", "Ночью", "", ""};
     char hours[24];
     snprintf(hours, sizeof hours, "%02d:00\xE2\x80\x93%02d:00", night.from, night.to);
-    qs_say(what[t], t == QS_SLEEP ? qs_sleep_text(pip_power_after(), false) : t == QS_NIGHT && night.on ? hours : qs_on(t) ? "вкл" : "выкл");
 }
 
 static void qs_clock(lv_timer_t *t)
@@ -1453,15 +1450,18 @@ static void qs_open(lv_obj_t *scr)
     qs.timer = lv_timer_create(qs_clock, 1000, NULL);
     qs_clock(NULL);
     static const int glyphs[2] = {GLYPH_SUN, GLYPH_SPEAKER};
+    radius = TH_TERMINAL ? 0 : QS_H / 2;
     for (int s = 0; s < 2; s++) {
-        lv_obj_t *p = th_box(scr, SCR / 2 + (s ? 8 : -8 - QS_W), QS_Y, QS_W, QS_H, radius, well);
+        lv_obj_t *p = th_box(scr, (SCR - QS_W) / 2, QS_Y + s * (QS_H + QS_GAP), QS_W, QS_H, radius, well);
         lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
         lv_obj_remove_flag(p, LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLLABLE); /* dragging it never swipes the panel away */
         lv_obj_add_event_cb(p, qs_drag, LV_EVENT_ALL, (void *)(intptr_t)s);
-        qs.fill[s] = th_box(p, 0, 0, QS_W, 0, radius, th->text);
-        lv_obj_align(qs.fill[s], LV_ALIGN_BOTTOM_MID, 0, 0);
+        qs.fill[s] = th_box(p, 0, 0, 0, QS_H, radius, th->text);
         qs.icon[s] = qs_glyph(p, glyphs[s], 36, th->dim);
-        lv_obj_align(qs.icon[s], LV_ALIGN_BOTTOM_MID, 0, -16);
+        lv_obj_align(qs.icon[s], LV_ALIGN_LEFT_MID, 16, 0);
+        qs.pct[s] = th_text(p, th->mid ? th->mid : th->small, th->text, "");
+        lv_obj_align(qs.pct[s], LV_ALIGN_RIGHT_MID, -20, 0);
+        lv_obj_add_flag(qs.pct[s], LV_OBJ_FLAG_HIDDEN);
         qs_slider_show(s);
     }
     static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON, ICON_TORCH, ICON_FIND};
@@ -1475,9 +1475,12 @@ static void qs_open(lv_obj_t *scr)
         lv_obj_center(qs.ink[t]);
         qs_tile_show(t);
     }
-    qs.caption = th_text(scr, th->small, th->dim, ""); /* says what the last touch changed */
-    lv_obj_align(qs.caption, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_ROW + QS_TILE + 12);
-    if (*app_version) qs_say("версия", app_version); /* until something is touched */
+    if (*app_version) { /* small, at the foot */
+        char v[32];
+        snprintf(v, sizeof v, "%s %s", th_label("версия"), app_version);
+        lv_obj_t *l = th_text(scr, th->tiny, th_mute(), v);
+        lv_obj_align(l, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_ROW + QS_TILE + 10);
+    }
 }
 
 /* ================= reaction: wait for the green, then tap as fast as you can ================= */
@@ -2928,7 +2931,7 @@ const app_t apps[] = {
      .button = qs_button, .panel = true},
     /* the notifications: a flick right on Pip's face, or a banner */
     {.id = "notify", .name = "Уведомления", .icon = ICON_BELL, .color = 0xFF375F, .open = phone_notify_open, .close = phone_notify_close,
-     .button = phone_notify_button, .vertical = true},
+     .button = phone_notify_button, .vertical = true, .gesture = phone_notify_gesture},
     /* from the settings panel, not in the menu */
     {.id = "find", .name = "Где телефон", .icon = ICON_FIND, .color = 0xFF9F0A, .open = phone_find_open, .close = phone_find_close,
      .button = phone_find_button, .awake = true},

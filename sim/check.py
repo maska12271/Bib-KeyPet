@@ -347,7 +347,7 @@ _, st = run("0.05:H1 0:a0,0,-1 2.5:J50 3.0:J50+", 3.4)
 ok &= check("battery: face down asleep, the cable in wakes the screen to show it", st["display"] == "1" and st["screen"] == "charging", (st["display"], st["screen"]))
 
 # night: the moon in the settings turns it on (23:00 to 07:00); the run starts at 12:00, T11 makes it 23:00
-night = "0.05:H1 0.3:osettings 0.7:d147,346 0.75:u 1.0:B"
+night = "0.05:H1 0.3:osettings 0.7:d141,344 0.75:u 1.0:B"
 _, st = run(night, 1.4)
 ok &= check("night: the moon turns night mode on and keeps it", st["saves"] == "1" and st["night"] == "0", (st["saves"], st["night"]))
 _, st = run(night + " 1.2:T11", 3.0)
@@ -358,7 +358,7 @@ _, st = run(night + " 1.2:T11 2.2:T9", 4.0)
 ok &= check("night: over at 08:00", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
 _, st = run("0.1:L2 " + night + " 1.2:T11 2.5:N", 3.0)
 ok &= check("night: a notification brings no banner", st["screen"] == "pip", st["screen"])
-_, st = run(night + " 1.2:T11 2.3:osettings 2.7:d177,200 2.8:m177,180 2.9:m177,150 3.0:u", 3.4)
+_, st = run(night + " 1.2:T11 2.3:osettings 2.7:d150,106 2.8:m200,106 2.9:m250,106 3.0:u", 3.4)
 ok &= check("night: dragging the brightness undoes the dim till morning", st["bnow"] == st["bright"] and st["bnow"] != "20", (st["bnow"], st["bright"]))
 
 # the torch: the panel at full while it is open, the owner's own after; a vertical drag never closes it
@@ -372,6 +372,10 @@ _, st = run(night + " 1.2:T11 2.3:otorch", 3.0)
 ok &= check("torch: full at night too", st["bnow"] == "100", st["bnow"])
 _, st = run("0.05:H1 0.3:otorch", 36)
 ok &= check("the torch holds him awake", (st["display"], st["screen"]) == ("1", "torch"), st)
+_, st = run("0.05:H1 0.3:omaze " + " ".join(f"{1 + i * 2}:a{0.25 if i % 2 else -0.25},0,0.97" for i in range(19)), 40)
+ok &= check("a tilt game: tilting it keeps the screen on", (st["display"], st["screen"]) == ("1", "maze"), (st["display"], st["screen"]))
+_, st = run("0.05:H1 0.3:omaze", 36)
+ok &= check("a tilt game left still on the table goes dark", st["display"] == "0", st["display"])
 img, st = run("0.3:Z", 40); img = img.convert("RGB")
 ok &= check("updating: the notice stays lit until the reset", st["display"] == "1" and img.getpixel((233, 140)) == (0, 0, 0) and max(img.crop((120, 170, 346, 210)).getdata()) > (200, 200, 200), st)
 for t in range(4):
@@ -397,17 +401,17 @@ _, st = run("0.05:H1 0.3:d233,120 0.33:m233,200 0.36:m233,280 0.38:u", 1.0)
 ok &= check("Pip: a flick down pulls the settings down", st["screen"] == "settings", st)
 _, st = run("0.05:H1 0.3:d233,330 0.33:m233,250 0.36:m233,170 0.38:u", 1.0)
 ok &= check("Pip: a flick up brings the apps", st["screen"] == "menu", st)
-_, st = run("0.05:H1 0.3:osettings 0.7:d177,200 0.8:m177,180 0.9:m177,150 1.0:u", 1.4)
+_, st = run("0.05:H1 0.3:osettings 0.7:d150,106 0.8:m200,106 0.9:m300,106 1.0:u", 1.4)
 ok &= check("settings: drag the brightness up -> 100%, kept, and the panel stays", (st["bright"], st["saves"], st["screen"]) == ("100", "1", "settings"), st)
-_, st = run("0.05:H1 0.3:osettings 0.7:d177,150 0.8:m177,190 0.9:m177,230 1.0:u", 1.4)
-ok &= check("settings: drag the brightness down 80 px -> about a fifth of it", 15 <= int(st["bright"]) <= 25 and st["saves"] == "1", st)
-_, st = run("0.05:H1 0.3:osettings 0.7:d289,100 0.8:m289,200 0.9:m289,280 1.0:u", 1.4)
+_, st = run("0.05:H1 0.3:osettings 0.7:d300,106 0.8:m260,106 0.9:m220,106 1.0:u", 1.4)
+ok &= check("settings: drag the brightness left 80 px -> about 56 %", 50 <= int(st["bright"]) <= 62 and st["saves"] == "1", st)
+_, st = run("0.05:H1 0.3:osettings 0.7:d380,168 0.8:m250,168 0.85:m120,168 0.9:m60,168 1.0:u", 1.4)
 ok &= check("settings: drag the volume all the way down -> off", st["vol"] == "0", st)
-_, st = run("0.05:H1 0.3:osettings 0.7:d104,262 0.75:u", 1.0)
+_, st = run("0.05:H1 0.3:osettings 0.7:d95,252 0.75:u", 1.0)
 ok &= check("settings: the leaf turns energy saving on", (st["eco"], st["saves"]) == ("1", "1"), st)
-_, st = run("0.05:H1 0.3:osettings 0.7:d190,262 0.75:u 1.0:d190,262 1.05:u", 1.4)
+_, st = run("0.05:H1 0.3:osettings 0.7:d187,252 0.75:u 1.0:d187,252 1.05:u", 1.4)
 ok &= check("settings: the sleep toggle steps 30 s -> 1 min -> 2 min", st["sleep"] == "120", st)
-_, st = run("0.1:L2 0.2:H1 0.3:osettings 0.7:d362,262 0.75:u 1.0:B 1.5:N", 2.0)
+_, st = run("0.1:L2 0.2:H1 0.3:osettings 0.7:d371,252 0.75:u 1.0:B 1.5:N", 2.0)
 ok &= check("settings: do not disturb -> a notification brings no banner", st["screen"] == "pip", st)
 _, st = run("0.05:H1 0.3:osettings 0.7:d233,400 0.73:m233,330 0.76:m233,250 0.78:u", 1.4)
 ok &= check("settings: pushed back up -> Pip", st["screen"] == "pip", st)
@@ -419,6 +423,10 @@ ok &= check("settings: top button does nothing (no flicker back)", st["screen"] 
 right, left = "0.3:d120,233 0.33:m200,233 0.36:m300,233 0.38:u", "{t}:d340,233 {u}:m260,233 {v}:m160,233 {w}:u"
 _, st = run("0.05:H1 " + right, 1.0)
 ok &= check("Pip: a flick right brings the notifications", st["screen"] == "notify", st)
+_, st = run("0.05:H1 0.1:L2 0.15:N 0.2:N " + right + " 0.8:P " + left.format(t=1.2, u=1.23, v=1.26, w=1.28), 1.8)
+ok &= check("an open notification: a flick left goes back to the list, not to Pip", st["screen"] == "notify", st["screen"])
+_, st = run("0.05:H1 0.1:L2 0.15:N 0.2:N " + right + " 0.8:P " + left.format(t=1.2, u=1.23, v=1.26, w=1.28) + " " + left.format(t=1.8, u=1.83, v=1.86, w=1.88), 2.4)
+ok &= check("and a second flick left goes on to Pip", st["screen"] == "pip", st["screen"])
 _, st = run("0.05:H1 " + right + " " + left.format(t=0.9, u=0.93, v=0.96, w=0.98), 1.5)
 ok &= check("notifications: a flick left goes back to Pip", st["screen"] == "pip", st)
 _, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38), 1.0)
@@ -427,9 +435,9 @@ _, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:d120
 ok &= check("care: a flick right goes back to Pip", st["screen"] == "pip", st["screen"])
 _, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:B", 1.7)
 ok &= check("care: the bottom button goes back to Pip, not to the menu", st["screen"] == "pip", st["screen"])
-_, st = run("0.05:H1 0.3:osettings 0.7:d233,346 0.75:u", 1.4)
+_, st = run("0.05:H1 0.3:osettings 0.7:d233,344 0.75:u", 1.4)
 ok &= check("settings: the torch button turns the screen into a torch", (st["screen"], st["bnow"]) == ("torch", "100"), (st["screen"], st["bnow"]))
-_, st = run("0.05:H1 0.3:osettings 0.7:d233,346 0.75:u 1.2:B", 1.8)
+_, st = run("0.05:H1 0.3:osettings 0.7:d233,344 0.75:u 1.2:B", 1.8)
 ok &= check("torch from the settings: the bottom button goes back to Pip", (st["screen"], st["bnow"]) == ("pip", "80"), (st["screen"], st["bnow"]))
 # the list goes back to Pip when it is pulled down from its top, not from further down
 _, st = run("0.05:H1 0.2:P 0.7:d233,150 0.75:m233,220 0.8:m233,290 0.85:u", 1.4)
@@ -485,9 +493,9 @@ ok &= check("find Pip: a touch stops it too", (st["screen"], st["phone"]) == ("p
 _, st = run("0.1:H1 0.2:f1 0.6:f0", 1.2)
 ok &= check("find Pip: the app can stop it", (st["screen"], st["phone"]) == ("pip", "-"), (st["screen"], st["phone"]))
 _, st = run("0.1:H1 0.2:L2 0.3:ofind 0.6:P", 1.2)
-_, st2 = run("0.1:H1 0.3:osettings 0.7:d319,346 0.75:u", 1.4)
+_, st2 = run("0.1:H1 0.3:osettings 0.7:d325,344 0.75:u", 1.4)
 ok &= check("settings: the last button opens «где телефон»", st2["screen"] == "find", st2["screen"])
-_, st2 = run("0.1:H1 0.3:osettings 0.7:d319,346 0.75:u 1.2:B", 2.0)
+_, st2 = run("0.1:H1 0.3:osettings 0.7:d325,344 0.75:u 1.2:B", 2.0)
 ok &= check("settings: back from «где телефон» goes to Pip", st2["screen"] == "pip", st2["screen"])
 ok &= check("find the phone: the top button calls, the app answers", (st["screen"], st["phone"], st["ring"]) == ("find", "find_phone", "ringing"), (st["screen"], st["phone"], st["ring"]))
 _, st = run("0.1:H1 0.2:L2 0.3:ofind 0.6:P 1.0:P", 1.5)
@@ -608,11 +616,11 @@ curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 4.8), (5.0, 5.5), (6.2, 9.8
 ok &= check("swearing: one curse and its beep every 5 s, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
 muted = loudness("0.01:H0 0.2:ocare 0.5:d378,366 0.55:u 1:B 1.4:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("sound off in the care app mutes him", muted < 50, muted)
-night_quiet = loudness("0.01:H1 0.3:osettings 0.7:d147,346 0.75:u 1.0:B 1.2:T11 2.5:d233,233 2.55:u", 3.0, [(2.55, 2.9)])[0]
+night_quiet = loudness("0.01:H1 0.3:osettings 0.7:d141,344 0.75:u 1.0:B 1.2:T11 2.5:d233,233 2.55:u", 3.0, [(2.55, 2.9)])[0]
 ok &= check("night: Pip makes no sound", night_quiet < 50, night_quiet)
-muted = loudness("0.01:H1 0.2:osettings 0.7:d289,100 0.75:m289,200 0.8:m289,280 0.85:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
+muted = loudness("0.01:H1 0.2:osettings 0.7:d380,168 0.75:m250,168 0.8:m120,168 0.82:m60,168 0.85:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("volume off in Settings mutes him", muted < 50, muted)
-quiet = loudness("0.01:H1 0.2:osettings 0.7:d276,262 0.75:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
+quiet = loudness("0.01:H1 0.2:osettings 0.7:d279,252 0.75:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("Pip's voice off in Settings: a poke says nothing", quiet < 50, quiet)
 
 names = subprocess.run([sim, "--list"], check=True, capture_output=True, text=True).stdout.split()
