@@ -93,7 +93,39 @@ object PipLink {
         set(state)
     }
 
+    // ---- the battery log: "bat" -> "@B seq uptime mv percent flags lit" a row a minute, then "@B end" ----
+    private var logRows: MutableList<List<Int>>? = null
+    private var logDone: ((List<List<Int>>?) -> Unit)? = null
+    private val logTimeout = Runnable { logFinish(null) }
+
+    /** Pip's battery log, oldest first; null if it could not be read. On the main thread. */
+    fun batteryLog(done: (List<List<Int>>?) -> Unit) {
+        if (state != "on" || logDone != null) { done(null); return }
+        logRows = mutableListOf()
+        logDone = done
+        fast(true) // a thousand lines: quicker on short intervals
+        send("bat")
+        main.postDelayed(logTimeout, 120_000)
+    }
+
+    private fun logLine(l: String) {
+        val rows = logRows ?: return
+        if (l == "@B end") { logFinish(rows); return }
+        val p = l.substring(3).split(" ").mapNotNull { it.toIntOrNull() }
+        if (p.size >= 6) rows.add(p.take(6))
+    }
+
+    private fun logFinish(rows: List<List<Int>>?) {
+        main.removeCallbacks(logTimeout)
+        val d = logDone ?: return
+        logDone = null
+        logRows = null
+        if (!PipUpdate.busy()) fast(false)
+        d(rows)
+    }
+
     private fun set(s: String) {
+        if (s != "on" && logDone != null) main.post { logFinish(null) }
         if (s != "on") pipFinding = false
         if (s != "on") { pipBattery = -1; pipCharging = false }
         state = s
@@ -211,6 +243,7 @@ object PipLink {
     }
 
     private fun line(l: String) {
+        if (l.startsWith("@B ")) { main.post { logLine(l) }; return }
         if (l.startsWith("@S ")) {
             app?.let { PipWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
             val m = bat.find(l) ?: return

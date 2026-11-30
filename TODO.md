@@ -75,7 +75,7 @@ Boba and Biba
 - [ ] They notice each other nearby and react (M–L)
 - [ ] Send a feeling from one to the other (M)
 
-- [ ] Battery log in the app and the web panel: download it and show the drain (the device already keeps it) (S-M)
+- [x] Battery log in the app and the web panel: a chart and the drain per start (app 1.5.0)
 - [ ] Firmware 1.6.0 is not published yet: with sleep now reached, USB stopped answering once (even the flasher).
   Check on the board (restart it, cable and battery), then `python tools/publish.py`, commit, push
 

@@ -483,6 +483,21 @@ class _HomePageState extends State<HomePage> {
               onTap: () => _call('battery'),
             ),
           ]),
+          if (name != null)
+            _Section(title: 'Батарея брелока', children: [
+              Row(children: [
+                const Expanded(
+                  child: Text('Как быстро садится заряд: по записям самого брелока за последние ~17 часов.',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                TextButton(
+                  onPressed: state == 'on'
+                      ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => _BatteryPage(call: _call, name: name)))
+                      : null,
+                  child: const Text('Показать'),
+                ),
+              ]),
+            ]),
           _Section(title: 'Уведомления', children: [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -741,6 +756,173 @@ class _AppsPageState extends State<_AppsPage> {
             ]),
     );
   }
+}
+
+/// One start of the keychain (a restart, an update) and how its battery went.
+class _Start {
+  final rows = <List<int>>[];
+  int onBattery = 0, drop = 0, lit = 0, eco = 0;
+  int? from, to; // the charge when it was first and last off the cable
+
+  double get hours => onBattery / 60;
+  double? get rate => onBattery >= 30 && drop > 0 ? drop / hours : null; // %/h
+}
+
+/// Rows (seq, uptime s, mV, %, flags: 1 charging 2 USB 4 eco, lit %) into starts, newest last.
+List<_Start> _starts(List<List<int>> rows) {
+  final out = <_Start>[];
+  List<int>? prev, stretch; // the last row, and the first row of this run off the cable
+  void close(_Start s, List<int>? last) {
+    if (stretch != null && last != null) s.drop += max(0, stretch![3] - last[3]);
+    stretch = null;
+  }
+
+  for (final r in rows) {
+    if (prev == null || r[0] != prev[0] + 1 || r[1] < prev[1]) {
+      if (out.isNotEmpty) close(out.last, prev);
+      out.add(_Start());
+    }
+    final s = out.last..rows.add(r);
+    final plugged = r[4] & 3 != 0;
+    if (plugged) {
+      close(s, prev);
+    } else {
+      stretch ??= r;
+      s.onBattery++;
+      s.lit += r[5];
+      if (r[4] & 4 != 0) s.eco++;
+      s.from ??= r[3];
+      s.to = r[3];
+    }
+    prev = r;
+  }
+  if (out.isNotEmpty) close(out.last, prev);
+  return out;
+}
+
+String _duration(int minutes) => minutes >= 60 ? '${minutes ~/ 60} ч ${minutes % 60} мин' : '$minutes мин';
+
+/// The keychain's battery log: a chart of the charge and, for each start, how fast it ran down.
+class _BatteryPage extends StatefulWidget {
+  const _BatteryPage({required this.call, required this.name});
+  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
+  final String name;
+
+  @override
+  State<_BatteryPage> createState() => _BatteryPageState();
+}
+
+class _BatteryPageState extends State<_BatteryPage> {
+  List<List<int>>? rows;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => {rows = null, failed = false});
+    final r = await widget.call('batteryLog');
+    if (!mounted) return;
+    setState(() {
+      if (r is List) {
+        rows = [for (final e in r) (e as List).map((v) => (v as num).toInt()).toList()];
+      } else {
+        failed = true;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = rows;
+    final starts = all == null ? <_Start>[] : _starts(all);
+    return Scaffold(
+      appBar: AppBar(title: Text('Батарея ${widget.name}'), backgroundColor: _bg, actions: [
+        IconButton(tooltip: 'Обновить', icon: const Icon(Icons.refresh), onPressed: all == null && !failed ? null : _load),
+      ]),
+      body: failed
+          ? const Center(child: Text('Не получилось прочитать: брелок на связи?'))
+          : all == null
+              ? const Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 12),
+                  Text('Читаю записи с брелока…', style: TextStyle(color: Colors.white54)),
+                ]))
+              : all.isEmpty
+                  ? const Center(child: Text('Записей пока нет: брелок пишет по одной в минуту.'))
+                  : ListView(padding: const EdgeInsets.all(18), children: [
+                      SizedBox(height: 180, child: CustomPaint(painter: _ChargePainter(all), size: Size.infinite)),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 12),
+                        child: Text('Заряд за последние ${_duration(min(all.length, 24 * 60))} работы. Зелёное: на зарядке; '
+                            'черта: брелок включился заново (перезапуск или обновление).',
+                            style: const TextStyle(color: Colors.white38, fontSize: 12)),
+                      ),
+                      // the latest, and the others long enough off the cable to say something (restarts leave short ones)
+                      for (final (i, s) in starts.indexed.toList().reversed)
+                        if (i == starts.length - 1 || s.onBattery >= 15) _startCard(s, i == starts.length - 1, starts.length - i),
+                    ]),
+    );
+  }
+
+  Widget _startCard(_Start s, bool latest, int back) {
+    final rate = s.rate;
+    final litPct = s.onBattery == 0 ? 0 : s.lit ~/ s.onBattery;
+    final eco = s.onBattery == 0 ? 0 : s.eco * 100 ~/ s.onBattery;
+    return _Section(title: latest ? 'С последнего включения' : 'Включение ${back - 1} назад', children: [
+      if (s.onBattery == 0)
+        const Text('Всё время на зарядке.', style: TextStyle(color: Colors.white70))
+      else ...[
+        Text(rate == null
+            ? '${_duration(s.onBattery)} без зарядки: мало, чтобы судить'
+            : '≈ ${rate.toStringAsFixed(1)} % в час: полного заряда хватит на ≈ ${(100 / rate).toStringAsFixed(0)} ч',
+            style: TextStyle(fontSize: 16, color: rate == null ? Colors.white70 : Colors.white)),
+        const SizedBox(height: 4),
+        Text('${_duration(s.onBattery)} без зарядки, ${s.from} → ${s.to} %. Экран горел $litPct % времени; '
+            'энергосбережение ${eco >= 50 ? 'вкл' : 'выкл'}.', style: const TextStyle(color: Colors.white54, fontSize: 13)),
+      ],
+    ]);
+  }
+}
+
+class _ChargePainter extends CustomPainter {
+  _ChargePainter(this.rows);
+  final List<List<int>> rows;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shown = rows.length > 24 * 60 ? rows.sublist(rows.length - 24 * 60) : rows;
+    final grid = Paint()..color = Colors.white12;
+    for (final p in [0, 50, 100]) {
+      final y = size.height * (1 - p / 100);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+      final tp = TextPainter(text: TextSpan(text: '$p %', style: const TextStyle(color: Colors.white38, fontSize: 10)),
+          textDirection: TextDirection.ltr)..layout();
+      tp.paint(canvas, Offset(0, (y - tp.height - 1).clamp(0, size.height - tp.height)));
+    }
+    if (shown.length < 2) return;
+    final dx = size.width / (shown.length - 1);
+    Offset at(int i) => Offset(i * dx, size.height * (1 - shown[i][3] / 100));
+    for (var i = 1; i < shown.length; i++) {
+      final a = shown[i - 1], b = shown[i];
+      if (b[0] != a[0] + 1 || b[1] < a[1]) { // a new start
+        canvas.drawLine(Offset(i * dx, 0), Offset(i * dx, size.height), Paint()..color = Colors.white30..strokeWidth = 1);
+        continue;
+      }
+      final plugged = b[4] & 3 != 0;
+      canvas.drawLine(at(i - 1), at(i), Paint()
+        ..color = plugged ? _good : _accent
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ChargePainter old) => old.rows != rows;
 }
 
 /// "Что нового" and its lines; nothing when there are none.

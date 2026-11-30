@@ -92,6 +92,7 @@ class MainActivity : FlutterActivity() {
                     PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
                     result.success(status())
                 }
+                "batteryLog" -> PipLink.batteryLog { result.success(it) }
                 "findPip" -> { PipLink.findPip(call.argument<Boolean>("on") ?: true); result.success(status()) }
                 "apps" -> Thread {
                     val list = PipNotifications.apps(applicationContext)

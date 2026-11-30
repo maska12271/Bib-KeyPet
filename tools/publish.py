@@ -3,6 +3,7 @@
    docs/latest.json           the newest versions, small: the app asks this first
 Build first (idf.py -C firmware build), then:
    python tools/publish.py          the firmware
+   python tools/publish.py --app-only   the APK alone, the firmware left as published
    python tools/publish.py --app    and the built APK as the newest app: it prints the command that puts it into a
                                     GitHub release; run that, then commit and push (the app sees docs/latest.json)
 What is new in each version is written in tools/notes.json (the app and the panel show it); the current version must
@@ -37,23 +38,26 @@ def read(path):
 
 def main():
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    app_only = "--app-only" in sys.argv
     build = "firmware/build"
-    args = read(os.path.join(build, "flash_args")).split()
-    parts = [{"address": int(a, 16), "file": f} for a, f in zip(args[6::2], args[7::2])]  # after the --flash_* pairs
-    for p in parts:
-        with open(os.path.join(build, p.pop("file")), "rb") as f:
-            p["data"] = base64.b64encode(f.read()).decode()
-    version = re.search(r'PROJECT_VER "([^"]+)"', read("firmware/CMakeLists.txt")).group(1)
-    info = {"version": version, "built": time.strftime("%Y-%m-%d"), "notes": notes("firmware", version), "parts": parts}
-    with open("docs/firmware/firmware.js", "w", newline="\n") as f:
-        f.write("/* Pip's firmware for the panel: made by tools/publish.py, do not edit */\nwindow.PIP_FIRMWARE = ")
-        json.dump(info, f)
-        f.write(";\n")
-    print("firmware", version)
+    if not app_only:
+        args = read(os.path.join(build, "flash_args")).split()
+        parts = [{"address": int(a, 16), "file": f} for a, f in zip(args[6::2], args[7::2])]  # after the --flash_* pairs
+        for p in parts:
+            with open(os.path.join(build, p.pop("file")), "rb") as f:
+                p["data"] = base64.b64encode(f.read()).decode()
+        version = re.search(r'PROJECT_VER "([^"]+)"', read("firmware/CMakeLists.txt")).group(1)
+        info = {"version": version, "built": time.strftime("%Y-%m-%d"), "notes": notes("firmware", version), "parts": parts}
+        with open("docs/firmware/firmware.js", "w", newline="\n") as f:
+            f.write("/* Pip's firmware for the panel: made by tools/publish.py, do not edit */\nwindow.PIP_FIRMWARE = ")
+            json.dump(info, f)
+            f.write(";\n")
+        print("firmware", version)
 
     latest = json.loads(read("docs/latest.json")) if os.path.exists("docs/latest.json") else {}
-    latest["firmware"] = {"version": version, "notes": info["notes"]}
-    if "--app" in sys.argv:
+    if not app_only:
+        latest["firmware"] = {"version": version, "notes": info["notes"]}
+    if "--app" in sys.argv or app_only:
         name, code = re.search(r"^version:\s*([\d.]+)\+(\d+)", read("app/pubspec.yaml"), re.M).groups()
         with open(APK, "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()

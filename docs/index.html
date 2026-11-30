@@ -227,6 +227,16 @@ details p{margin:8px 0 0}
         </div>
 
         <div class="card wide">
+          <h3>Батарея</h3>
+          <p class="muted">Как быстро садится заряд: по записям самого брелока (одна в минуту, последние ~17 часов).</p>
+          <div class="row"><button id="batShow">Показать расход</button><a id="batCsv" class="muted" hidden download="pip-battery.csv">Скачать CSV</a></div>
+          <canvas id="batChart" height="160" hidden style="width:100%"></canvas>
+          <p class="muted" id="batNote" hidden style="font-size:12px">Оранжевое: на батарее, зелёное: на зарядке; черта: брелок
+            включился заново (перезапуск или обновление).</p>
+          <div id="batStarts"></div>
+        </div>
+
+        <div class="card wide">
           <h3>Что Пип замечает</h3>
           <div class="toggles" id="feats"></div>
         </div>
@@ -324,6 +334,10 @@ function onLine(l) {
     const s = JSON.parse(l.slice(3));
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
+  else if (l.startsWith('@B ') && batRows) {
+    if (l === '@B end') { batShow(batRows); batRows = null; }
+    else batRows.push(l.slice(3).split(' ').map(Number));
+  }
 }
 /* the settings and the update show only while a Pip answers */
 function ready(on) {
@@ -466,6 +480,82 @@ $('bright').onchange = e => send('bright ' + e.target.value);
 $('eco').onchange = e => send('eco ' + (e.target.checked ? 1 : 0));
 $('privacy').onchange = e => send('privacy ' + e.target.value);
 $('feats').onchange = e => send(`feat ${e.target.id.slice(1)} ${e.target.checked ? 1 : 0}`);
+
+/* ---------- the battery log: "bat" -> "@B seq uptime mv percent flags lit", a row a minute ---------- */
+let batRows = null;
+$('batShow').onclick = () => {
+  batRows = [];
+  $('batShow').disabled = true;
+  $('batShow').textContent = 'Читаю…';
+  send('bat');
+  setTimeout(() => { if (batRows) { batRows = null; $('batShow').disabled = false; $('batShow').textContent = 'Показать расход'; } }, 120000);
+};
+const dur = m => m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`;
+function batStarts(rows) { /* one per start of the keychain, newest last */
+  const out = [];
+  let prev = null, stretch = null;
+  const close = (s, last) => { if (stretch && last) s.drop += Math.max(0, stretch[3] - last[3]); stretch = null; };
+  for (const r of rows) {
+    if (!prev || r[0] !== prev[0] + 1 || r[1] < prev[1]) {
+      if (out.length) close(out[out.length - 1], prev);
+      out.push({on: 0, drop: 0, lit: 0, eco: 0, from: null, to: null});
+    }
+    const s = out[out.length - 1];
+    if (r[4] & 3) close(s, prev);
+    else {
+      stretch = stretch || r;
+      s.on++, s.lit += r[5], s.eco += r[4] & 4 ? 1 : 0;
+      if (s.from === null) s.from = r[3];
+      s.to = r[3];
+    }
+    prev = r;
+  }
+  if (out.length) close(out[out.length - 1], prev);
+  return out;
+}
+function batShow(rows) {
+  $('batShow').disabled = false;
+  $('batShow').textContent = 'Обновить';
+  const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent\n' +
+    rows.map(([seq, up, mv, pct, fl, lit]) => [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit].join(',')).join('\n') + '\n';
+  $('batCsv').href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+  $('batCsv').hidden = $('batChart').hidden = $('batNote').hidden = !rows.length;
+  const c = $('batChart'), w = c.width = c.clientWidth * devicePixelRatio, h = c.height = 160 * devicePixelRatio, g = c.getContext('2d');
+  const shown = rows.slice(-24 * 60), dx = w / Math.max(1, shown.length - 1), y = p => h * (1 - p / 100);
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = '#29292d';
+  g.fillStyle = '#99968e';
+  g.font = `${11 * devicePixelRatio}px sans-serif`;
+  for (const p of [0, 50, 100]) { g.beginPath(); g.moveTo(0, y(p)); g.lineTo(w, y(p)); g.stroke(); g.fillText(p + ' %', 2, Math.max(12 * devicePixelRatio, y(p) - 3)); }
+  g.lineWidth = 2.5 * devicePixelRatio;
+  g.lineCap = 'round';
+  for (let i = 1; i < shown.length; i++) {
+    const a = shown[i - 1], b = shown[i];
+    g.beginPath();
+    if (b[0] !== a[0] + 1 || b[1] < a[1]) { g.strokeStyle = '#555'; g.lineWidth = devicePixelRatio; g.moveTo(i * dx, 0); g.lineTo(i * dx, h); g.stroke(); g.lineWidth = 2.5 * devicePixelRatio; continue; }
+    g.strokeStyle = b[4] & 3 ? '#34c759' : '#ff5a1f';
+    g.moveTo((i - 1) * dx, y(a[3])); g.lineTo(i * dx, y(b[3])); g.stroke();
+  }
+  /* the latest, and the others long enough off the cable to say something (restarts leave many short ones) */
+  const starts = batStarts(rows).map((s, i) => ({...s, back: 0})).reverse().map((s, i) => ({...s, back: i})).filter(s => s.back === 0 || s.on >= 15);
+  $('batStarts').replaceChildren(...starts.map(s => {
+    const i = s.back;
+    const d = document.createElement('div'), head = document.createElement('p'), line = document.createElement('p');
+    d.style.cssText = 'border-top:1px solid var(--line);padding-top:10px;margin-top:10px';
+    head.className = 'muted';
+    head.style.margin = '0 0 4px';
+    head.textContent = i === 0 ? 'С последнего включения' : `Включение ${i} назад`;
+    line.style.margin = '0';
+    const rate = s.on >= 30 && s.drop > 0 ? s.drop / (s.on / 60) : null;
+    if (!s.on) line.textContent = 'Всё время на зарядке.';
+    else line.textContent = (rate ? `≈ ${rate.toFixed(1)} % в час: полного заряда хватит на ≈ ${Math.round(100 / rate)} ч. `
+                                  : 'Без зарядки мало времени, чтобы судить. ') +
+      `${dur(s.on)} без зарядки, ${s.from} → ${s.to} %; экран горел ${Math.floor(s.lit / s.on)} % времени, ` +
+      `энергосбережение ${s.eco * 2 >= s.on ? 'вкл' : 'выкл'}.`;
+    d.append(head, line);
+    return d;
+  }));
+}
 
 /* ---------- tabs ---------- */
 function showTab(t) {
