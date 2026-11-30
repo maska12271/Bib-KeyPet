@@ -1,7 +1,14 @@
 {
  "firmware": {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "notes": [
+   {
+    "version": "1.9.0",
+    "new": [
+     "До трёх списков с названиями, листаются свайпом в сторону",
+     "Блокировка в кармане: кнопка с замком в настройках; открыть — подержать круг на экране"
+    ]
+   },
    {
     "version": "1.8.0",
     "new": [
@@ -56,10 +63,16 @@
   ]
  },
  "app": {
-  "version": "1.7.0",
-  "code": 10,
-  "sha256": "ba17c2c4848c116ea35d8e3c291966afecad35774b9a4e167bc1b54eb96b265f",
+  "version": "1.8.0",
+  "code": 11,
+  "sha256": "deba5628a8b72c76a72ec1e8468f8791d60cb520b37501354fbeb45daab136ef",
   "notes": [
+   {
+    "version": "1.8.0",
+    "new": [
+     "До трёх списков с названиями (нужна прошивка 1.9.0)"
+    ]
+   },
    {
     "version": "1.7.0",
     "new": [
@@ -110,6 +123,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Pip-KeyPet/releases/download/app-1.7.0/pip.apk"
+  "url": "https://github.com/maska12271/Pip-KeyPet/releases/download/app-1.8.0/pip.apk"
  }
 }
