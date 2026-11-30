@@ -79,6 +79,9 @@ Boba and Biba
 - [ ] Firmware 1.6.0 is not published yet: with sleep now reached, USB stopped answering once (even the flasher).
   Check on the board (restart it, cable and battery), then `python tools/publish.py`, commit, push
 
+- [x] To-do / shopping list: written in the app, ticked on Pip (app 1.7.0, firmware 1.8.0; not on the iPhone page)
+- [x] Weather: up to three towns, swiped on Pip (Android app; the web page still sends one)
+
 ## Needs checking
 
 - [ ] Try on the real devices: the panel in Bluefy on Biba's iPhone (weather, update, notifications while it is open);

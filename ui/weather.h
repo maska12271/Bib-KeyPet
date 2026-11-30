@@ -7,7 +7,11 @@
 #include "lvgl.h"
 #include <stdbool.h>
 
-bool weather_set(const char *line);   /* false: not understood, nothing changed */
+#define WEATHER_TOWNS 3
+bool weather_set(const char *line);   /* the first town; false: not understood, nothing changed */
+bool weather_set_town(int i, const char *line); /* 0 .. WEATHER_TOWNS - 1 */
+void weather_count(int towns);        /* forget the towns from this one on */
+bool weather_gesture(int dir);        /* a flick left / right: the next town / the one before */
 const char *weather_report(void);     /* "none" or "t=<now>,days=<since fetched>,page=<n>": for the checks */
 void weather_open(lv_obj_t *scr);
 void weather_close(void);

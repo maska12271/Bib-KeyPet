@@ -22,6 +22,8 @@ enum {
     PHONE_FIND_PHONE,   /* only the Android app can: ring the phone */
     PHONE_FIND_STOP,
     PHONE_FOUND,        /* Pip itself was found: the app's «Найти» is over */
+    PHONE_LIST_DONE,    /* «Список»: ticked, unticked on Pip (uid: the item) */
+    PHONE_LIST_UNDONE,
     PHONE_CMD_COUNT
 };
 
@@ -38,6 +40,8 @@ void phone_find_over(void); /* the phone was found there */
 
 /* ---------- UI -> host ---------- */
 void phone_found(void);
+void phone_list_tick(uint32_t id, bool done);
+void phone_drawable_only(char *s); /* drops what the fonts cannot draw (emoji) */
 void phone_on_command(void (*cb)(int cmd, uint32_t uid));
 const char *phone_command_name(int cmd);
 

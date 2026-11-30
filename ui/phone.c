@@ -58,7 +58,7 @@ const char *phone_command_name(int cmd)
 {
     static const char *const names[PHONE_CMD_COUNT] = {"note_dismiss", "call_answer", "call_decline", "play_pause", "next",
                                                        "prev", "vol_up", "vol_down", "shutter", "pair_ok", "pair_cancel",
-                                                       "find_phone", "find_stop", "found"};
+                                                       "find_phone", "find_stop", "found", "list_done", "list_undone"};
     return cmd >= 0 && cmd < PHONE_CMD_COUNT ? names[cmd] : "";
 }
 
@@ -1516,6 +1516,8 @@ bool phone_find_button(int id)
 void phone_find_ack(void) { if (fd.state == FIND_CALLING || fd.state == FIND_NOAPP) find_show(FIND_RINGING); }
 void phone_find_over(void) { if (fd.state != FIND_IDLE) find_show(FIND_IDLE); }
 void phone_found(void) { send(PHONE_FOUND, 0); }
+void phone_list_tick(uint32_t id, bool done) { send(done ? PHONE_LIST_DONE : PHONE_LIST_UNDONE, id); }
+void phone_drawable_only(char *s) { drawable_only(s); }
 const char *phone_find_state(void)
 {
     static const char *const names[] = {"idle", "calling", "ringing", "noapp"};

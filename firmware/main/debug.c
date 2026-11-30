@@ -25,6 +25,7 @@
 #include "phone.h"
 #include "shell.h"
 #include "weather.h"
+#include "todo.h"
 #include "nvs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -231,11 +232,22 @@ static char *next_field(char **s) /* the next "|"-separated field of *s, cut in 
 /* The Pip app (Android): it says hello, sets the clock, and brings the phone's notifications, which Android does not
    offer to accessories the way the iPhone's ANCS does. Done here on Pip goes back as "@A <action> <uid>". */
 /* the forecast from the phone is kept: it still shows tomorrow after a restart */
-static void weather_keep(const char *s)
+/* what the phone left with us: the forecasts ("wx", "wx1", "wx2") and the list ("todo"), kept across restarts */
+static const char *const wx_keys[WEATHER_TOWNS] = {"wx", "wx1", "wx2"};
+
+static void weather_keep(int town, const char *s) /* NULL: forget it */
 {
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_str(h, "wx", s) == ESP_OK) nvs_commit(h);
+    if (s ? nvs_set_str(h, wx_keys[town], s) == ESP_OK : nvs_erase_key(h, wx_keys[town]) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+
+static void list_keep(const void *data, size_t size)
+{
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (size ? nvs_set_blob(h, "todo", data, size) == ESP_OK : nvs_erase_key(h, "todo") == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
 
@@ -243,10 +255,26 @@ void weather_load(void)
 {
     nvs_handle_t h;
     static char s[400];
-    size_t n = sizeof s;
+    todo_on_save(list_keep);
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
-    if (nvs_get_str(h, "wx", s, &n) == ESP_OK) weather_set(s);
+    for (int i = 0; i < WEATHER_TOWNS; i++) {
+        size_t n = sizeof s;
+        if (nvs_get_str(h, wx_keys[i], s, &n) == ESP_OK) weather_set_town(i, s);
+    }
+    size_t size = 0;
+    if (nvs_get_blob(h, "todo", NULL, &size) == ESP_OK && size) {
+        void *data = malloc(size);
+        if (data && nvs_get_blob(h, "todo", data, &size) == ESP_OK) todo_restore(data, size);
+        free(data);
+    }
     nvs_close(h);
+}
+
+static void list_tell(uint32_t id, bool done)
+{
+    char t[40];
+    snprintf(t, sizeof t, "@A %s %u\n", done ? "list_done" : "list_undone", (unsigned)id);
+    put(t);
 }
 
 static bool app_line(char *line)
@@ -260,12 +288,34 @@ static bool app_line(char *line)
         ui_lock(), line[4] == 'a' ? phone_find_ack() : phone_find_over(), ui_unlock();
         return true;
     }
-    if (!strncmp(line, "weather ", 8)) {
+    /* "weather <line>" the first town, "weather2", "weather3" the others; "wxcount <n>": only that many are left */
+    int town = !strncmp(line, "weather ", 8) ? 0 : !strncmp(line, "weather2 ", 9) ? 1 : !strncmp(line, "weather3 ", 9) ? 2 : -1;
+    if (town >= 0) {
+        const char *w = line + (town ? 9 : 8);
         ui_lock();
-        bool ok = weather_set(line + 8);
+        bool ok = weather_set_town(town, w);
         ui_unlock();
-        if (ok) weather_keep(line + 8);
+        if (ok) weather_keep(town, w);
         put(ok ? "@A weather\n" : "@A weather?\n");
+        return true;
+    }
+    if (!strncmp(line, "wxcount ", 8)) {
+        int n = atoi(line + 8);
+        ui_lock(), weather_count(n), ui_unlock();
+        for (int i = n < 0 ? 0 : n; i < WEATHER_TOWNS; i++) weather_keep(i, NULL);
+        return true;
+    }
+    if (!strncmp(line, "list ", 5)) { /* «Список»: the phone's list whole, or what it asks about ticks */
+        const char *c = line + 5;
+        unsigned id;
+        int done, at = 0;
+        ui_lock();
+        if (!strcmp(c, "begin")) todo_begin();
+        else if (sscanf(c, "item %u %d %n", &id, &done, &at) == 2 && at) todo_add(id, done != 0, c + at);
+        else if (!strcmp(c, "end")) todo_end();
+        else if (!strcmp(c, "ticks")) todo_ticks(list_tell), put("@A list_ticks_end\n");
+        else if (sscanf(c, "seen %u", &id) == 1) todo_seen(id);
+        ui_unlock();
         return true;
     }
     if (!strcmp(line, "app") || !strncmp(line, "app ", 4)) { /* the app is here: it is the phone now */
@@ -379,7 +429,7 @@ static void debug_task(void *arg)
     (void)arg;
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     cfg.rx_buffer_size = 512;
-    ble_lines = xQueueCreateWithCaps(8, 400, MALLOC_CAP_SPIRAM); /* internal RAM is the scarce one */
+    ble_lines = xQueueCreateWithCaps(48, 400, MALLOC_CAP_SPIRAM); /* a whole list at once; internal RAM is scarce */
     hist_load();
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) vTaskDelete(NULL);
     static char line[200];

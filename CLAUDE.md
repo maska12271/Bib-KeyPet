@@ -141,7 +141,12 @@ the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
 volume and night. The app's per-app filter is its own (prefs `muted`), Android only.
 
-**Weather** (`ui/weather.c`): one line from the phone (`weather …`, format in weather.h), kept in NVS `wx`;
+**List** (`ui/todo.c`, `PipList.kt`): the phone's list is sent whole (`list begin`, `list item <id> <done> <text>`,
+`list end`; at most 30), kept in NVS `todo`; a tick on Pip -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
+or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
+
+**Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
+format in weather.h), kept in NVS `wx`, `wx1`, `wx2`;
 pipsim `w1|w2` loads a sample, status `wx=`.
 
 **The Pip app** (`app/`, Flutter; Android first): it talks over the same debug link. That link takes only a paired,

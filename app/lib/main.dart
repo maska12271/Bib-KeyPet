@@ -57,6 +57,7 @@ class _HomePageState extends State<HomePage> {
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
+  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список», also ticked on Pip
   String? offeredApp; // versions already offered in a window since the app was opened
   String? offeredPip;
   bool asking = false;
@@ -98,6 +99,9 @@ class _HomePageState extends State<HomePage> {
       case 'update':
         setState(() => up = m);
         _offerLater();
+      case 'list':
+        todo.value = [for (final e in m['items'] as List) Map<String, dynamic>.from(e as Map)];
+        setState(() {});
       case 'releases':
         setState(() => rel = m);
         _offerLater();
@@ -302,21 +306,55 @@ class _HomePageState extends State<HomePage> {
         LinearProgressIndicator(value: pct == null ? null : pct / 100, color: (pct ?? 0) >= 100 ? _good : null),
       ]);
 
-  String _weatherLine() {
-    final err = st['weatherError'] as String?;
-    if (err != null) return err;
-    final at = (st['weatherAt'] as num?)?.toInt() ?? 0;
-    if (at == 0) return st['city'] == null ? 'Выбери город, и Пип покажет погоду' : 'Загружается…';
-    final t = DateTime.fromMillisecondsSinceEpoch(at);
+  String _townLine(Map<String, dynamic> c) {
+    final at = (c['at'] as num?)?.toInt() ?? 0;
+    final text = c['text'] as String? ?? '';
+    if (at == 0 || text.isEmpty) return 'загружается…';
+    final d = DateTime.fromMillisecondsSinceEpoch(at);
     String two(int v) => v.toString().padLeft(2, '0');
-    return '${st['weather'] ?? ''}  ·  ${two(t.hour)}:${two(t.minute)}';
+    return '$text  ·  ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  Future<void> _weather(String method, [Map<String, dynamic>? args]) async {
+    final s = await _call(method, args);
+    if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
   }
 
   Future<void> _pickCity() async {
     final city = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => _CityDialog(search: (q) => _call('citySearch', {'query': q})));
     if (city == null) return;
-    final s = await _call('setCity', {'name': city['name'], 'lat': city['lat'], 'lon': city['lon']});
-    if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+    await _weather('addCity', {'name': city['name'], 'lat': city['lat'], 'lon': city['lon']});
+  }
+
+  List<Widget> _weatherRows() {
+    final cities = [for (final c in (st['cities'] as List?) ?? const []) Map<String, dynamic>.from(c as Map)];
+    final error = st['weatherError'] as String?;
+    return [
+      if (cities.isEmpty) const Text('Выбери город, и Пип покажет погоду', style: TextStyle(color: Colors.white54)),
+      for (final (i, c) in cities.indexed)
+        Row(children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c['name'] as String, style: const TextStyle(fontSize: 16)),
+                Text(_townLine(c), style: const TextStyle(color: Colors.white54, fontSize: 13)),
+              ]),
+            ),
+          ),
+          IconButton(tooltip: 'Убрать', icon: const Icon(Icons.close, size: 20), onPressed: () => _weather('removeCity', {'index': i})),
+        ]),
+      if (error != null) Text(error, style: const TextStyle(color: _accent, fontSize: 13)),
+      Row(children: [
+        if (cities.length < 3) TextButton(onPressed: _pickCity, child: const Text('Добавить город')),
+        const Spacer(),
+        if (cities.isNotEmpty) IconButton(tooltip: 'Обновить', icon: const Icon(Icons.refresh), onPressed: () => _weather('weatherRefresh')),
+      ]),
+      if (cities.length > 1)
+        const Text('На брелоке города листаются свайпом в сторону.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+      const Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранных городов.',
+          style: TextStyle(color: Colors.white30, fontSize: 11)),
+    ];
   }
 
   Future<void> _pick() async {
@@ -524,29 +562,22 @@ class _HomePageState extends State<HomePage> {
               },
             ),
           ]),
-          _Section(title: 'Погода', children: [
+          _Section(title: 'Список', children: [
             Row(children: [
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(st['city'] as String? ?? 'Город не выбран', style: const TextStyle(fontSize: 16)),
-                  const SizedBox(height: 2),
-                  Text(_weatherLine(), style: const TextStyle(color: Colors.white54, fontSize: 13)),
-                ]),
+                child: Text(
+                    todo.value.isEmpty
+                        ? 'Дела или покупки: напиши здесь, отмечай на брелоке или тут.'
+                        : 'Осталось ${todo.value.where((i) => i['done'] != true).length} из ${todo.value.length}',
+                    style: const TextStyle(color: Colors.white70)),
               ),
-              TextButton(onPressed: _pickCity, child: const Text('Город')),
-              if (st['city'] != null)
-                IconButton(
-                  tooltip: 'Обновить',
-                  icon: const Icon(Icons.refresh),
-                  onPressed: () async {
-                    final s = await _call('weatherRefresh');
-                    if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
-                  },
-                ),
+              TextButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _ListPage(call: _call, items: todo))),
+                child: const Text('Открыть'),
+              ),
             ]),
-            const Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранного города.',
-                style: TextStyle(color: Colors.white30, fontSize: 11)),
           ]),
+          _Section(title: 'Погода', children: _weatherRows()),
           _Section(title: 'Ночной режим', children: _nightRows(state)),
           if (!_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           if (rel['appVersion'] != null)
@@ -687,6 +718,88 @@ class _Need extends StatelessWidget {
             ]),
           ),
           if (!done) TextButton(onPressed: onTap, child: Text(action)),
+        ]),
+      );
+}
+
+/// «Список»: add, tick, remove; ticks made on Pip show up here by themselves.
+class _ListPage extends StatefulWidget {
+  const _ListPage({required this.call, required this.items});
+  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
+  final ValueNotifier<List<Map<String, dynamic>>> items;
+
+  @override
+  State<_ListPage> createState() => _ListPageState();
+}
+
+class _ListPageState extends State<_ListPage> {
+  final field = TextEditingController();
+  final focus = FocusNode();
+
+  @override
+  void dispose() {
+    field.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _do(String method, [Map<String, dynamic>? args]) async {
+    final r = await widget.call(method, args);
+    if (r is List) widget.items.value = [for (final e in r) Map<String, dynamic>.from(e as Map)];
+  }
+
+  void _add() {
+    final text = field.text.trim();
+    if (text.isEmpty) return;
+    field.clear();
+    focus.requestFocus(); // the next one right away
+    _do('listAdd', {'text': text});
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Список'), backgroundColor: _bg),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              controller: field,
+              focusNode: focus,
+              textInputAction: TextInputAction.done,
+              textCapitalization: TextCapitalization.sentences,
+              onSubmitted: (_) => _add(),
+              decoration: InputDecoration(
+                hintText: 'Купить, сделать…',
+                suffixIcon: IconButton(icon: const Icon(Icons.add), onPressed: _add),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ValueListenableBuilder<List<Map<String, dynamic>>>(
+              valueListenable: widget.items,
+              builder: (_, items, __) => ListView(children: [
+                if (items.isEmpty)
+                  const Padding(padding: EdgeInsets.all(18), child: Text('Пока пусто.', style: TextStyle(color: Colors.white54))),
+                for (final i in items)
+                  ListTile(
+                    leading: Checkbox(value: i['done'] == true, onChanged: (_) => _do('listToggle', {'id': i['id']})),
+                    title: Text(i['text'] as String,
+                        style: i['done'] == true
+                            ? const TextStyle(color: Colors.white38, decoration: TextDecoration.lineThrough)
+                            : null),
+                    onTap: () => _do('listToggle', {'id': i['id']}),
+                    trailing: IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => _do('listRemove', {'id': i['id']})),
+                  ),
+                if (items.any((i) => i['done'] == true))
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: TextButton(onPressed: () => _do('listClear'), child: const Text('Убрать отмеченные')),
+                  ),
+                if (items.length >= 30)
+                  const Padding(padding: EdgeInsets.all(18), child: Text('На брелок помещается 30 строк.')),
+              ]),
+            ),
+          ),
         ]),
       );
 }

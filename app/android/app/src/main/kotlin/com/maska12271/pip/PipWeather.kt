@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -13,21 +14,45 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * The forecast for Pip, from Open-Meteo (free, no account; data CC BY 4.0). The city is picked by name in the app, so
- * no location permission: only the chosen city's coordinates go to the service. Fetched at most once an hour while
- * linked, kept here, and sent to Pip on every connection (Pip keeps it for the next day too). Pip's status, each
- * second, asks too (PipLink): a timer would stand still while the phone sleeps.
+ * The forecasts for Pip, from Open-Meteo (free, no account; data CC BY 4.0), for up to three towns. A town is picked by
+ * name in the app, so no location permission: only its coordinates go to the service. Each is fetched at most once an
+ * hour while linked, kept here, and sent to Pip on every connection (Pip keeps them for the next day too): "weather
+ * <line>" the first, "weather2", "weather3" the others, "wxcount <n>". Pip's status, each second, asks too (PipLink):
+ * a timer would stand still while the phone sleeps.
  */
 object PipWeather {
+    const val MAX = 3
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private const val MAX_AGE_MS = 60 * 60 * 1000L
     private const val RETRY_MS = 5 * 60 * 1000L // between tries of its own, e.g. with no internet
     @Volatile private var triedAt = -RETRY_MS
 
-    fun city(ctx: Context): String? = PipLink.prefs(ctx).getString("city", null)
-    fun fetchedAt(ctx: Context): Long = PipLink.prefs(ctx).getLong("wxAt", 0)
-    fun summary(ctx: Context): String? = PipLink.prefs(ctx).getString("wxSummary", null)
+    /** The towns kept: {name, lat, lon, line?, text?, at}. The one town of earlier versions becomes the first. */
+    @Synchronized
+    private fun load(ctx: Context): MutableList<JSONObject> {
+        val p = PipLink.prefs(ctx)
+        val kept = p.getString("cities", null)
+        if (kept == null) {
+            val name = p.getString("city", null) ?: return mutableListOf()
+            val one = JSONObject().put("name", name).put("lat", p.getString("lat", "0")).put("lon", p.getString("lon", "0"))
+                .put("at", 0L)
+            p.edit().putString("cities", JSONArray(listOf(one)).toString()).apply()
+            return mutableListOf(one)
+        }
+        val a = JSONArray(kept)
+        return MutableList(a.length()) { a.getJSONObject(it) }
+    }
+
+    @Synchronized
+    private fun save(ctx: Context, list: List<JSONObject>) {
+        PipLink.prefs(ctx).edit().putString("cities", JSONArray(list).toString()).apply()
+    }
+
+    fun cities(ctx: Context): List<Map<String, Any?>> = load(ctx).map {
+        mapOf("name" to it.getString("name"), "text" to it.optString("text", ""), "at" to it.optLong("at"))
+    }
+
     fun error(ctx: Context): String? = PipLink.prefs(ctx).getString("wxError", null)
 
     /** Cities by name: [{name, region, lat, lon}] on the main thread; null if the service could not be reached. */
@@ -52,49 +77,80 @@ object PipWeather {
         }
     }
 
-    fun choose(ctx: Context, name: String, lat: Double, lon: Double) {
+    fun add(ctx: Context, name: String, lat: Double, lon: Double) {
+        val list = load(ctx)
+        if (list.size >= MAX || list.any { it.getString("lat") == lat.toString() && it.getString("lon") == lon.toString() }) return
+        list.add(JSONObject().put("name", name).put("lat", lat.toString()).put("lon", lon.toString()).put("at", 0L))
+        save(ctx, list)
         triedAt = -RETRY_MS
-        PipLink.prefs(ctx).edit().putString("city", name).putString("lat", lat.toString()).putString("lon", lon.toString())
-            .remove("wxLine").remove("wxSummary").putLong("wxAt", 0).apply()
     }
 
-    /** The kept forecast to Pip, if there is one. */
+    fun remove(ctx: Context, index: Int) {
+        val list = load(ctx)
+        if (index !in list.indices) return
+        list.removeAt(index)
+        save(ctx, list)
+        send(ctx)
+    }
+
+    /** The kept forecasts to Pip, the towns in their order. */
     fun send(ctx: Context) {
-        PipLink.prefs(ctx).getString("wxLine", null)?.let { PipLink.send("weather $it") }
+        if (PipLink.state != "on") return
+        val p = PipLink.prefs(ctx)
+        if (p.getString("cities", null) == null && p.getString("city", null) == null) return // never set here: leave Pip's
+        val lines = load(ctx).mapNotNull { it.optString("line", "").ifEmpty { null } }
+        if (lines.isEmpty() && load(ctx).isNotEmpty()) return // not fetched yet
+        lines.forEachIndexed { i, line -> PipLink.send(if (i == 0) "weather $line" else "weather${i + 1} $line") }
+        PipLink.send("wxcount ${lines.size}")
     }
 
-    /** A new forecast if the kept one is older than an hour (or now, if forced); then to Pip. */
+    /** New forecasts for the towns whose one is older than an hour (or for all, if forced); then to Pip. */
     fun refresh(ctx: Context, force: Boolean, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
-        val p = PipLink.prefs(app)
-        val lat = p.getString("lat", null)
-        val lon = p.getString("lon", null)
-        val name = p.getString("city", null)
-        val recent = System.currentTimeMillis() - fetchedAt(app) < MAX_AGE_MS || SystemClock.elapsedRealtime() - triedAt < RETRY_MS
-        if (lat == null || lon == null || name == null || (!force && recent)) {
+        if (!force && SystemClock.elapsedRealtime() - triedAt < RETRY_MS) {
+            done?.invoke()
+            return
+        }
+        val old = load(app).filter { force || System.currentTimeMillis() - it.optLong("at") >= MAX_AGE_MS }
+        if (old.isEmpty()) {
             done?.invoke()
             return
         }
         triedAt = SystemClock.elapsedRealtime()
         io.execute {
-            try {
-                val j = get(
-                    "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&timezone=auto&forecast_days=3" +
-                        "&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day" +
-                        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-                )
-                val (line, text) = line(j, name)
-                p.edit().putString("wxLine", line).putString("wxSummary", text).putLong("wxAt", System.currentTimeMillis())
-                    .remove("wxError").apply()
-                main.post {
-                    send(app)
-                    done?.invoke()
+            var failed = false
+            for (town in old) {
+                try {
+                    val j = get(
+                        "https://api.open-meteo.com/v1/forecast?latitude=${town.getString("lat")}&longitude=${town.getString("lon")}" +
+                            "&timezone=auto&forecast_days=3&current=temperature_2m,weather_code,is_day" +
+                            "&hourly=temperature_2m,weather_code,is_day" +
+                            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                    )
+                    val (line, text) = line(j, town.getString("name"))
+                    keep(app, town, line, text)
+                } catch (e: Exception) {
+                    failed = true
                 }
-            } catch (e: Exception) {
-                p.edit().putString("wxError", "не получилось загрузить: проверь интернет").apply()
-                main.post { done?.invoke() }
+            }
+            PipLink.prefs(app).edit().apply {
+                if (failed) putString("wxError", "не получилось загрузить: проверь интернет") else remove("wxError")
+            }.apply()
+            main.post {
+                send(app)
+                done?.invoke()
             }
         }
+    }
+
+    /** Into the town it was fetched for, wherever it stands in the list by now. */
+    @Synchronized
+    private fun keep(ctx: Context, town: JSONObject, line: String, text: String) {
+        val list = load(ctx)
+        val it = list.firstOrNull { t -> t.getString("lat") == town.getString("lat") && t.getString("lon") == town.getString("lon") }
+            ?: return
+        it.put("line", line).put("text", text).put("at", System.currentTimeMillis())
+        save(ctx, list)
     }
 
     private fun get(url: String): JSONObject {

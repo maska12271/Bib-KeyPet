@@ -12,42 +12,63 @@
 #define HOURS 24
 
 typedef struct { int min, max, code, rain; } day_t;
-static struct {
+typedef struct {
     bool have;
     long long at; /* fetched, local seconds */
     int now_t, now_code;
     day_t day[2];
     struct { int h, t, code; } hour[HOURS];
-    int hours, rev;
+    int hours;
     char city[40];
-} wx;
+} town_t;
+static town_t towns[WEATHER_TOWNS];
+static int shown, rev; /* the town on screen; counts changes */
+#define wx towns[shown]
 
-bool weather_set(const char *line)
+static int town_count(void) /* the towns held, from the first on */
 {
+    int n = 0;
+    while (n < WEATHER_TOWNS && towns[n].have) n++;
+    return n;
+}
+
+void weather_count(int n)
+{
+    for (int i = n < 0 ? 0 : n; i < WEATHER_TOWNS; i++) towns[i].have = false;
+    if (shown >= town_count()) shown = 0;
+    rev++;
+}
+
+bool weather_set(const char *line) { return weather_set_town(0, line); }
+
+bool weather_set_town(int town, const char *line)
+{
+    if (town < 0 || town >= WEATHER_TOWNS) return false;
+    town_t *w = &towns[town];
     long long at;
     int v[10], used = 0;
     static char hours[320]; /* off the stack: the debug task's is small */
     if (sscanf(line, "%lld %d %d %d %d %d %d %d %d %d %d %319s %n", &at, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8],
                &v[9], hours, &used) != 12 || !used)
         return false;
-    wx.at = at, wx.now_t = v[0], wx.now_code = v[1];
-    wx.day[0] = (day_t){v[2], v[3], v[4], v[5]};
-    wx.day[1] = (day_t){v[6], v[7], v[8], v[9]};
-    wx.hours = 0;
-    for (const char *p = hours; *p && *p != '-' && wx.hours < HOURS;) {
+    w->at = at, w->now_t = v[0], w->now_code = v[1];
+    w->day[0] = (day_t){v[2], v[3], v[4], v[5]};
+    w->day[1] = (day_t){v[6], v[7], v[8], v[9]};
+    w->hours = 0;
+    for (const char *p = hours; *p && *p != '-' && w->hours < HOURS;) {
         int h, t, c, n = 0;
         if (sscanf(p, "%d,%d,%d%n", &h, &t, &c, &n) != 3) break;
-        wx.hour[wx.hours].h = h, wx.hour[wx.hours].t = t, wx.hour[wx.hours].code = c, wx.hours++;
+        w->hour[w->hours].h = h, w->hour[w->hours].t = t, w->hour[w->hours].code = c, w->hours++;
         p += n;
         if (*p == ';') p++;
     }
     size_t k = strlen(line + used);
-    if (k >= sizeof wx.city) { /* cut whole letters */
-        k = sizeof wx.city - 1;
+    if (k >= sizeof w->city) { /* cut whole letters */
+        k = sizeof w->city - 1;
         while (k && ((unsigned char)line[used + k] & 0xC0) == 0x80) k--;
     }
-    memcpy(wx.city, line + used, k), wx.city[k] = 0;
-    wx.have = true, wx.rev++;
+    memcpy(w->city, line + used, k), w->city[k] = 0;
+    w->have = true, rev++;
     return true;
 }
 
@@ -267,7 +288,7 @@ static void hours_page(void)
 static void paint(void)
 {
     lv_obj_clean(app.body);
-    app.rev = wx.rev, app.days = wx.have ? days_old() : 0;
+    app.rev = rev, app.days = wx.have ? days_old() : 0;
     char t[96];
     if (!wx.have || app.days > 1) {
         sky_draw(app.body, 2, SCR / 2, 150, 110);
@@ -295,12 +316,15 @@ static void paint(void)
     }
     fetched_line(t, sizeof t);
     text_at(th->tiny, th_mute(), t, 408);
+    int n = town_count();
+    for (int i = 0; n > 1 && i < n; i++) /* which town of them: swipe sideways */
+        th_box(app.body, SCR / 2 - n * 9 + i * 18 + 4, 440, 10, 10, LV_RADIUS_CIRCLE, i == shown ? th->text : th->faint);
 }
 
 static void tick(lv_timer_t *timer)
 {
     (void)timer;
-    if (app.rev != wx.rev || (wx.have && app.days != days_old())) paint();
+    if (app.rev != rev || (wx.have && app.days != days_old())) paint();
 }
 
 static void flip(void)
@@ -314,10 +338,22 @@ static void tapped(lv_event_t *e) { (void)e; flip(); }
 
 const char *weather_report(void)
 {
-    static char t[32];
+    static char t[96];
     if (!wx.have) return "none";
-    snprintf(t, sizeof t, "t=%d,days=%d,page=%d", wx.now_t, days_old(), app.page);
+    char town[32] = "";
+    if (town_count() > 1) snprintf(town, sizeof town, "town=%d/%d,", shown + 1, town_count());
+    snprintf(t, sizeof t, "t=%d,days=%d,%spage=%d", wx.now_t, days_old(), town, app.page);
     return t;
+}
+
+bool weather_gesture(int dir)
+{
+    int n = town_count();
+    if (app.page || n < 2 || (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT)) return false;
+    shown = (shown + (dir == LV_DIR_LEFT ? 1 : n - 1)) % n;
+    lv_indev_wait_release(lv_indev_active()); /* the swipe is no tap: the hours stay closed */
+    paint();
+    return true;
 }
 
 bool weather_button(int id) /* top: the hours and back; bottom: back from the hours, else leave */
@@ -334,7 +370,7 @@ void weather_close(void)
 
 void weather_open(lv_obj_t *scr)
 {
-    app.scr = scr, app.page = 0;
+    app.scr = scr, app.page = 0, shown = 0;
     app.body = th_box(scr, 0, 0, SCR, SCR, 0, 0);
     lv_obj_set_style_bg_opa(app.body, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);

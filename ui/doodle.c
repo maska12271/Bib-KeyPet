@@ -169,6 +169,12 @@ static float glyph(int icon, float x, float y)
         float r = hypotf(x, y), teeth = 30 + 9 * clamp01((cosf(8 * atan2f(y, x)) - 0.2f) * 2.5f);
         return fmaxf(r - teeth, -(r - 12));
     }
+    case ICON_LIST: { /* three lines, each with its box */
+        float d = 1e9f;
+        for (int i = -1; i <= 1; i++)
+            d = fminf(d, fminf(box(x + 24, y - i * 21, 7, 7, 3), segment(x, y, -6, i * 21, 30, i * 21, 5)));
+        return d;
+    }
     case ICON_FIND: { /* a phone, ringing */
         float body = fminf(fabsf(box(x + 9, y, 16, 29, 7)) - 4, circle(x, y, -9, 18, 4));
         float wave1 = fmaxf(ring(x - 6, y + 4, 17, 3.5f), -(x - 15));

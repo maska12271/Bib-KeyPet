@@ -37,6 +37,8 @@ class MainActivity : FlutterActivity() {
                 events = sink
                 PipLink.watchers.add(watch)
                 PipUpdate.onChange = { emit(PipUpdate.state()) }
+                PipList.onChange = { emit(mapOf("type" to "list", "items" to PipList.items(this@MainActivity))) }
+                emit(mapOf("type" to "list", "items" to PipList.items(this@MainActivity)))
                 PipReleases.onChange = { emit(PipReleases.state(this@MainActivity)) }
                 emit(PipReleases.state(this@MainActivity))
                 PipReleases.check(false)
@@ -48,6 +50,7 @@ class MainActivity : FlutterActivity() {
                 events = null
                 PipLink.watchers.remove(watch)
                 PipUpdate.onChange = null
+                PipList.onChange = null
                 PipReleases.onChange = null
             }
         })
@@ -78,11 +81,16 @@ class MainActivity : FlutterActivity() {
                     result.success(status())
                 }
                 "citySearch" -> PipWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
-                "setCity" -> {
-                    PipWeather.choose(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
+                "addCity" -> {
+                    PipWeather.add(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
                     PipWeather.refresh(this, true) { emit(status()) }
                     result.success(status())
                 }
+                "removeCity" -> { PipWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
+                "listAdd" -> { PipList.add(this, call.argument<String>("text") ?: ""); result.success(PipList.items(this)) }
+                "listToggle" -> { PipList.toggle(this, call.argument<Int>("id") ?: 0); result.success(PipList.items(this)) }
+                "listRemove" -> { PipList.remove(this, call.argument<Int>("id") ?: 0); result.success(PipList.items(this)) }
+                "listClear" -> { PipList.clearDone(this); result.success(PipList.items(this)) }
                 "weatherRefresh" -> PipWeather.refresh(this, true) { result.success(status()) }
                 "pickFirmware" -> {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
@@ -178,9 +186,7 @@ class MainActivity : FlutterActivity() {
         "muted" to PipNotifications.muted(this).size,
         "pipBattery" to PipLink.pipBattery,
         "pipCharging" to PipLink.pipCharging,
-        "city" to PipWeather.city(this),
-        "weatherAt" to PipWeather.fetchedAt(this),
-        "weather" to PipWeather.summary(this),
+        "cities" to PipWeather.cities(this),
         "weatherError" to PipWeather.error(this),
     )
 

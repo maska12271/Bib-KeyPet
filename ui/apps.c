@@ -9,6 +9,7 @@
 #include "theme.h"
 #include "voice.h"
 #include "weather.h"
+#include "todo.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2897,7 +2898,9 @@ void apps_dice_roll(int sides)
 const app_t apps[] = {
     {.id = "clock", .name = "Часы", .icon = ICON_CLOCK, .color = 0x0091FF, .open = clock_open, .close = clock_close},
     {.id = "weather", .name = "Погода", .icon = ICON_WEATHER, .color = 0x32ADE6, .open = weather_open, .close = weather_close,
-     .button = weather_button},
+     .button = weather_button, .gesture = weather_gesture},
+    {.id = "list", .name = "Список", .icon = ICON_LIST, .color = 0x34C759, .open = todo_open, .close = todo_close,
+     .button = todo_button, .vertical = true, .gesture = todo_gesture},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "timer", .name = "Таймер", .icon = ICON_TIMER, .color = 0xFF9230, .open = timer_open, .close = timer_close,
      .button = timer_button, .awake = true, .horizontal = true},

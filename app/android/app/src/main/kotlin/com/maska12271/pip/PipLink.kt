@@ -265,6 +265,8 @@ object PipLink {
         if (p.size < 2 || p[0] != "@A") return
         val ctx = app ?: return
         when (p[1]) {
+            "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { PipList.ticked(ctx, it, p[1] == "list_done") }
+            "list_ticks_end" -> PipList.send(ctx) // its ticks are in: now the list
             "find_phone" -> { PipRing.start(ctx); send("findack") }
             "find_stop" -> PipRing.stop(ctx, false)
             "found" -> main.post { findOver.run() } // switched off on Pip
@@ -426,5 +428,6 @@ object PipLink {
         app?.let { PipWeather.send(it); PipWeather.refresh(it, false) }
         main.postDelayed({ PipNotifications.sendAll() }, 500)
         PipMedia.sendNow() // what plays, for Pip's music screen
+        send("list ticks") // what was ticked on Pip meanwhile; then the list goes to him
     }
 }
