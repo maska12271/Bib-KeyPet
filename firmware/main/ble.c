@@ -851,6 +851,17 @@ static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     return 0;
 }
 
+/* Android keeps a link at 30..50 ms between wakeups. Ours may wait: 90..120 ms, and with nothing to say Pip skips up
+   to 3 of them. What the phone sends then arrives within half a second; Pip's own lines at the next one. An update
+   asks the phone for speed itself, and gets this back by the "app" line of the next connection. */
+void ble_relaxed(void)
+{
+    uint16_t c = dbg_conn;
+    if (c == BLE_HS_CONN_HANDLE_NONE || (b.connected && c == b.conn) || c == host_conn) return;
+    struct ble_gap_upd_params p = {.itvl_min = 72, .itvl_max = 96, .latency = 3, .supervision_timeout = 600};
+    ble_gap_update_params(c, &p);
+}
+
 bool ble_debug_on(void)
 {
     uint16_t c = dbg_conn;

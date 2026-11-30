@@ -117,7 +117,8 @@ use `sin_fast`/`atan2_fast`/`sqrt_fast`/`mn`/`mx`.
 The status log every 5 s prints fps, render ms, face ms, free internal/PSRAM and the worst frame of those 5 s with
 what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after visual changes.
 
-**Debug link** (firmware/main/debug.c ↔ tools/pipdebug.*): `@S` JSON status each second, `@H` mood history
+**Debug link** (firmware/main/debug.c ↔ tools/pipdebug.*): `@S` JSON status each second over USB (only with a
+computer there); over Bluetooth a short `{bat,ch}` every 30 s unless the page sends `status full`, `@H` mood history
 (a minute per row, a flash ring in the `storage` partition, survives reboots), text commands in
 (`mood`, `react`, `need`, `urge`, `set`, `rare`, `game`, `feat`, `demo`, `hist`, `open`, `btn`…); the knobs go out as
 `@K` lines then `@T`. A new branch of the tree needs its `why` text in tools/pipdebug.html and a check in sim/check.py.
@@ -134,7 +135,7 @@ the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the
 (main.c marks a new version good after 15 s).
 
 **Finding** (`shell_find`, «Где телефон» in phone.c, `PipRing.kt`): app -> `find` / `find stop`; Pip -> `@A found`,
-`@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
+(a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
 volume and night. The app's per-app filter is its own (prefs `muted`), Android only.
 
 **Weather** (`ui/weather.c`): one line from the phone (`weather …`, format in weather.h), kept in NVS `wx`;

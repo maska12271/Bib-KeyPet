@@ -417,7 +417,7 @@ async function connectBle(all) {
     send('config');
   } catch (e) { if (e.name !== 'NotFoundError') state('Bluetooth: ' + e.message, false); }
 }
-setInterval(() => { if ((port || ble) && Date.now() - alive > 4000 && alive && !ota) state('Пип не отвечает — переподключи', false); }, 1000);
+setInterval(() => { if ((port || ble) && Date.now() - alive > (port ? 4000 : 70000) && alive && !ota) state('Пип не отвечает — переподключи', false); }, 1000);
 /* a page on the iPhone's own link: Pip cannot see it close, so it says it is still here */
 setInterval(() => { if (ble && !ota) send('ping'); }, 20000);
 

@@ -20,6 +20,7 @@ void settings_bright(int pct);  /* the panel's full brightness, 10..100 */
 int settings_brightness(void);
 void debug_line(char *line);              /* a command line from the BLE debug link (queued for the debug task) */
 bool ble_debug_on(void);
+void ble_relaxed(void); /* the app's link: fewer, further apart packets (not for the iPhone's or a computer's) */
 int ble_debug_mtu(void); /* the debug link's ATT MTU: an update packet is at most this - 3 */
 void ble_app_phone(bool on);   /* the Pip app (Android) on the debug link is the phone: notifications, the actions back */
 void weather_load(void);        /* the last forecast from NVS */

@@ -79,6 +79,12 @@ static int64_t demo_next;
 
 static QueueHandle_t ble_lines; /* commands from the BLE link, run here rather than in the BLE host task */
 
+/* The status over Bluetooth: the app and the panel only show the battery, so they get a short line, every half minute
+   or when it changes - a full one each second cost both batteries. The developer page asks for all ("status full"). */
+static bool ble_full;
+static int ble_bat = -2, ble_ch;
+static int64_t ble_said;
+
 static void put(const char *s) /* to USB, and to the page over Bluetooth when it is there */
 {
     fputs(s, stdout), fflush(stdout);
@@ -93,7 +99,17 @@ void debug_line(char *line)
     if (ble_lines) xQueueSend(ble_lines, l, 0);
 }
 
-static void status(void)
+static void status_short(void)
+{
+    char s[40];
+    bool ch;
+    ble_bat = shell_battery_level(&ch), ble_ch = ch;
+    snprintf(s, sizeof s, "@S {\"bat\":%d,\"ch\":%d}\n", ble_bat, ble_ch);
+    ble_said = esp_timer_get_time();
+    ble_debug_send(s, (int)strlen(s));
+}
+
+static void status(bool usb, bool ble) /* the whole of it, to whoever wants it */
 {
     pip_info_t in;
     pip_get_info(&in);
@@ -118,7 +134,20 @@ static void status(void)
              p->after_mood, p->after_why, (long long)(p->after_until - p->last), p->rare_mood, (long long)(p->rare_at - p->last),
              p->unseen, p->stride, (long long)(p->woke_at ? p->last - p->woke_at : -1), p->pool, p->hold,
              (long long)(p->hold >= 0 ? p->last - p->hold_since : 0), fw, fw_mood, fw_react);
-    put(b);
+    if (usb) fputs(b, stdout), fflush(stdout);
+    if (ble) ble_debug_send(b, (int)strlen(b));
+}
+
+static void report(void) /* once a second: who is listening, and what they need */
+{
+    bool usb = usb_serial_jtag_is_connected(), ble = ble_debug_on();
+    if (!ble) ble_full = false, ble_bat = -2;
+    if (usb || (ble && ble_full)) status(usb, ble && ble_full);
+    if (ble && !ble_full) {
+        bool ch;
+        int bat = shell_battery_level(&ch);
+        if (ble_bat == -2 || bat != ble_bat || ch != ble_ch || esp_timer_get_time() - ble_said > 30000000LL) status_short();
+    }
 }
 
 static void hist_add(void)
@@ -243,6 +272,8 @@ static bool app_line(char *line)
         ble_app_phone(true);
         ui_lock(), phone_link(PHONE_ON, 0), ui_unlock();
         put("@A hello\n");
+        ble_relaxed();
+        ble_bat = -2; /* the battery at once */
         return true;
     }
     long long unix_s;
@@ -284,6 +315,11 @@ static void command(char *line)
     if (!strcmp(c, "config")) { config(); return; }
     if (!strcmp(c, "dicet")) { char t[96]; snprintf(t, sizeof t, "@D %s\n", apps_dice_timing()); put(t); return; }
     if (!strcmp(c, "stack")) { printf("stack: debug task %u bytes never used\n", (unsigned)uxTaskGetStackHighWaterMark(NULL)); return; }
+    if (!strcmp(c, "status")) { /* "status full": everything each second over Bluetooth too (the developer page) */
+        ble_full = n > 1 && !strcmp(arg[1], "full");
+        ble_bat = -2;
+        return;
+    }
     if (!strcmp(c, "pm")) { esp_pm_dump_locks(stdout); return; } /* who keeps the chip awake */
     if (!strcmp(c, "bat")) { if (n > 1 && !strcmp(arg[1], "clear")) batlog_clear(); batlog_dump(put); return; }
     ui_lock();
@@ -341,15 +377,17 @@ static void debug_task(void *arg)
     int64_t next_status = 0, next_hist = 0;
     for (;;) {
         uint8_t buf[64];
-        int r = usb_serial_jtag_read_bytes(buf, sizeof buf, pdMS_TO_TICKS(50));
+        static char bl[400];
+        bool cable = usb_serial_jtag_is_connected();
+        if (!cable && xQueueReceive(ble_lines, bl, pdMS_TO_TICKS(500))) command(bl);
+        int r = usb_serial_jtag_read_bytes(buf, sizeof buf, cable ? pdMS_TO_TICKS(50) : 0);
         for (int i = 0; i < r; i++) {
             if (buf[i] == '\n') line[len] = 0, command(line), len = 0;
             else if (len < (int)sizeof line - 1) line[len++] = (char)buf[i];
         }
-        static char bl[400];
         while (xQueueReceive(ble_lines, bl, 0)) command(bl);
         int64_t now = esp_timer_get_time();
-        if (now >= next_status) next_status = now + 1000000, ota_active() ? (void)0 : status(); /* quiet while updating */
+        if (now >= next_status) next_status = now + 1000000, ota_active() ? (void)0 : report(); /* quiet while updating */
         if (now >= next_hist && time(NULL) > 1735689600) { next_hist = now + 60000000; ui_lock(), hist_add(), ui_unlock(); }
         if (demo_s && now >= demo_next) { /* the show: one mood after another */
             demo_next = now + (int64_t)demo_s * 1000000;

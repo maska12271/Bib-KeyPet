@@ -203,7 +203,7 @@ $('usb').onclick = async () => {
         }
       } catch (e) { $('via').textContent = 'USB отключён'; }
     })();
-    setTimeout(() => { send('names'); send('tune'); }, 800);
+    setTimeout(() => { send('status full'); send('names'); send('tune'); }, 800);
   } catch (e) { if (e.name !== 'NotFoundError') $('via').textContent = 'USB: ' + e.message; }
 };
 $('bt').onclick = async () => {
@@ -227,7 +227,7 @@ $('bt').onclick = async () => {
     await tx.startNotifications();
     dev.addEventListener('gattserverdisconnected', () => { bt = null; $('via').textContent = 'Bluetooth потерян'; });
     $('via').textContent = 'Bluetooth';
-    send('names'); send('tune');
+    send('status full'); send('names'); send('tune');
   } catch (e) { $('via').textContent = 'Bluetooth: ' + e.message; }
 };
 

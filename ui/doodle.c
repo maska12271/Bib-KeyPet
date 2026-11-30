@@ -169,8 +169,12 @@ static float glyph(int icon, float x, float y)
         float r = hypotf(x, y), teeth = 30 + 9 * clamp01((cosf(8 * atan2f(y, x)) - 0.2f) * 2.5f);
         return fmaxf(r - teeth, -(r - 12));
     }
-    case ICON_FIND: /* a magnifying glass */
-        return fminf(ring(x + 7, y + 7, 20, 5), segment(x, y, 8, 8, 27, 27, 6.5f));
+    case ICON_FIND: { /* a phone, ringing */
+        float body = fminf(fabsf(box(x + 9, y, 16, 29, 7)) - 4, circle(x, y, -9, 18, 4));
+        float wave1 = fmaxf(ring(x - 6, y + 4, 17, 3.5f), -(x - 15));
+        float wave2 = fmaxf(ring(x - 6, y + 4, 30, 3.5f), -(x - 23));
+        return fminf(body, fminf(wave1, wave2));
+    }
     case ICON_WEATHER: { /* a sun peeping from behind a cloud */
         float sun = circle(x, y, 14, -14, 14);
         float cloud_ = fminf(fminf(circle(x, y, -18, 10, 16), circle(x, y, 2, 0, 20)), fminf(circle(x, y, 20, 12, 14), box(x, y - 16, 30, 9, 8)));

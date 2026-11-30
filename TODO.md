@@ -53,8 +53,8 @@ Now
 - [ ] «Найти Пипа» from the app, and «найти телефон» from Pip (S–M)
 
 Fixes
-- [ ] Battery drain: while the app is connected Pip sends its full debug status every second, which costs both
-  batteries (not measured). Send a short one, rarely (S)
+- [x] Battery drain: a short status every 30 s to the app and the panel; the microphone off with the screen (it kept
+  the chip from sleeping); fewer wakeups on the app's link (not yet measured)
 - [ ] Android calls do not reach Pip: call notifications are «ongoing», which the app skips (M)
 - [ ] Android music: Pip's controls work, but it gets no track name (S–M)
 - [ ] Measure battery life with the built-in battery log, before and after changes (S)
@@ -74,6 +74,10 @@ Games
 Boba and Biba
 - [ ] They notice each other nearby and react (M–L)
 - [ ] Send a feeling from one to the other (M)
+
+- [ ] Battery log in the app and the web panel: download it and show the drain (the device already keeps it) (S-M)
+- [ ] Firmware 1.6.0 is not published yet: with sleep now reached, USB stopped answering once (even the flasher).
+  Check on the board (restart it, cable and battery), then `python tools/publish.py`, commit, push
 
 ## Needs checking
 

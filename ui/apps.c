@@ -1313,7 +1313,7 @@ static void nz_open(lv_obj_t *scr)
 #define QS_TILE 60 /* a toggle, and its row */
 #define QS_TILE_Y 266
 enum { QS_BRIGHT, QS_VOL };
-enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_TILES };
+enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_FIND, QS_TILES };
 static const int qs_sleeps[] = {15, 30, 60, 120, 300, 0}; /* the panel's choices too; 0: never */
 static struct {
     lv_obj_t *fill[2], *icon[2], *tile[QS_TILES], *ink[QS_TILES], *caption, *clock;
@@ -1325,8 +1325,8 @@ static struct {
 
 static lv_obj_t *qs_glyph(lv_obj_t *parent, int glyph, int size, uint32_t color)
 {
-    static lv_draw_buf_t *bufs[8][2]; /* each glyph once, at the two sizes the panel uses */
-    lv_draw_buf_t **b = &bufs[(glyph - GLYPH_SETTINGS) & 7][size > 34];
+    static lv_draw_buf_t *bufs[9][2]; /* each glyph once, at the two sizes the panel uses; the last: the phone finder */
+    lv_draw_buf_t **b = &bufs[glyph == ICON_FIND ? 8 : (glyph - GLYPH_SETTINGS) & 7][size > 34];
     if (!*b && (*b = lv_draw_buf_create((uint32_t)size, (uint32_t)size, LV_COLOR_FORMAT_A8, 0)))
         doodle_icon_mask(glyph, (*b)->data, (int)(*b)->header.stride, size);
     lv_obj_t *img = lv_image_create(parent);
@@ -1407,6 +1407,7 @@ static void qs_tile_show(int t)
 static void qs_tap(lv_event_t *e)
 {
     int t = (int)(intptr_t)lv_event_get_user_data(e);
+    if (t == QS_FIND) { shell_open("find"); return; } /* «где телефон»: its own screen; back goes to Pip */
     if (t == QS_ECO) pip_eco(!pip_eco_on());
     else if (t == QS_VOICE) pip_feature(PIP_F_VOICE, !pip_feature_on(PIP_F_VOICE));
     else if (t == QS_NIGHT) apps_night(!night.on, night.from, night.to);
@@ -1421,7 +1422,7 @@ static void qs_tap(lv_event_t *e)
     }
     host.save();
     qs_tile_show(t);
-    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить", "Ночью"};
+    static const char *const what[QS_TILES] = {"Энергосбережение", "Сон через", "Голос Пипа", "Не беспокоить", "Ночью", ""};
     char hours[24];
     snprintf(hours, sizeof hours, "%02d:00\xE2\x80\x93%02d:00", night.from, night.to);
     qs_say(what[t], t == QS_SLEEP ? qs_sleep_text(pip_power_after(), false) : t == QS_NIGHT && night.on ? hours : qs_on(t) ? "вкл" : "выкл");
@@ -1511,9 +1512,9 @@ static void qs_open(lv_obj_t *scr)
         lv_obj_align(qs.icon[s], LV_ALIGN_BOTTOM_MID, 0, -16);
         qs_slider_show(s);
     }
-    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON};
+    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON, ICON_FIND};
     for (int t = 0; t < QS_TILES; t++) {
-        int cx = SCR / 2 + (t - 2) * 70; /* 70 px apart */
+        int cx = SCR / 2 - 170 + t * 68; /* six, 68 px apart */
         lv_obj_t *b = qs.tile[t] = th_box(scr, cx - QS_TILE / 2, QS_TILE_Y, QS_TILE, QS_TILE, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, well);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b, qs_tap, LV_EVENT_CLICKED, (void *)(intptr_t)t);
@@ -2964,8 +2965,6 @@ const app_t apps[] = {
     {.id = "remote", .name = "Пульт", .icon = ICON_REMOTE, .color = 0x5E5CE6, .open = phone_remote_open, .close = phone_remote_close,
      .button = phone_remote_button,
      .button_up = phone_remote_button_up, .imu = phone_remote_imu, .gyro = phone_remote_gyro, .awake = true},
-    {.id = "find", .name = "Где телефон", .icon = ICON_FIND, .color = 0xFF9F0A, .open = phone_find_open, .close = phone_find_close,
-     .button = phone_find_button, .awake = true},
     /* the games, listed by "games" and not in the menu */
     {.id = "ball", .name = "Шарик", .icon = ICON_GAME, .color = 0xDB34F2, .open = game_open, .close = game_close, .imu = game_imu,
      .button = game_button, .group = "games"},
@@ -2986,9 +2985,12 @@ const app_t apps[] = {
     /* the notifications: a flick right on Pip's face, or a banner */
     {.id = "notify", .name = "Уведомления", .icon = ICON_BELL, .color = 0xFF375F, .open = phone_notify_open, .close = phone_notify_close,
      .button = phone_notify_button, .vertical = true},
+    /* from the settings panel, not in the menu */
+    {.id = "find", .name = "Где телефон", .icon = ICON_FIND, .color = 0xFF9F0A, .open = phone_find_open, .close = phone_find_close,
+     .button = phone_find_button, .awake = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 9; /* the games (7), the settings and the notifications are not in the menu */
+const int app_count = app_total - 10; /* the games (7), the settings, the notifications and «где телефон» are not in the menu */
 
 void apps_init(void)
 {

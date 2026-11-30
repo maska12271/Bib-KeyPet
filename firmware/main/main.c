@@ -445,7 +445,9 @@ static void mic_task(void *arg)
     for (int k = 0;; k++) {
         if (k % 25 == 0) { /* twice a second: does anyone listen? (Pip's breath and bangs, the noise meter) */
             ui_lock();
-            bool want = pip_mic_wanted() || !strcmp(shell_where(), "noise");
+            /* only while he is looked at: an open microphone keeps the I2S running, and with it the chip never
+               light-sleeps (the speaker's side is shut then too, audio_task). The noise meter holds the screen on */
+            bool want = (pip_mic_wanted() && panel_want > 0) || !strcmp(shell_where(), "noise");
             ui_unlock();
             if (want != open) {
                 if (want) open = esp_codec_dev_open(mic, &fs) == ESP_CODEC_DEV_OK, esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);
@@ -472,13 +474,19 @@ static void audio_task(void *arg)
     xTaskCreate(mic_task, "mic", 3072, NULL, 4, NULL); /* after the speaker: it set up the I2S both share */
     static int16_t buf[256];
     bool open = true;
+    bool clocked = false; /* opening the mic starts our channel too, for its clock, and nothing stops it again */
     int level = 70;
     for (;;) {
+        if (mic_on()) clocked = true;
         int want = voice_shouting() ? 90 : 70; /* louder while Pip calls to be found */
         if (open && want != level) level = want, esp_codec_dev_set_out_vol(spk, level);
         if (!voice_busy()) {
-            /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut) */
-            if (open && !panel_want && !mic_on()) esp_codec_dev_close(spk), open = false;
+            /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut).
+               The channel the mic left running is ours to shut: open and close it */
+            if ((open || clocked) && !panel_want && !mic_on()) {
+                if (!open) esp_codec_dev_open(spk, &fs);
+                esp_codec_dev_close(spk), open = clocked = false;
+            }
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
