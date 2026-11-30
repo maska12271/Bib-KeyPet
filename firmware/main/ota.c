@@ -4,7 +4,8 @@
                                         "@O resend <offset>" after a gap
      all in: checked (SHA-256, a keypet image), then written to the spare slot -> "@O flash <percent>" (each) ... "@O done",
      restart. "ota abort" stops; "ota info" -> "@O info <version> <build id>".
-   The whole image waits in PSRAM, so the flash is only touched once it is complete and right. With rollback on, a new
+   The whole image waits in PSRAM, in 64 KB pieces (with ~2.4 MB free there, one block for the ~1.8 MB image was often
+   not to be had), so the flash is only touched once it is complete and right. With rollback on, a new
    version that does not come up is replaced by the one before (main.c marks it good after a while). */
 #include "board.h"
 #include "esp_app_desc.h"
@@ -25,9 +26,11 @@
 static const char *TAG = "ota";
 #define ACK_EVERY 8192
 #define IDLE_MS 20000
+#define PIECE 65536u /* a whole number of the 4 KB flash writes */
+#define PIECES (4 * 1024 * 1024 / PIECE)
 
 static struct {
-    uint8_t *buf;
+    uint8_t *piece[PIECES]; /* the image */
     uint32_t size, got;
     uint8_t sha[32];
     volatile bool receiving, gap, abort, busy; /* busy: from begin until restart or failure */
@@ -57,12 +60,29 @@ static void screen(int step, int pct) /* step 1: receiving, 2: installing */
     ui_unlock();
 }
 
+static void drop(void)
+{
+    for (unsigned i = 0; i < PIECES; i++) free(ota.piece[i]), ota.piece[i] = NULL;
+}
+
+static bool reserve(uint32_t size)
+{
+    for (uint32_t at = 0; at < size; at += PIECE)
+        if (!(ota.piece[at / PIECE] = heap_caps_malloc(size - at < PIECE ? size - at : PIECE, MALLOC_CAP_SPIRAM))) {
+            ESP_LOGW(TAG, "no room for %u bytes of PSRAM: %u in, %u free", (unsigned)size, (unsigned)at,
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+            drop();
+            return false;
+        }
+    return true;
+}
+
 static void finish_failed(const char *why)
 {
     ESP_LOGW(TAG, "update failed: %s", why);
     say("@O error %s", why);
     ota.receiving = false;
-    free(ota.buf), ota.buf = NULL;
+    drop();
     ui_lock();
     shell_updating_end();
     ui_unlock();
@@ -81,9 +101,15 @@ static bool is_keypet(const uint8_t *b, uint32_t n)
 static const char *install(void) /* NULL: done; else why not */
 {
     uint8_t sha[32];
-    mbedtls_sha256(ota.buf, ota.size, sha, 0);
+    mbedtls_sha256_context c;
+    mbedtls_sha256_init(&c);
+    mbedtls_sha256_starts(&c, 0);
+    for (uint32_t at = 0; at < ota.size; at += PIECE)
+        mbedtls_sha256_update(&c, ota.piece[at / PIECE], ota.size - at < PIECE ? ota.size - at : PIECE);
+    mbedtls_sha256_finish(&c, sha);
+    mbedtls_sha256_free(&c);
     if (memcmp(sha, ota.sha, 32)) return "damaged";
-    if (!is_keypet(ota.buf, ota.size)) return "not-pip";
+    if (!is_keypet(ota.piece[0], ota.size)) return "not-pip"; /* the description is at the start */
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     if (!slot || ota.size > slot->size) return "too-big";
     screen(2, 0);
@@ -92,7 +118,7 @@ static const char *install(void) /* NULL: done; else why not */
     if (esp_ota_begin(slot, ota.size, &h) != ESP_OK) return "flash";
     for (uint32_t at = 0, last = 0; at < ota.size;) {
         uint32_t k = ota.size - at < 4096 ? ota.size - at : 4096;
-        if (esp_ota_write(h, ota.buf + at, k) != ESP_OK) { esp_ota_abort(h); return "flash"; }
+        if (esp_ota_write(h, ota.piece[at / PIECE] + at % PIECE, k) != ESP_OK) { esp_ota_abort(h); return "flash"; }
         at += k;
         uint32_t pct = (uint32_t)((uint64_t)at * 100 / ota.size);
         if (pct != last) last = pct, say("@O flash %u", (unsigned)pct), screen(2, (int)pct); /* every percent */
@@ -153,8 +179,7 @@ static void begin(const char *args)
     int pct = shell_battery_level(&charging);
     if (!charging && pct >= 0 && pct < 30) { say("@O error battery"); return; }
     if (size < 100000 || size > 4 * 1024 * 1024) { say("@O error too-big"); return; }
-    ota.buf = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
-    if (!ota.buf) { say("@O error memory"); return; }
+    if (!reserve(size)) { say("@O error memory"); return; }
     ota.size = size, ota.got = 0, ota.gap = ota.abort = false;
     ota.last_data = esp_timer_get_time();
     ota.busy = ota.receiving = true;
@@ -184,7 +209,11 @@ void ota_data(const uint8_t *d, int n) /* from the Bluetooth host task: only cop
         return;
     }
     if (k > ota.size - at) k = ota.size - at;
-    memcpy(ota.buf + at, d + 4, k);
+    for (uint32_t done = 0; done < k;) { /* a packet may straddle two pieces */
+        uint32_t to = at + done, part = PIECE - to % PIECE < k - done ? PIECE - to % PIECE : k - done;
+        memcpy(ota.piece[to / PIECE] + to % PIECE, d + 4 + done, part);
+        done += part;
+    }
     ota.got = at + k;
     if (ota.task && (ota.got % ACK_EVERY < k || ota.got == ota.size)) xTaskNotifyGive(ota.task);
 }

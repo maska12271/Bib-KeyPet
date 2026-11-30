@@ -3,8 +3,12 @@ package com.maska12271.pip
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,7 +64,8 @@ class PipNotifications : NotificationListenerService() {
             } catch (_: SecurityException) {}
         }
 
-        /** Every app to choose from: [{pkg, name, on, seen}], the ones that have notified first. Not on the main thread. */
+        /** Every app to choose from: [{pkg, name, on, seen, category, icon}], the ones that have notified first. Not on
+         *  the main thread. */
         fun apps(ctx: Context): List<Map<String, Any>> {
             val pm = ctx.packageManager
             val launchable = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -69,8 +74,61 @@ class PipNotifications : NotificationListenerService() {
             val seen = set(ctx, "seen") + (active ?: emptyList())
             val off = muted(ctx)
             return (launchable + seen + off).distinct().filter { it != ctx.packageName }.map { pkg ->
-                mapOf("pkg" to pkg, "name" to label(ctx, pkg), "on" to (pkg !in off), "seen" to (pkg in seen))
+                val app = mutableMapOf<String, Any>("pkg" to pkg, "name" to label(ctx, pkg), "on" to (pkg !in off),
+                    "seen" to (pkg in seen), "category" to category(ctx, pkg))
+                icon(ctx, pkg)?.let { app["icon"] = it }
+                app
             }.sortedWith(compareBy({ it["seen"] != true }, { (it["name"] as String).lowercase() }))
+        }
+
+        // ---- the picker's groups. Many apps do not say what they are, and some say it loosely: the common ones are told
+        // by a word in their package name first (a whole part of it for the short, ambiguous words), then Android's own
+        private val words = listOf(
+            "Общение" to listOf("whatsapp", "telegram", "securesms", "viber", "discord", "orca", "messaging", "messenger",
+                "=mms", "dialer", "incallui", "telecom", "contacts", "skype", "=tencent", "=gm", "mail", "outlook"),
+            "Соцсети" to listOf("instagram", "facebook", "twitter", "musically", "=trill", "snapchat", "reddit", "vkontakte",
+                "linkedin", "pinterest", "=barcelona", "bereal", "tumblr"),
+            "Деньги" to listOf("bank", "wallet", "paypal", "revolut", "transferwise", "=lhv", "=seb", "swedbank", "smartid",
+                "smart_id", "sber", "tinkoff", "binance", "walletnfcrel"),
+            "Покупки и доставка" to listOf("=mshop", "shopping", "=eats", "aliexpress", "alibaba", "ebay", "einnovation", "zzkko",
+                "wolt", "glovo", "delivery", "=ozon", "wildberries", "=olx", "vinted", "omniva", "dpd", "smartpost"),
+            "Работа и учёба" to listOf("slack", "teams", "zoom", "meetings", "calendar", "=docs", "notion", "trello",
+                "classroom", "office", "jira", "keep", "duolingo", "github"),
+            "Музыка и видео" to listOf("spotify", "youtube", "netflix", "music", "video", "soundcloud", "deezer", "twitch",
+                "podcast"),
+            "Карты и поездки" to listOf("maps", "waze", "=ubercab", "mtakso", "taxi", "booking", "airbnb", "ryanair", "airline",
+                "transport"),
+        )
+
+        private fun category(ctx: Context, pkg: String): String {
+            val own = try { ctx.packageManager.getApplicationInfo(pkg, 0).category } catch (_: Exception) { -1 }
+            if (own == ApplicationInfo.CATEGORY_GAME) return "Игры"
+            val parts = pkg.lowercase().split('.')
+            words.firstOrNull { (_, list) ->
+                list.any { w -> if (w.startsWith("=")) w.drop(1) in parts else parts.any { w in it } }
+            }?.let { return it.first }
+            return when (own) {
+                ApplicationInfo.CATEGORY_SOCIAL -> "Соцсети"
+                ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO -> "Музыка и видео"
+                ApplicationInfo.CATEGORY_MAPS -> "Карты и поездки"
+                ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Работа и учёба"
+                else -> "Другое"
+            }
+        }
+
+        private const val ICON_PX = 96
+
+        private fun icon(ctx: Context, pkg: String): ByteArray? = try {
+            val d = ctx.packageManager.getApplicationIcon(pkg)
+            val b = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, ICON_PX, ICON_PX)
+            d.draw(Canvas(b))
+            val out = ByteArrayOutputStream()
+            b.compress(Bitmap.CompressFormat.PNG, 100, out)
+            b.recycle()
+            out.toByteArray()
+        } catch (_: Exception) {
+            null
         }
 
         private fun label(ctx: Context, pkg: String): String = try {

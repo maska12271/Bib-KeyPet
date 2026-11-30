@@ -49,6 +49,8 @@ pet_tune_t pet_tune = {
     .meet_like = 50, .meet_shy = 0.3f, .meet_wary = 0.5f, .meet_rude = 2,
     .full_line = 0.85f, .disgust_s = 120, .play_tired = 0.15f, .play_bored = 0.3f,
     .rewake_min = 5,
+    .near_room = -80, .near_close = -60, .near_touch = -40, .near_gone_s = 60, .near_apart_h = 8,
+    .after_friend = 120, .after_parted = 90, .after_feeling = 60,
 };
 
 #define K(n, lo, hi) {#n, &pet_tune.n, lo, hi}
@@ -62,6 +64,8 @@ const pet_knob_t pet_knobs[] = {
     K(loud_db, 50, 110), K(loud_jump, 5, 50), K(shock_db, 60, 120), K(flood_n, 2, 8), K(flood_s, 5, 120),
     K(furious, 2, 20), K(rage, 3, 25), K(swear, 4, 30), K(meet_like, -50, 150), K(meet_shy, 0, 1), K(meet_wary, 0, 1), K(meet_rude, 0, 6),
     K(full_line, 0.5f, 1), K(disgust_s, 10, 600), K(play_tired, 0, 0.5f), K(play_bored, 0, 1), K(rewake_min, 0, 30),
+    K(near_room, -100, -30), K(near_close, -90, -20), K(near_touch, -80, -10), K(near_gone_s, 10, 600), K(near_apart_h, 0.5f, 48),
+    K(after_friend, 0, 900), K(after_parted, 0, 900), K(after_feeling, 0, 900),
 };
 #undef K
 const int pet_knob_count = sizeof pet_knobs / sizeof pet_knobs[0];
@@ -192,6 +196,15 @@ int pet_event(pet_t *p, int ev)
     case PET_RECORD: return after(p, PIP_AMAZED, k->after_record, PET_AFTER_RECORD);
     case PET_FRIGHT: after(p, PIP_AFRAID, k->after_fright, PET_AFTER_FRIGHT); return -1;
     case PET_FLOOD: return after(p, PIP_DISMAYED, k->after_flood, PET_AFTER_FLOOD);
+    case PET_FRIEND_HI: case PET_FRIEND_HI_LONG: /* company: a little love and fun, glad for a while */
+        p->love = clamp01(p->love + 0.1f), p->fun = clamp01(p->fun + 0.1f);
+        if (p->asleep) return -1;
+        after(p, PIP_HAPPY, k->after_friend, PET_AFTER_FRIEND);
+        return ev == PET_FRIEND_HI_LONG ? PIP_LOVE : PIP_HAPPY;
+    case PET_FRIEND_BYE:
+        if (p->asleep) return -1;
+        after(p, PIP_LONELY, k->after_parted, PET_AFTER_PARTED);
+        return PIP_SAD;
     case PET_FED_UP: {
         int m = p->annoy < k->furious ? PIP_ANGRY : p->annoy < k->rage ? PIP_FURIOUS : p->annoy < k->swear ? PIP_RAGE : PIP_SWEARING;
         after(p, PIP_ANNOYED, k->after_fed_up, PET_AFTER_FED_UP); /* it takes a minute to calm down */
@@ -199,6 +212,12 @@ int pet_event(pet_t *p, int ev)
     }
     }
     return -1;
+}
+
+void pet_feeling(pet_t *p, int mood)
+{
+    p->love = clamp01(p->love + 0.05f);
+    if (!p->asleep) after(p, mood, pet_tune.after_feeling, PET_AFTER_FEELING);
 }
 
 int pet_meet(const pet_t *p, int roll)
@@ -304,7 +323,12 @@ int pet_mood_why(const pet_t *p, int tz_min, pet_why_t *why)
 #undef HELD
     if ((hour >= 22 || hour < 6) && p->energy < 0.5f) return out(why, PET_WHY_NIGHT, 0, p->energy, hold, PIP_SLEEPY);
 
-    /* what he is doing: still waking up, out on a walk, on the charger */
+    /* what he is doing: with the other Pip, still waking up, out on a walk, on the charger */
+    if (p->near >= PET_NEAR_ROOM) {
+        static const uint8_t room[3] = {PIP_HAPPY, PIP_CONTENT, PIP_CHEEKY}, close[3] = {PIP_SHY, PIP_LOVE, PIP_CONTENT};
+        int m = p->near == PET_NEAR_TOUCH ? PIP_LOVE : p->near == PET_NEAR_CLOSE ? close[slot % 3] : room[slot % 3];
+        return out(why, PET_WHY_SITU, PET_SITU_FRIEND, p->near, hold, m);
+    }
     if (p->woke_at && now - p->woke_at < (int64_t)(k->waking_min * 60)) return out(why, PET_WHY_SITU, PET_SITU_WAKING, 0, hold, PIP_SLEEPY);
     if (p->stride > k->walk_now) return out(why, PET_WHY_SITU, PET_SITU_WALK, p->stride, hold, slot % 2 ? PIP_AMAZED : PIP_CURIOUS);
     if (p->charging && now - p->charge_since > 60) return out(why, PET_WHY_SITU, PET_SITU_CHARGE, 0, hold, PIP_COMFY);

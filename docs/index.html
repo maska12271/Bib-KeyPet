@@ -105,6 +105,17 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .cities:empty{display:none}
 .cities button{justify-content:flex-start;text-align:left;flex-direction:column;align-items:flex-start;gap:0;min-height:0;padding:9px 12px}
 .cities button small{color:var(--dim);font-weight:400;font-size:13px}
+.items,.towns{list-style:none;margin:0;padding:0}
+.items li,.towns li{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.items input{width:22px;height:22px;flex:none;accent-color:var(--acc);margin:0}
+.items span,.towns div{flex:1;min-width:0;overflow-wrap:anywhere}
+.items li.done span{color:var(--dim);text-decoration:line-through}
+.items:empty,.towns:empty,.chips:empty{display:none}
+.towns small{display:block;color:var(--dim);font-size:13px}
+.x{min-height:36px;min-width:36px;padding:0;background:none;border:0;color:var(--dim);flex:none}
+.chips button.on{border-color:var(--acc);color:var(--acc)}
+.add{display:flex;gap:10px}
+.add input{flex:1;min-width:0}
 .news{margin:4px 0 0;padding-left:18px;font-size:14px}
 .news li{margin:2px 0}
 .pstep{display:grid;gap:6px}
@@ -187,13 +198,41 @@ details p{margin:8px 0 0}
 
         <div class="card">
           <h3>Погода</h3>
-          <div><label for="city">Город</label>
+          <ul class="towns" id="towns"></ul>
+          <div id="cityBox"><label for="city">Добавить город (до трёх)</label>
             <input type="text" id="city" placeholder="Начни писать название" autocomplete="off" enterkeyhint="search"></div>
           <div class="cities" id="cities"></div>
           <p class="muted" id="wx">Выбери город: прогноз уйдёт в приложение «Погода» на брелоке.</p>
           <div class="row"><button id="wxRefresh" hidden>Обновить прогноз</button><span class="saved" id="wxSent">Отправлено на брелок</span></div>
           <p class="muted" style="font-size:12px">Прогноз <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
-            приходит на брелок, когда эта страница к нему подключена. Сервису уходят только координаты выбранного города.</p>
+            приходит на брелок, когда эта страница к нему подключена. Сервису уходят только координаты выбранных городов.
+            На брелоке города листаются свайпом в сторону.</p>
+        </div>
+
+        <div class="card">
+          <h3>Списки</h3>
+          <div class="row chips" id="listTabs"></div>
+          <div class="add" id="listAdd" hidden><input type="text" id="itemText" placeholder="Купить, сделать…" autocomplete="off"
+              enterkeyhint="done" aria-label="Новая строка"><button id="itemAdd">Добавить</button></div>
+          <ul class="items" id="items"></ul>
+          <div class="row" id="listTools" hidden><button id="listClear">Убрать отмеченные</button><button id="listDelete">Удалить список</button></div>
+          <div class="add" id="listNewBox"><input type="text" id="listName" placeholder="Покупки, дела…" autocomplete="off"
+              enterkeyhint="done" aria-label="Название нового списка"><button id="listNew">Новый список</button></div>
+          <p class="muted" style="font-size:12px">До трёх списков и 60 строк. Отмечать можно здесь и на брелоке (приложение «Список»,
+            другой список — свайпом в сторону). Списки хранятся в этом браузере и заменяют на брелоке те, что там были.</p>
+        </div>
+
+        <div class="card">
+          <h3>Найти брелок</h3>
+          <p class="muted">Пип запищит на полной громкости и замигает, пока его не тронут (не дольше минуты).</p>
+          <div class="row"><button id="find">Позвать Пипа</button><span class="saved" id="found">Нашёлся!</span></div>
+        </div>
+
+        <div class="card" id="friendCard" hidden>
+          <h3>Друг</h3>
+          <p id="friendName" style="margin:0"></p>
+          <div class="row" id="friendTools"><button id="friendForget">Забыть друга</button></div>
+          <p class="muted" id="friendNote"></p>
         </div>
 
         <div class="card">
@@ -291,6 +330,7 @@ const FEATS = [
   [3, 'Звук', 'Пип пищит, мурчит и ворчит'],
   [4, 'Зарядка = еда', 'на зарядке радуется и наедается'],
   [6, 'Громкие звуки', 'хлопок рядом его пугает'],
+  [7, 'Друг рядом', 'замечает второго Пипа и получает от него чувства (Bluetooth)'],
 ];
 /* the cable only on a computer: a phone (Bluefy on the iPhone, Chrome on Android) gets Bluetooth only */
 const desktop = 'serial' in navigator && !(navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
@@ -319,7 +359,14 @@ function bleWrite(chr, data) {
   bleq = p.catch(() => {});
   return p;
 }
-async function send(c) {
+/* one line at a time: the pieces of two long ones must not mix */
+let sq = Promise.resolve();
+function send(c) {
+  const p = sq.then(() => sendNow(c));
+  sq = p.catch(() => {});
+  return p;
+}
+async function sendNow(c) {
   const data = enc.encode(c + '\n');
   if (port && port.writable) { const w = port.writable.getWriter(); await w.write(data); w.releaseLock(); }
   else if (ble) { /* in pieces the link takes (Pip joins them into the line); 20 bytes until it has said its size */
@@ -334,6 +381,7 @@ function onLine(l) {
     const s = JSON.parse(l.slice(3));
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
+  else if (l.startsWith('@A ')) answer(l.slice(3).trim().split(' '));
   else if (l.startsWith('@B ') && batRows) {
     if (l === '@B end') { batShow(batRows); batRows = null; }
     else batRows.push(l.slice(3).split(' ').map(Number));
@@ -373,7 +421,7 @@ async function openPort(p) {
   try { await port.setSignals({dataTerminalReady: false, requestToSend: false}); } catch (e) {}
   readLoop();
   state('По кабелю', true);
-  wxSent = false;
+  greeted = false;
   /* opening the port may reset the keychain: ask until it answers (it boots in ~4 s) */
   cfg = null;
   const ask = setInterval(() => { if (cfg || !port) clearInterval(ask); else send('config'); }, 1000);
@@ -427,7 +475,7 @@ async function connectBle(all) {
       otaInfo();
     });
     state('По Bluetooth', true);
-    wxSent = false;
+    greeted = false;
     send('config');
   } catch (e) { if (e.name !== 'NotFoundError') state('Bluetooth: ' + e.message, false); }
 }
@@ -448,9 +496,10 @@ function fill() {
   $('privacy').value = cfg.privacy;
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
+  friendShow();
   ready(true);
   otaInfo();
-  if (!wxSent) { wxSent = true; weather(false); } /* the forecast on every connection */
+  if (!greeted) { greeted = true; listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
 }
 function showBtName(name) {
   $('btname').value = name;
@@ -465,8 +514,11 @@ $('btname').oninput = e => {
 };
 $('saveBt').onclick = () => {
   const name = $('btname').value.replace(/["\\|\n\r]/g, '').trim() || 'Pip';
+  const kept = localStorage.getItem(listKey());
   send('btname ' + name);
   showBtName(name);
+  if (cfg) cfg.btname = name;
+  if (kept) localStorage.setItem(listKey(), kept); /* the lists stay with the keychain under its new name */
   $('savedBt').classList.add('show');
   setTimeout(() => $('savedBt').classList.remove('show'), 1500);
 };
@@ -566,8 +618,19 @@ $('tabs').onclick = e => { if (e.target.dataset.tab) showTab(e.target.dataset.ta
 $('fresh').onclick = e => { e.preventDefault(); document.body.classList.add('fresh'); showTab('flash'); }; /* a keychain with no Pip on it yet */
 
 /* ---------- weather (Open-Meteo: free, no account; the same line the Android app sends, ui/weather.h) ---------- */
-let wxSent = false, typing = null, asked = 0;
-const savedCity = () => JSON.parse(localStorage.getItem('pip.city') || 'null');
+let greeted = false, typing = null, asked = 0;
+const MAX_TOWNS = 3;
+/* the towns kept here: {name, lat, lon, at, line, text}; null: never picked in this browser, so Pip's are left alone */
+function towns() {
+  const kept = localStorage.getItem('pip.cities');
+  if (kept) return JSON.parse(kept);
+  const one = JSON.parse(localStorage.getItem('pip.city') || 'null'); /* the one town of the page before */
+  if (!one) return null;
+  const list = [{at: 0, ...one, ...JSON.parse(localStorage.getItem('pip.wx') || '{}')}];
+  keepTowns(list);
+  return list;
+}
+function keepTowns(list) { localStorage.setItem('pip.cities', JSON.stringify(list)); }
 function wxLine(j, city) {
   const r = Math.round, cur = j.current, d = j.daily, h = j.hourly;
   const local = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000); /* as Pip counts days */
@@ -582,36 +645,51 @@ function wxLine(j, city) {
           text: `${t}°, сегодня ${r(d.temperature_2m_min[0])}°…${r(d.temperature_2m_max[0])}°`};
 }
 function wxShow() {
-  const c = savedCity(), kept = JSON.parse(localStorage.getItem('pip.wx') || 'null');
-  $('wxRefresh').hidden = !c;
-  if (!c) return;
-  if (document.activeElement !== $('city')) $('city').value = c.name;
-  if (kept) $('wx').textContent = `${c.name}: ${kept.text} · обновлено ${new Date(kept.at).toTimeString().slice(0, 5)}`;
+  const list = towns() || [];
+  $('wxRefresh').hidden = !list.length;
+  $('cityBox').hidden = list.length >= MAX_TOWNS;
+  $('towns').replaceChildren(...list.map((c, i) => {
+    const li = document.createElement('li'), d = document.createElement('div'), small = document.createElement('small'), x = document.createElement('button');
+    small.textContent = c.text ? `${c.text} · обновлено ${new Date(c.at).toTimeString().slice(0, 5)}` : 'загружается…';
+    d.append(c.name, small);
+    x.className = 'x';
+    x.textContent = '✕';
+    x.setAttribute('aria-label', 'Убрать ' + c.name);
+    x.onclick = () => { const now = towns(); now.splice(i, 1); keepTowns(now); wxShow(); wxSend(); };
+    li.append(d, x);
+    return li;
+  }));
+  $('wx').hidden = list.length > 0;
+}
+/* the forecasts to Pip, the towns in their order */
+async function wxSend() {
+  const list = towns();
+  if (!list || !(port || ble)) return;
+  const lines = list.map(c => c.line).filter(Boolean);
+  if (list.length && !lines.length) return; /* not fetched yet */
+  for (const [i, line] of lines.entries()) await send(`weather${i ? i + 1 : ''} ${line}`);
+  await send('wxcount ' + lines.length);
+  $('wxSent').classList.add('show');
+  setTimeout(() => $('wxSent').classList.remove('show'), 1500);
 }
 /* a forecast younger than an hour is sent as it is; then to Pip if linked */
 async function weather(force) {
-  const c = savedCity();
-  if (!c) return;
-  let kept = JSON.parse(localStorage.getItem('pip.wx') || 'null');
-  if (force || !kept || Date.now() - kept.at > 3600e3) {
+  let failed = false;
+  for (const c of towns() || []) {
+    if (!force && c.line && Date.now() - c.at <= 3600e3) continue;
     try {
       const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto&forecast_days=3` +
         '&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day' +
         '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max');
       if (!res.ok) throw new Error(res.status);
-      kept = {at: Date.now(), ...wxLine(await res.json(), c.name)};
-      localStorage.setItem('pip.wx', JSON.stringify(kept));
-    } catch (e) {
-      $('wx').textContent = 'Не получилось загрузить прогноз: проверь интернет.';
-      if (!kept) return;
-    }
+      const got = {at: Date.now(), ...wxLine(await res.json(), c.name)};
+      const now = towns(), at = now.findIndex(t => t.lat === c.lat && t.lon === c.lon); /* it may have been removed meanwhile */
+      if (at >= 0) { Object.assign(now[at], got); keepTowns(now); }
+    } catch (e) { failed = true; }
   }
   wxShow();
-  if (port || ble) {
-    await send('weather ' + kept.line);
-    $('wxSent').classList.add('show');
-    setTimeout(() => $('wxSent').classList.remove('show'), 1500);
-  }
+  if (failed) { $('wx').textContent = 'Не получилось загрузить прогноз: проверь интернет.'; $('wx').hidden = false; }
+  await wxSend();
 }
 async function findCities(q) {
   const me = ++asked;
@@ -620,19 +698,22 @@ async function findCities(q) {
     list = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=' + encodeURIComponent(q))).json()).results || [];
   } catch (e) { list = null; }
   if (me !== asked) return; /* only the newest search counts */
+  $('wx').textContent = '';
+  $('wx').hidden = false;
   $('cities').replaceChildren(...(list || []).map(c => {
     const b = document.createElement('button'), small = document.createElement('small');
     b.type = 'button';
     b.append(c.name, small);
     small.textContent = [c.admin1, c.country].filter(Boolean).join(', ');
     b.onclick = () => {
-      localStorage.setItem('pip.city', JSON.stringify({name: c.name, lat: c.latitude, lon: c.longitude}));
-      localStorage.removeItem('pip.wx');
-      $('city').value = c.name;
+      const list = towns() || [];
+      if (list.length < MAX_TOWNS && !list.some(t => t.lat === c.latitude && t.lon === c.longitude))
+        keepTowns([...list, {name: c.name, lat: c.latitude, lon: c.longitude, at: 0}]);
+      $('city').value = '';
       $('city').blur();
       $('cities').replaceChildren();
-      $('wx').textContent = 'Загружаю прогноз…';
-      weather(true);
+      wxShow();
+      weather(false);
     };
     return b;
   }));
@@ -647,6 +728,132 @@ $('city').oninput = e => { /* searches a moment after the last letter */
 };
 $('wxRefresh').onclick = () => weather(true);
 wxShow();
+
+/* a button for something not undone: the first tap asks, the second (within 4 s) does it */
+function sure(button, ask, act) {
+  const label = button.textContent;
+  let timer = 0;
+  const back = () => { clearTimeout(timer); timer = 0; button.textContent = label; };
+  button.onclick = () => {
+    if (timer) { back(); act(); return; }
+    button.textContent = ask;
+    timer = setTimeout(back, 4000);
+  };
+}
+
+/* ---------- «Найти Пипа»: he squeaks and blinks until touched ("@A found") or a minute ---------- */
+let finding = 0;
+function findShow(on) {
+  clearTimeout(finding);
+  finding = on ? setTimeout(() => findShow(false), 60000) : 0;
+  $('find').textContent = on ? 'Пип пищит — остановить' : 'Позвать Пипа';
+}
+$('find').onclick = () => { send(finding ? 'find stop' : 'find'); findShow(!finding); };
+
+/* ---------- the other Pip (ui/friend.c): introduced on the keychains, forgotten from here too ---------- */
+function friendShow() {
+  const has = typeof cfg.friend === 'string'; /* an older firmware does not say */
+  $('friendCard').hidden = !has;
+  if (!has) return;
+  const name = cfg.friend;
+  $('friendName').textContent = name ? 'Познакомлен с ' + name : 'Пока ни с кем не познакомлен.';
+  $('friendTools').hidden = !name;
+  $('friendNote').textContent = name
+    ? 'Чтобы завести нового: забудь друга на обоих брелоках, потом открой «Друг» в меню каждого.'
+    : 'Открой в меню «Друг» на обоих брелоках, положи их рядом, нажми «Познакомить», потом «Да».';
+}
+sure($('friendForget'), 'Точно забыть?', async () => { await send('friend forget'); await send('config'); });
+
+/* ---------- «Список» (ui/todo.h): up to three named lists, sent whole; Pip's ticks come back ----------
+   Kept in this browser for each keychain (by its name). Nothing is sent for a keychain with no lists made here, so the
+   ones the Android app gave it stay. */
+let listShown = 0;
+function listKey() { return 'pip.lists.' + (cfg && cfg.btname || localStorage.getItem('pip.btname') || 'Pip'); }
+function book() { return JSON.parse(localStorage.getItem(listKey()) || 'null') || {next: 1, lists: []}; }
+function hasBook() { return localStorage.getItem(listKey()) !== null; }
+function keepBook(b) { localStorage.setItem(listKey(), JSON.stringify(b)); listShow(); sendLists(); }
+function cut(text, max) { /* whole letters within the bytes Pip keeps, on one line */
+  let out = '';
+  for (const ch of text.replace(/[\r\n]+/g, ' ')) {
+    if (bytes(out + ch) > max) break;
+    out += ch;
+  }
+  return out;
+}
+async function sendLists() {
+  if (!(port || ble) || !hasBook()) return;
+  const lines = ['list begin'];
+  for (const l of book().lists) {
+    lines.push('list name ' + cut(l.name, 39));
+    for (const i of l.items) lines.push(`list item ${i.id} ${i.done ? 1 : 0} ${cut(i.text, 63)}`);
+  }
+  lines.push('list end');
+  await Promise.all(lines.map(send)); /* queued together: a second change cannot cut in half-way */
+}
+/* on connecting: first what was ticked on Pip meanwhile, then the lists */
+function listConnected() { if (hasBook()) send('list ticks'); }
+function answer(p) { /* "@A <what> [id]" from Pip */
+  if (p[0] === 'found') {
+    findShow(false);
+    $('found').classList.add('show');
+    setTimeout(() => $('found').classList.remove('show'), 3000);
+  } else if ((p[0] === 'list_done' || p[0] === 'list_undone') && hasBook()) {
+    const b = book(), item = b.lists.flatMap(l => l.items).find(i => i.id === +p[1]);
+    if (item) { item.done = p[0] === 'list_done'; localStorage.setItem(listKey(), JSON.stringify(b)); listShow(); }
+    send('list seen ' + p[1]);
+  } else if (p[0] === 'list_ticks_end') sendLists();
+}
+function change(act) { const b = book(); act(b, b.lists[listShown]); keepBook(b); }
+function listShow() {
+  const b = book();
+  listShown = Math.max(0, Math.min(listShown, b.lists.length - 1));
+  const l = b.lists[listShown];
+  $('listTabs').replaceChildren(...b.lists.map((x, i) => {
+    const t = document.createElement('button');
+    t.textContent = x.name;
+    t.className = i === listShown ? 'on' : '';
+    t.onclick = () => { listShown = i; listShow(); };
+    return t;
+  }));
+  $('listAdd').hidden = $('listTools').hidden = !l;
+  $('listNewBox').hidden = b.lists.length >= 3;
+  $('items').replaceChildren(...(l ? l.items : []).map(item => {
+    const li = document.createElement('li'), tick = document.createElement('input'), text = document.createElement('span'), x = document.createElement('button');
+    li.className = item.done ? 'done' : '';
+    tick.type = 'checkbox';
+    tick.checked = item.done;
+    tick.setAttribute('aria-label', item.text);
+    tick.onchange = () => change((_, now) => now.items.find(i => i.id === item.id).done = tick.checked);
+    text.textContent = item.text;
+    x.className = 'x';
+    x.textContent = '✕';
+    x.setAttribute('aria-label', 'Убрать ' + item.text);
+    x.onclick = () => change((_, now) => now.items = now.items.filter(i => i.id !== item.id));
+    li.append(tick, text, x);
+    return li;
+  }));
+}
+function addItem() {
+  const text = $('itemText').value.trim();
+  if (!text || book().lists.reduce((n, l) => n + l.items.length, 0) >= 60) return;
+  $('itemText').value = '';
+  change((b, l) => l.items.push({id: b.next++, text, done: false}));
+}
+function newList() {
+  const name = $('listName').value.trim(), b = book();
+  if (!name || b.lists.length >= 3) return;
+  $('listName').value = '';
+  listShown = b.lists.length;
+  b.lists.push({name, items: []});
+  keepBook(b);
+}
+$('itemAdd').onclick = addItem;
+$('itemText').onkeydown = e => { if (e.key === 'Enter') addItem(); };
+$('listNew').onclick = newList;
+$('listName').onkeydown = e => { if (e.key === 'Enter') newList(); };
+$('listClear').onclick = () => change((_, l) => l.items = l.items.filter(i => !i.done));
+sure($('listDelete'), 'Точно удалить?', () => change(b => b.lists.splice(listShown, 1)));
+listShow();
 
 /* ---------- the update over Bluetooth (firmware/main/ota.c): the app part of the panel's firmware ----------
    Announced with its size and SHA-256, then [offset LE32][bytes] packets, never more than a window ahead of what Pip

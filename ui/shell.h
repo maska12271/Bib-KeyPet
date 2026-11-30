@@ -17,6 +17,7 @@ void shell_set_menu_style(int style);                   /* honeycomb, the first 
 void shell_set_theme(int theme);                        /* TH_* from theme.h: restyles the menu and the apps */
 int shell_menu_style(void);
 bool shell_open(const char *id);                        /* jump straight into an app */
+void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
 
 /* ---------- for the apps ---------- */
 typedef struct {

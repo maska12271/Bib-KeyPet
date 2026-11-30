@@ -268,10 +268,12 @@ static void banner_show(const note_t *n)
     th_box(b, 12, 12, 9, 9, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, TH_TERMINAL ? th->text : th->accent); /* unread */
     char t[64];
     snprintf(t, sizeof t, "%s // сейчас", n->app);
+    /* one line each, cut with "…": without a height a long one wraps onto the line below (a long app name did) */
     lv_obj_t *l = th_text_at(b, th->tiny_bold, th->dim, t, 29, 6);
-    lv_obj_set_width(l, 240), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    l = th_text_at(b, th->button ? th->button : th->small, th->text, glance_title(n), 12, 30);
-    lv_obj_set_width(l, 254), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(l, 240, lv_font_get_line_height(th->tiny_bold)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    const lv_font_t *tf = th->button ? th->button : th->small;
+    l = th_text_at(b, tf, th->text, glance_title(n), 12, 30);
+    lv_obj_set_size(l, 254, lv_font_get_line_height(tf)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     l = th_text_at(b, th->tiny, th->dim, glance_text(n), 12, 60);
     lv_obj_set_width(l, 254), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_height(l, lv_font_get_line_height(th->tiny));

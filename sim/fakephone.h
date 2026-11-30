@@ -9,3 +9,10 @@ const char *fake_phone_last(void); /* the last command the keychain sent, "" if 
 int fake_phone_shots(void);        /* photos taken with the shutter */
 void fake_host(int arg);              /* the fake computer: 0 gone, 1 asks to pair, 2 paired and back */
 const char *fake_host_report(void); /* "host=on clicks=.. prevs=.. mx=.. my=..": what the remote sent it */
+
+/* A pretend second Pip ("Biba"), heard only when Pip listens (friend_listen), as the radio would. kind:
+   'b' it is here at this signal (dBm, e.g. "-55"; "" gone), 'e' it sends a feeling (1..8), 'i' someone strokes it (0/1),
+   'j' its mood (a name), 'c' it looks for a Pip to be introduced to, 'z' the two were introduced before */
+void fake_friend(char kind, const char *arg);
+void fake_friend_tick(float dt);
+const char *fake_friend_report(void); /* "peer=<the feeling it got, 0 none>" */

@@ -1,6 +1,9 @@
 #include "fakephone.h"
 #include "lvgl.h"
 #include "phone.h"
+#include "friend.h"
+#include "pip.h"
+#include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -124,4 +127,50 @@ void fake_phone(char kind, int arg)
         fp.playing = fp.music, fp.pos = fp.music ? 102 : 0, fp.at = lv_tick_get();
         send_track();
     }
+}
+
+/* ---------- the other Pip ---------- */
+static const uint8_t self_id[3] = {0xB0, 0xBA, 0x01}, biba_id[3] = {0xB1, 0xBA, 0x02};
+static struct {
+    bool here;
+    int rssi, mood, flags, out, seq, got, got_seq;
+    float since; /* ms since Pip last listened */
+} ff = {.mood = PIP_HAPPY, .since = 1e9f}; /* Pip listens at once */
+
+void fake_friend(char kind, const char *arg)
+{
+    friend_self(self_id);
+    if (kind == 'b') ff.here = *arg != 0, ff.rssi = atoi(arg);
+    else if (kind == 'e') ff.out = atoi(arg), ff.seq = ff.seq % 15 + 1;
+    else if (kind == 'i') ff.flags = atoi(arg) ? ff.flags | FRIEND_F_PETTED : ff.flags & ~FRIEND_F_PETTED;
+    else if (kind == 'j' && pip_find_mood(arg) >= 0) ff.mood = pip_find_mood(arg);
+    else if (kind == 'c') ff.flags |= FRIEND_F_MEETING;
+    else if (kind == 'z') friend_pair(biba_id, "Biba");
+}
+
+void fake_friend_tick(float dt)
+{
+    int every, window;
+    friend_self(self_id);
+    friend_listen(&every, &window);
+    ff.since += dt * 1000;
+    if (!every || ff.since < every) return;
+    ff.since = 0;
+    if (!ff.here) return;
+    uint8_t m[FRIEND_MARKER] = {'p', biba_id[0], biba_id[1], biba_id[2], (uint8_t)ff.mood, (uint8_t)ff.flags,
+                                (uint8_t)(ff.out ? ff.seq << 4 | ff.out : 0), (uint8_t)(ff.got_seq << 4)};
+    friend_heard(m, FRIEND_MARKER, ff.rssi, "Biba");
+    uint8_t ours[FRIEND_MARKER];
+    if (friend_marker(ours) == FRIEND_MARKER) { /* and it hears ours: a feeling for it, its own one got */
+        int f = ours[6] & 15, seq = ours[6] >> 4;
+        if (f && seq != ff.got_seq) ff.got = f, ff.got_seq = seq;
+        if (ff.out && ours[7] >> 4 == ff.seq) ff.out = 0;
+    }
+}
+
+const char *fake_friend_report(void)
+{
+    static char r[24];
+    snprintf(r, sizeof r, "peer=%d", ff.got);
+    return r;
 }

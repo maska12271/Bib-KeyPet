@@ -19,6 +19,8 @@ typedef struct {
     float food, energy, fun, love, walk, day_mood;
     bool asleep, auto_mood;
     int hour;
+    int mood_id;  /* the mood shown, PIP_* */
+    bool petting; /* a finger stroking him now */
 } pip_info_t;
 
 void pip_create(lv_obj_t *parent);
@@ -30,7 +32,9 @@ void pip_action(int act);                         /* PIP_ACT_*: feed, play */
 const void *pip_pet_state(size_t *size);
 bool pip_pet_restore(const void *data, size_t size);
 /* Things he reacts to, each can be switched off (the debug page, filming) */
-enum { PIP_F_SHAKE, PIP_F_BLOW, PIP_F_FACEDOWN, PIP_F_VOICE, PIP_F_BATTERY, PIP_F_TIME, PIP_F_NOISE, PIP_F_COUNT };
+enum { PIP_F_SHAKE, PIP_F_BLOW, PIP_F_FACEDOWN, PIP_F_VOICE, PIP_F_BATTERY, PIP_F_TIME, PIP_F_NOISE,
+       PIP_F_FRIEND, /* the other Pip (friend.h): noticing it, feelings */
+       PIP_F_COUNT };
 void pip_feature(int f, bool on);
 bool pip_feature_on(int f);
 void *pip_pet(void); /* the live pet_t (pet.h), for the debug page */
@@ -61,6 +65,9 @@ void pip_game(int result);                        /* PIP_GAME_*, his side: he be
 enum { PIP_CALL_ANSWERED, PIP_CALL_DECLINED, PIP_CALL_MISSED, PIP_PAIRED };
 void pip_phone(int what);                         /* PIP_CALL_*: how a call went, the phone paired */
 void pip_note(void);                              /* a new notification: a pile of them at once dismays him */
+void pip_friend(int near);                        /* the other Pip's distance, PET_NEAR_* (pet.h): his mood tree reads it */
+/* a still portrait of a mood: both eyes, looking ahead, into a size*size RGB565 buffer (the display's byte order) */
+void pip_portrait(int mood, uint16_t *buf, int size);
 void pip_get_info(pip_info_t *out);
 const char *pip_mood_name(int mood);
 void pip_react(int mood, float secs, const char *name); /* show a mood for a while, e.g. when the timer rings */

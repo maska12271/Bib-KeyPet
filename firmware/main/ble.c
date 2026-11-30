@@ -21,6 +21,7 @@
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
+#include "friend.h"
 #include "phone.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -76,6 +77,7 @@ static struct {
 } b = {.conn = BLE_HS_CONN_HANDLE_NONE};
 
 static void advertise(void);
+static void friend_seen(const struct ble_gap_disc_desc *d);
 static void step(void);
 static void key(uint8_t bits);
 static void host_take(uint16_t conn);
@@ -939,6 +941,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         ui(ui_link_off, NULL);
         advertise();
         break;
+    case BLE_GAP_EVENT_DISC: friend_seen(&e->disc); break; /* a short listen for the other Pip (friend.h) */
     case BLE_GAP_EVENT_PASSKEY_ACTION: {
         bool computer = false;
         if (is_guest(e->passkey.conn_handle)) welcome(e->passkey.conn_handle);
@@ -1088,11 +1091,88 @@ void ble_set_name(const char *name)
     ESP_LOGI(TAG, "Bluetooth name: %s", bt_name);
 }
 
+/* ---------- Boba and Biba (friend.h): our marker in the scan response, the other Pip's heard in short listens ----------
+   No link between them: each answers scan requests with its marker, and listens (actively, so it gets the other's scan
+   response) for a moment every few seconds, as friend_listen says; nothing at all unless they were introduced, the app
+   is looking, and the feature is on. While every connection is taken we advertise without accepting one, so the other
+   Pip still sees us. */
+static uint8_t fmark[FRIEND_MARKER]; /* the marker on the air (copied in the LVGL task, read when advertising) */
+static int fmark_n;
+static bool adv_nonconn;
+static struct ble_npl_callout listen_co;
+static int64_t listened_at;
+static int listen_burst; /* ms: one longer listen asked for (back on the air after saving energy) */
+static struct { ble_addr_t a; char name[BT_NAME_MAX + 1]; } seen[4]; /* the name is in the advert, the marker in its reply */
+static int seen_n;
+
+static int rsp_build(uint8_t *rsp) /* asking for ANCS (iOS shows the pairing for it), then the marker: 30 of 31 bytes */
+{
+    int n = 0;
+    rsp[n++] = 17, rsp[n++] = 0x15;
+    memcpy(rsp + n, ANCS.value, 16), n += 16;
+    if (fmark_n) {
+        rsp[n++] = (uint8_t)(3 + fmark_n), rsp[n++] = 0xFF, rsp[n++] = 0xFF, rsp[n++] = 0xFF; /* the test company id */
+        memcpy(rsp + n, fmark, (size_t)fmark_n), n += fmark_n;
+    }
+    return n;
+}
+
+static void friend_aired(void) /* the LVGL task, from friend.c: the marker changed */
+{
+    fmark_n = friend_marker(fmark);
+    if (!up || quiet) return;
+    uint8_t rsp[31];
+    ble_gap_adv_rsp_set_data(rsp, rsp_build(rsp));
+}
+
+static void friend_seen(const struct ble_gap_disc_desc *d)
+{
+    struct ble_hs_adv_fields f;
+    if (ble_hs_adv_parse_fields(&f, d->data, d->length_data)) return;
+    int slot = -1;
+    for (int i = 0; i < 4; i++)
+        if (!ble_addr_cmp(&seen[i].a, &d->addr)) slot = i;
+    if (f.name && f.name_len) {
+        if (slot < 0) slot = seen_n++ % 4, seen[slot].a = d->addr;
+        int k = f.name_len < BT_NAME_MAX ? f.name_len : BT_NAME_MAX;
+        memcpy(seen[slot].name, f.name, (size_t)k), seen[slot].name[k] = 0;
+    }
+    if (f.mfg_data_len < 2 + FRIEND_MARKER || f.mfg_data[0] != 0xFF || f.mfg_data[1] != 0xFF) return;
+    ui_lock();
+    friend_heard(f.mfg_data + 2, f.mfg_data_len - 2, d->rssi, slot >= 0 ? seen[slot].name : NULL);
+    ui_unlock();
+}
+
+static void listen_tick(struct ble_npl_event *ev) /* each second: is a listen due? */
+{
+    (void)ev;
+    int every, window;
+    ui_lock();
+    friend_listen(&every, &window);
+    ui_unlock();
+    int64_t now = esp_timer_get_time() / 1000;
+    if (every && listen_burst > window) window = listen_burst;
+    if (every && up && !quiet && !ota_active() && (now - listened_at >= every || listen_burst) && !ble_gap_disc_active()) {
+        struct ble_gap_disc_params p = {.itvl = 96, .window = 96}; /* 60 ms of 60 ms: all ears for the whole listen; active */
+        int rc = ble_gap_disc(b.own_addr, window, &p, gap_event, NULL);
+        if (rc) ESP_LOGW(TAG, "listening failed: %d", rc);
+        listened_at = now, listen_burst = 0;
+    }
+    ble_npl_callout_reset(&listen_co, ble_npl_time_ms_to_ticks32(every && every < 1000 ? (uint32_t)every : 1000));
+}
+
 void ble_quiet(bool q)
 {
     if (!up) return;
     quiet = q;
-    if (!q) { advertise(); ESP_LOGI(TAG, "awake: advertising again"); return; }
+    if (!q) {
+        advertise();
+        listen_burst = 1000; /* a longer listen at once: is the friend here? */
+        ble_npl_callout_reset(&listen_co, 1);
+        ESP_LOGI(TAG, "awake: advertising again");
+        return;
+    }
+    ble_gap_disc_cancel();
     ble_gap_adv_stop();
     const uint16_t cs[] = {b.conn, host_conn, dbg_conn, pending, pending2}; /* the iPhone reconnects by itself when we are back */
     for (unsigned i = 0; i < sizeof cs / sizeof cs[0]; i++)
@@ -1109,13 +1189,21 @@ static void advertise(void)
     size_t n = 11, len = strlen(bt_name);     /* then the name, complete: BT_NAME_MAX keeps it inside the 31 bytes */
     adv[n++] = (uint8_t)(len + 1), adv[n++] = 0x09;
     memcpy(adv + n, bt_name, len), n += len;
-    uint8_t rsp[18] = {17, 0x15};
-    memcpy(rsp + 2, ANCS.value, 16);
+    uint8_t rsp[31];
     ble_gap_adv_set_data(adv, (int)n);
-    ble_gap_adv_rsp_set_data(rsp, sizeof rsp);
-    if (ble_gap_adv_active()) return;
+    ble_gap_adv_rsp_set_data(rsp, rsp_build(rsp));
+    if (ble_gap_adv_active()) {
+        if (!adv_nonconn) return;
+        ble_gap_adv_stop(); /* a connection may be free again: try to accept one */
+    }
     struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
     int rc = ble_gap_adv_start(b.own_addr, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
+    adv_nonconn = false;
+    if (rc == BLE_HS_ENOMEM) { /* every connection taken: scannable only, the friend still hears us */
+        p.conn_mode = BLE_GAP_CONN_MODE_NON;
+        rc = ble_gap_adv_start(b.own_addr, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
+        adv_nonconn = rc == 0;
+    }
     if (rc) ESP_LOGW(TAG, "advertising failed: %d", rc);
 }
 
@@ -1140,6 +1228,9 @@ static void gatt_layout_check(void)
 static void on_sync(void)
 {
     ble_hs_id_infer_auto(0, &b.own_addr);
+    uint8_t addr[6];
+    if (ble_hs_id_copy_addr(BLE_ADDR_PUBLIC, addr, NULL) == 0) friend_self(addr); /* the low 3 bytes: who this Pip is */
+    ble_npl_callout_reset(&listen_co, ble_npl_time_ms_to_ticks32(2000));
     gatt_layout_check();
     advertise();
     ESP_LOGI(TAG, "advertising as %s", bt_name);
@@ -1170,6 +1261,10 @@ void ble_start(void)
     if (nimble_port_init() != ESP_OK) { ESP_LOGE(TAG, "NimBLE did not start"); return; }
     ble_npl_callout_init(&again, nimble_port_get_dflt_eventq(), look_again, NULL);
     ble_npl_callout_init(&claim, nimble_port_get_dflt_eventq(), claim_phone, NULL);
+    ble_npl_callout_init(&listen_co, nimble_port_get_dflt_eventq(), listen_tick, NULL);
+    ui_lock();
+    friend_on_marker(friend_aired);
+    ui_unlock();
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_YESNO; /* numeric comparison: secure, and one button press */

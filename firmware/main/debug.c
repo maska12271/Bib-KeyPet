@@ -7,7 +7,7 @@
      @T {json}          the urges [need, line, mood, other face]
    why = [kind, which, value]: the branch of the tree that picked the mood (ui/pet.h pet_mood_why).
    Commands in: mood <i> | auto | react <i> <s> | need <0-4> <v> | day <v> | annoy <v> | urge <i> <line>
-                pool <great> <good> <meh> | set <knob> <v> | feat <f> <0|1> | eco <0|1> | bat [clear] | demo <s> [i ...] | hist | names | tune
+                pool <great> <good> <meh> | set <knob> <v> | feat <f> <0|1> | friend [send n|meet|forget] | eco <0|1> | bat [clear] | demo <s> [i ...] | hist | names | tune
                 open <app> | home | btn <0|1> | meet | feed | play | sleep | wake | rare [mood] | game <0 won|1 lost|2 record> */
 #include "board.h"
 #include "esp_pm.h"
@@ -26,6 +26,7 @@
 #include "shell.h"
 #include "weather.h"
 #include "todo.h"
+#include "friend.h"
 #include "nvs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,13 +129,13 @@ static void status(bool usb, bool ble) /* the whole of it, to whoever wants it *
              "@S {\"m\":\"%s\",\"mi\":%d,\"r\":\"%s\",\"auto\":%d,\"sl\":%d,\"n\":[%.3f,%.3f,%.3f,%.3f,%.3f],\"day\":%.3f,"
              "\"an\":%.2f,\"v\":%.3f,\"h\":%d,\"why\":[%d,%d,%.3f],\"st\":%d,\"bat\":%d,\"ch\":%d,\"db\":%.0f,\"fms\":%.1f,"
              "\"feat\":%u,\"scr\":\"%s\",\"t\":%lld,\"demo\":%d,\"af\":[%d,%d,%lld],\"rare\":[%d,%lld],\"un\":%.2f,\"wk\":%.1f,"
-             "\"wake\":%lld,\"pool\":%d,\"hold\":[%d,%lld],\"fw\":[%.0f,\"%s\",\"%s\"]}\n",
+             "\"wake\":%lld,\"pool\":%d,\"hold\":[%d,%lld],\"fw\":[%.0f,\"%s\",\"%s\"],\"nr\":%d}\n",
              in.mood, pip_find_mood(in.mood), in.reaction, in.auto_mood, in.asleep, p->food, p->energy, p->fun, p->love, p->walk,
              p->day_mood, p->annoy, pet_valence(p), in.hour, w.kind, w.which, w.value, in.steps, bat, ch, mic_on() ? mic_db() : -1,
              in.frame_ms, feat, shell_where(), (long long)time(NULL), demo_s,
              p->after_mood, p->after_why, (long long)(p->after_until - p->last), p->rare_mood, (long long)(p->rare_at - p->last),
              p->unseen, p->stride, (long long)(p->woke_at ? p->last - p->woke_at : -1), p->pool, p->hold,
-             (long long)(p->hold >= 0 ? p->last - p->hold_since : 0), fw, fw_mood, fw_react);
+             (long long)(p->hold >= 0 ? p->last - p->hold_since : 0), fw, fw_mood, fw_react, p->near);
     if (usb) fputs(b, stdout), fflush(stdout);
     if (ble) ble_debug_send(b, (int)strlen(b));
 }
@@ -212,12 +213,16 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 static void config(void) /* @C: everything the settings page shows */
 {
-    static char b[256];
+    static char b[320];
+    char other[24]; /* the other Pip's name, "" none: without anything that would break the JSON */
+    snprintf(other, sizeof other, "%s", friend_name());
+    for (char *c = other; *c; c++)
+        if (*c == '"' || *c == '\\' || (unsigned char)*c < ' ') *c = ' ';
     int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"night\":[%d,%d,%d],\"feat\":[",
                      esp_app_get_description()->version, ble_name(), pip_power_after(), settings_brightness(), pip_eco_on(),
                      phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
-    snprintf(b + n, sizeof b - n, "],\"mtu\":%d}\n", ble_debug_mtu()); /* how much a page may write at once over Bluetooth */
+    snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"mtu\":%d}\n", other, ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
     put(b);
 }
 
@@ -250,23 +255,25 @@ static void list_keep(const char *key, const void *data, size_t size)
     if (size ? nvs_set_blob(h, key, data, size) == ESP_OK : nvs_erase_key(h, key) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
+static void friend_keep(const void *data, size_t size) { list_keep("friend", data, size); } /* who the other Pip is */
 
 void weather_load(void)
 {
     nvs_handle_t h;
     static char s[400];
     todo_on_save(list_keep);
+    friend_on_save(friend_keep);
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     for (int i = 0; i < WEATHER_TOWNS; i++) {
         size_t n = sizeof s;
         if (nvs_get_str(h, wx_keys[i], s, &n) == ESP_OK) weather_set_town(i, s);
     }
-    static const char *const lists[] = {"todo", "todon"};
-    for (int i = 0; i < 2; i++) {
+    static const char *const lists[] = {"todo", "todon", "friend"};
+    for (int i = 0; i < 3; i++) {
         size_t size = 0;
         if (nvs_get_blob(h, lists[i], NULL, &size) != ESP_OK || !size) continue;
         void *data = malloc(size);
-        if (data && nvs_get_blob(h, lists[i], data, &size) == ESP_OK) todo_restore(lists[i], data, size);
+        if (data && nvs_get_blob(h, lists[i], data, &size) == ESP_OK) i < 2 ? todo_restore(lists[i], data, size) : friend_restore(data, size);
         free(data);
     }
     nvs_close(h);
@@ -400,6 +407,14 @@ static void command(char *line)
     else if (!strcmp(c, "rare")) pet_rare_now(p, n > 1 ? pip_find_mood(arg[1]) : -1);
     else if (!strcmp(c, "game") && n > 1 && a1 >= 0 && a1 <= 2) pip_game((int)a1);
     else if (!strcmp(c, "feat") && n > 2) pip_feature((int)a1, a2 != 0), settings_save();
+    else if (!strcmp(c, "friend")) { /* friend [send <1..8> | meet | forget]: the other Pip */
+        if (n > 2 && !strcmp(arg[1], "send")) friend_send((int)a2);
+        else if (n > 1 && !strcmp(arg[1], "meet")) friend_meet(true);
+        else if (n > 1 && !strcmp(arg[1], "forget")) friend_forget();
+        char t[128];
+        snprintf(t, sizeof t, "@F %s\n", friend_report());
+        put(t);
+    }
     else if (!strcmp(c, "power") && n > 1) pip_power((int)a1), settings_save();      /* seconds to sleep, 0 never */
     else if (!strcmp(c, "eco") && n > 1) pip_eco(a1 != 0), settings_save();              /* energy saving */
     else if (!strcmp(c, "bright") && n > 1) settings_bright((int)a1), settings_save(); /* % */

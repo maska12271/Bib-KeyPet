@@ -175,6 +175,10 @@ static float glyph(int icon, float x, float y)
             d = fminf(d, fminf(box(x + 24, y - i * 21, 7, 7, 3), segment(x, y, -6, i * 21, 30, i * 21, 5)));
         return d;
     }
+    case ICON_FRIEND: { /* a heart: two lobes and a square turned on its corner */
+        float u = (x - (y - 6)) * 0.7071f, v = (x + (y - 6)) * 0.7071f;
+        return fminf(fminf(circle(x, y, -12, -7, 17), circle(x, y, 12, -7, 17)), box(u, v, 17, 17, 3));
+    }
     case ICON_FIND: { /* a phone, ringing */
         float body = fminf(fabsf(box(x + 9, y, 16, 29, 7)) - 4, circle(x, y, -9, 18, 4));
         float wave1 = fmaxf(ring(x - 6, y + 4, 17, 3.5f), -(x - 15));

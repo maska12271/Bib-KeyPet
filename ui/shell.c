@@ -1,4 +1,5 @@
 #include "shell.h"
+#include "friend.h"
 #include "doodle.h"
 #include "phone.h"
 #include "pip.h"
@@ -419,6 +420,7 @@ static void rows_build(void)
     if (!pen) pen = lv_canvas_create(sh.menu_scr), lv_obj_add_flag(pen, LV_OBJ_FLAG_HIDDEN);
     lv_canvas_set_draw_buf(pen, base);
     for (int i = 0; i < app_total; i++) {
+        if (i >= app_count && !apps[i].group) continue; /* settings, notifications...: never a row (0.6 MB saved) */
         char text[48];
         if (apps[i].group) lv_snprintf(text, sizeof text, "%s", apps[i].name); /* a group's rows wear a small icon instead */
         else lv_snprintf(text, sizeof text, "%02d  %s", i + 1, apps[i].name);
@@ -447,6 +449,12 @@ static void rows_build(void)
             shrink(base->data, base->header.stride, w, h, m->data, m->header.stride, mw, mh, f);
         }
     }
+}
+
+static void restyle_menu(void);
+void shell_names_changed(void)
+{
+    if (sh.menu_scr) restyle_menu();
 }
 
 static lv_draw_buf_t *row_at(int i, float ad)
@@ -1115,4 +1123,5 @@ void shell_create(void)
     restyle_menu();
     icon_draw(ICON_BELL); /* ahead of time: a flick right shows the notifications at once, offline page included */
     apps_init();
+    friend_init();
 }

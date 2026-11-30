@@ -42,7 +42,8 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 
 ## The panel (what end users get)
 
-`docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), weather (Open-Meteo, the app's line), the update
+`docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), weather for up to three towns (Open-Meteo, the app's line),
+lists (kept in the browser per keychain name, sent only if made there), «Позвать Пипа», forgetting the friend, the update
 over Bluetooth (the app part of `docs/firmware/firmware.js`, ota.c's protocol), settings (sleep timer,
 brightness, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
 pet, settings, bonds - survives). On a phone it is Bluetooth only (Bluefy on the iPhone, Chrome on Android). iOS keeps one link per device, so a page

@@ -921,6 +921,11 @@ class _NameDialogState extends State<_NameDialog> {
 }
 
 /// Whose notifications reach Pip: a switch per app, the ones that have notified on top.
+/// The picker's groups, in this order (PipNotifications.category names them; the last takes the rest).
+const _categories = [
+  'Общение', 'Соцсети', 'Деньги', 'Покупки и доставка', 'Музыка и видео', 'Карты и поездки', 'Работа и учёба', 'Игры', 'Другое'
+];
+
 class _AppsPage extends StatefulWidget {
   const _AppsPage({required this.call});
   final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
@@ -943,7 +948,13 @@ class _AppsPageState extends State<_AppsPage> {
 
   Widget _row(Map<String, dynamic> a) => SwitchListTile(
         value: a['on'] == true,
+        secondary: a['icon'] is Uint8List
+            ? Image.memory(a['icon'] as Uint8List, width: 40, height: 40, gaplessPlayback: true)
+            : const Icon(Icons.apps, size: 40, color: Colors.white38),
         title: Text(a['name'] as String),
+        subtitle: a['seen'] == true
+            ? const Text('присылало уведомления', style: TextStyle(color: Colors.white38, fontSize: 12))
+            : null,
         onChanged: (v) {
           setState(() => a['on'] = v);
           widget.call('muteApp', {'pkg': a['pkg'], 'off': !v});
@@ -955,8 +966,10 @@ class _AppsPageState extends State<_AppsPage> {
     final all = apps;
     final q = filter.trim().toLowerCase();
     final shown = all == null ? <Map<String, dynamic>>[] : all.where((a) => (a['name'] as String).toLowerCase().contains(q)).toList();
-    final seen = shown.where((a) => a['seen'] == true).toList();
-    final rest = shown.where((a) => a['seen'] != true).toList();
+    // by category; inside one, the apps that have notified come first (the native side sorts them so)
+    final groups = {
+      for (final c in _categories) c: shown.where((a) => (a['category'] ?? _categories.last) == c).toList(),
+    };
     Widget head(String t) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           child: Text(t.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 12, letterSpacing: 1.2)),
@@ -975,10 +988,8 @@ class _AppsPageState extends State<_AppsPage> {
               ),
               Expanded(
                 child: ListView(children: [
-                  if (seen.isNotEmpty) head('Присылали уведомления'),
-                  ...seen.map(_row),
-                  if (rest.isNotEmpty) head('Остальные'),
-                  ...rest.map(_row),
+                  for (final g in groups.entries)
+                    if (g.value.isNotEmpty) ...[head('${g.key} · ${g.value.length}'), ...g.value.map(_row)],
                   if (shown.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Ничего не нашлось')),
                 ]),
               ),

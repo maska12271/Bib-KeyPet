@@ -175,6 +175,7 @@ static struct {
     float intro;       /* seconds into waking up after power-on; < 0: done */
     int bat_pct;
     int tz;
+    int8_t near; /* the other Pip, PET_NEAR_* */
     float stroke_t, shakes, last_voice, greet_t;
     float dark_in;  /* > 0: the screen goes dark in this many seconds (lying face down) */
     bool dark;      /* the screen is off: nothing to draw */
@@ -280,6 +281,7 @@ void pip_time(int64_t now, int tz_min)
     bool bat = FEAT(PIP_F_BATTERY), charging = bat && s.bat_charging; /* what the mood tree reads of the battery */
     if (charging && !s.pet.charging) s.pet.charge_since = s.pet.last;
     s.pet.charging = charging, s.pet.bat = (int8_t)(bat ? s.bat_pct : -1);
+    s.pet.near = s.near;
     if (s.auto_mood) s.mood = pet_settle(&s.pet, tz_min);
 }
 
@@ -329,6 +331,8 @@ void pip_note(void)
     react(pet_event(&s.pet, PET_FLOOD), 3.0f, "flood");
     memset(s.notes, 0, sizeof s.notes);
 }
+
+void pip_friend(int near) { s.near = (int8_t)near; }
 
 /* lying face down the screen goes dark a second after he falls asleep; turned over, or a button, wakes it */
 #define DARK_AFTER_S 1.0f
@@ -472,7 +476,7 @@ void pip_get_info(pip_info_t *o)
     *o = (pip_info_t){moods[s.shown].name, s.react_mood >= 0 ? s.react_name : "", (int)s.pet.steps_today,
                       s.imu.tilt_x, s.imu.tilt_y, s.imu.energy, s.imu.face_down, s.frame_ms,
                       s.pet.food, s.pet.energy, s.pet.fun, s.pet.love, s.pet.walk, s.pet.day_mood,
-                      s.pet.asleep, s.auto_mood, pet_hour(s.pet.last, s.tz)};
+                      s.pet.asleep, s.auto_mood, pet_hour(s.pet.last, s.tz), s.shown, s.petting && s.touching};
 }
 
 /* ---------- scene effects: particles and sprites drawn over the face ---------- */
@@ -1111,6 +1115,41 @@ void pip_create(lv_obj_t *parent)
     s.next_blink = 2;
     s.last_tick = lv_tick_get();
     lv_timer_create(tick_cb, face_start ? 4 : 16, NULL); /* in the background mode a finished frame is picked up quickly */
+}
+
+void pip_portrait(int mood, uint16_t *buf, int size)
+{
+    const mood_def_t *m = &moods[mood];
+    shape_t sh = mood_shape(m);
+    face_t f = s.face; /* the colours */
+    float k = EYE_SCALE * size / SCR, c = size / 2.0f;
+    for (int i = 0; i < 4; i++) f.drawn[i] = (face_rect_t){0, 0, -1, -1};
+    f.blush = m->blush;
+    if (m->tint) f.color = lv_color_to_u16(lv_color_hex(m->tint));
+    else f.color = 0xFFFF;
+    for (int i = 0; i < 2; i++) {
+        float side = i ? 1 : -1;
+        eye_t *e = &f.eye[i];
+        memset(e, 0, sizeof *e);
+        float closed = m->closed;
+        e->w = sh.w * k * (i ? 1 + m->size_asym : 1);
+        e->h = sh.h * k * (1 - 0.9f * closed) * (i ? 1 + m->size_asym : 1);
+        e->depth = sh.w * k * 0.5f;
+        e->x = c + side * REST_SPACING / 2 * size / SCR;
+        e->y = c + m->gy * 6 * size / SCR;
+        e->yaw = side * SPREAD * 0.5f;
+        e->roll = m->head_roll * 0.5f - side * sh.roll;
+        e->taper = sh.taper;
+        e->lid = fminf(1, sh.lid + (i ? m->lid_asym : 0));
+        e->tilt = -side * sh.tilt;
+        e->smile = sh.smile;
+        e->look_x = fmaxf(-0.85f, fminf(0.85f, m->gx * 0.3f - e->yaw - side * m->cross));
+        e->look_y = fmaxf(-0.7f, fminf(0.7f, m->gy * 0.3f));
+        e->pw = sh.pw, e->ph = sh.ph, e->square = sh.square, e->heart = sh.heart, e->glint = sh.glint;
+        e->spiral = sh.spiral, e->veins = sh.veins, e->wet = sh.wet;
+    }
+    memset(buf, 0, (size_t)size * size * 2);
+    face_draw(&f, buf, size, size);
 }
 
 void pip_glance(float x, float y, float secs)

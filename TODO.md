@@ -58,7 +58,9 @@ Fixes
 - [ ] Android calls do not reach Pip: call notifications are «ongoing», which the app skips (M)
 - [x] Android music: the track, its place and the volume on Pip; its buttons drive the playing app (app 1.6.0, firmware 1.7.0)
 - [ ] Battery: in use the drain fell from 13–16 to 6–7 %/h, but one mostly dark run still lost 9.9 %/h. Confirm with an
-  overnight run in the app's «Батарея брелока», and find what is left (S–M)
+  overnight run in the app's «Батарея брелока», and find what is left (S–M). Suspect: Pip advertises every 30–60 ms
+  (NimBLE's default, no interval set in ble.c); slowing it must keep the iPhone reconnecting and the friend's listens
+  (120 ms) catching it
 
 Phone and app
 - [ ] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M)
@@ -73,21 +75,37 @@ Games
 - [ ] Tilt to catch falling things (M)
 
 Boba and Biba
-- [ ] They notice each other nearby and react (M–L)
-- [ ] Send a feeling from one to the other (M)
+- [x] They notice each other nearby and react: glad, shy, love when held together, jealous when the other is stroked,
+  worried when it is sad, lonely when it leaves (BLE marker in the scan response, short listens; not on a device yet)
+- [x] Send a feeling from one to the other: the app named after the friend, 8 feelings; waits up to an hour until they
+  meet. Introduced once in that app; «Друг рядом» on the web panel switches it off (not on a device yet)
 
 - [x] Battery log in the app and the web panel: a chart and the drain per start (app 1.5.0)
+- [x] App: the notification picker shows each app's icon and groups them by category (not tried on the phone; check
+  where real apps land and add words to PipNotifications.category)
+- [x] Forget the friend: a «забыть» button in the «Друг» app, and on the web page
+- [x] Web page: up to three lists (ticks both ways), weather for up to three towns, «Позвать Пипа», the friend (tried
+  against a pretend Pip only; the iPhone gets it when the page is published)
+- [ ] Boba and Biba: reactions to coming close show only with the screen on (decide whether holding them together
+  should wake it); set the signal levels from real readings (`friend` on the debug link prints rssi)
+- [x] The update over Bluetooth often failed with «Не хватило памяти» (Biba, 1.3, worked on the fourth try): likely
+  no ~1.8 MB block of PSRAM in one piece (Boba had 2.4 MB free in all). The image now comes in 64 KB pieces, and the
+  menu no longer prepares rows for screens it never lists (0.6 MB). Not yet tried with a real update
+- [ ] PSRAM is mostly the menu's rows (2 MB, ~150 KB an app), and `row_mask` / `rows` in shell.c hold 24 apps, which
+  is exactly how many there are: raise them before adding one (S)
 - [ ] On a computer's cable Pip's USB port disappears a few seconds after the screen goes dark (light sleep is reached
   now): flashing and the log need a button press first. Fix: hold a no-light-sleep lock while the cable gives power (S)
 
-- [x] To-do / shopping list: written in the app, ticked on Pip (app 1.7.0, firmware 1.8.0; not on the iPhone page)
-- [x] Weather: up to three towns, swiped on Pip (Android app; the web page still sends one)
+- [x] To-do / shopping list: written in the app, ticked on Pip (app 1.7.0, firmware 1.8.0)
+- [x] Weather: up to three towns, swiped on Pip
 
 - [x] Up to three named lists (app 1.8.0, firmware 1.9.0)
 - [x] Pocket lock: a panel button; hold the circle to open (firmware 1.9.0)
 
 ## Needs checking
 
+- [ ] Boba and Biba on the real devices: introduce them, the signal levels for room / close / touching
+  (knobs near_room, near_close, near_touch), a feeling each way, next to the iPhone, the app and the remote; the battery
 - [ ] Try on the real devices: the panel in Bluefy on Biba's iPhone (weather, update, notifications while it is open);
   the weather after a night; the camera shutter with the Android phone
 - [ ] Keep a copy of `backup/pip-app-signing.keystore` off this PC: without it the app cannot update itself

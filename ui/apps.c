@@ -10,6 +10,7 @@
 #include "voice.h"
 #include "weather.h"
 #include "todo.h"
+#include "friend.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2902,6 +2903,8 @@ const app_t apps[] = {
      .button = weather_button, .gesture = weather_gesture},
     {.id = "list", .name = "Список", .icon = ICON_LIST, .color = 0x34C759, .open = todo_open, .close = todo_close,
      .button = todo_button, .vertical = true, .gesture = todo_gesture},
+    {.id = "friend", .name = friend_label, .icon = ICON_FRIEND, .color = 0xFF4479, .open = friend_open, .close = friend_close,
+     .button = friend_button, .awake = true},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "timer", .name = "Таймер", .icon = ICON_TIMER, .color = 0xFF9230, .open = timer_open, .close = timer_close,
      .button = timer_button, .awake = true, .horizontal = true},

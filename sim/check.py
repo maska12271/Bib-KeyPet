@@ -8,9 +8,9 @@ from PIL import Image
 sim = sys.argv[1] if len(sys.argv) > 1 else "build/pipsim"
 tmp = tempfile.mkdtemp()
 
-def run(events, secs=1.5, name="x"):
+def run(events, secs=1.5, name="x", fps=30):
     path = os.path.join(tmp, name + ".png")
-    out = subprocess.run([sim, "--out", path, "--secs", str(secs), "--events", events],
+    out = subprocess.run([sim, "--out", path, "--secs", str(secs), "--fps", str(fps), "--events", events],
                          check=True, capture_output=True, text=True).stdout
     status = dict(re.findall(r"(\w+)=(\S*)", out.splitlines()[-1]))
     # brightness = the strongest channel, so tinted eyes (red rage, green envy) still count as eyes
@@ -254,7 +254,7 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> weather", st["screen"] == "weather", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 3.0:P", 3.4)  # the second: into the games
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "weather", "list"), st)
-app_ids = ["bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list"]
+app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -383,6 +383,47 @@ _, st = run("0.05:H1 0.1:l2 0.3:olist 0.8:d233,380 0.85:m233,300 0.9:m233,220 0.
 ok &= check("list: a drag scrolls, nothing is ticked", (st["screen"], st["list"]) == ("list", "1/18"), (st["screen"], st["list"]))
 _, st = run("0.05:H1 0.1:l1 0.3:olist 0.8:d330,233 0.85:m260,233 0.9:m180,233 0.95:m120,233 1.0:u", 1.6)
 ok &= check("list: a flick sideways goes back to the menu", st["screen"] == "menu", st["screen"])
+# Boba and Biba: a pretend second Pip ("Biba"), heard only when Pip listens, as the radio would
+_, st = run("0.05:H1 0.3:ofriend", 1.0)
+ok &= check("friend: not introduced -> the app offers to introduce them", (st["screen"], st["fview"], st["friend"]) == ("friend", "1", "-"), st)
+_, st = run("0.05:H1 0.3:ofriend 0.6:P 0.7:c 0.7:b-40 1.6:P", 2.5)
+ok &= check("friend: both looking, held together, yes -> introduced, the feelings", (st["friend"], st["fview"]) == ("Biba", "2"), st)
+_, st = run("0.05:b-45 0.1:c", 5)
+ok &= check("friend: a Pip not introduced is ignored", (st["friend"], st["near"], st["reaction"]) == ("-", "0", ""), st)
+for sig, near, mood in ((-85, "1", None), (-70, "2", None), (-55, "3", "shy"), (-35, "4", "love")):
+    _, st = run(f"0.05:b{sig} 0.1:z", 1.5)
+    good = st["near"] == near and (mood is None or st["mood"] == mood) and (near == "1" or st["why"] == "6.3") and st["reaction"] in ("", "touching")
+    ok &= check(f"friend at {sig} dBm -> near {near}{', ' + mood if mood else ''}, no greeting (just together)", good, st)
+_, st = run("0.1:z 0.15:T0.1 0.2:b-70", 5)
+ok &= check("friend: comes into the room after a while -> glad", (st["reaction"], st["mood"]) == ("friend", "happy"), st)
+_, st = run("0.05:Knear_apart_h=0.05 0.1:z 0.15:T0.1 0.2:b-70", 5)
+ok &= check("friend: back after hours apart -> love", (st["reaction"], st["mood"]) == ("reunion", "love"), st)
+_, st = run("0.05:b-60 0.1:z 0.3:i1", 4)
+ok &= check("friend: the other one is stroked -> jealous", (st["reaction"], st["mood"]) == ("jealous", "suspicious"), st)
+_, st = run("0.05:b-60 0.1:z 0.3:i1", 7.8)
+ok &= check("friend: still stroked -> indignant", (st["reaction"], st["mood"]) == ("jealous", "indignant"), st)
+_, st = run("0.05:b-55 0.1:z 0.3:jsad", 3.5)
+ok &= check("friend: the other one is sad -> worried", st["reaction"] == "worried", st)
+_, st = run("0.05:b-60 0.1:z 0.5:e1", 3)
+ok &= check("friend: a feeling comes -> he shows it", (st["reaction"], st["mood"], st["fgot"]) == ("feeling", "love", "1"), st)
+_, st = run("0.05:H1 0.05:b-60 0.1:z 0.3:P 0.5:e2", 3)
+ok &= check("friend: a feeling comes while the menu is open -> back to Pip", (st["screen"], st["mood"]) == ("pip", "lonely"), st)
+_, st = run("0.05:H1 0.1:z 0.2:b-60 0.3:ofriend 0.7:d355,111 0.75:u 1.0:d233,215 1.05:u", 3)
+ok &= check("friend: pick «скучаю», tap the middle -> sent and delivered", (st["fsent"], st["peer"]) == ("2+", "2"), st)
+_, st = run("0.05:H1 0.1:z 0.3:ofriend 0.7:P", 3)
+ok &= check("friend: sent with nobody near -> it waits", (st["fsent"], st["peer"]) == ("1~", "0"), st)
+_, st = run("0.05:H1 0.1:z 0.3:ofriend 0.7:P 1.5:b-60", 4)
+ok &= check("friend: the other one comes -> the waiting feeling gets there", (st["fsent"], st["peer"]) == ("1+", "1"), st)
+_, st = run("0.05:O7,0 0.06:b-55 0.1:z", 5)
+ok &= check("friend: switched off -> he does not notice", st["near"] == "0", st)
+_, st = run("0.1:Knear_gone_s=10 0.1:z 0.15:T0.1 0.2:b-70 125:b", 210, fps=5)
+ok &= check("friend: it leaves after a while together -> lonely for a bit", (st["near"], st["base"], st["why"]) == ("0", "lonely", "3.9"), st)
+_, st = run("0.1:z 32:T0.1 32.1:b-70 40:P", 41, fps=10)
+ok &= check("friend: came while the screen slept -> glad when it comes on", (st["display"], st["reaction"]) == ("1", "friend"), st)
+_, st = run("0.05:H1 0.1:z 0.3:ofriend 0.6:d233,123 0.65:u 1.1:d233,330 1.15:u", 1.8)
+ok &= check("friend: «забыть», «Забыть» -> forgotten, ready for a new one", (st["friend"], st["fview"]) == ("-", "1"), st)
+_, st = run("0.05:H1 0.1:z 0.3:ofriend 0.6:d233,123 0.65:u 1.1:d233,395 1.15:u", 1.8)
+ok &= check("friend: «забыть», «Отмена» -> still a friend", (st["friend"], st["fview"]) == ("Biba", "2"), st)
 # three named lists
 _, st = run("0.05:H1 0.1:l3 0.3:olist", 1.0)
 ok &= check("lists: the first of three", st["list"] == "0/3@1/3", st["list"])
