@@ -26,6 +26,9 @@ static struct {
     lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
     lv_obj_t *upd, *upd_pct, *upd_track, *upd_fill;
+    lv_obj_t *lock, *lock_face, *lock_circle, *lock_fill; /* shell_lock(): over everything, takes every touch */
+    lv_timer_t *lock_timer;
+    int lock_held, lock_idle; /* ms */
     lv_obj_t *find;           /* shell_find(): over everything */
     lv_timer_t *find_timer;
     int find_ticks;
@@ -786,6 +789,7 @@ static void find_stop(bool found)
     lv_timer_delete(sh.find_timer), sh.find_timer = NULL;
     voice_shout(false);
     apps_find_light(false);
+    if (sh.lock) lv_obj_remove_flag(sh.lock, LV_OBJ_FLAG_HIDDEN);
     if (found) phone_found();
 }
 
@@ -805,6 +809,7 @@ void shell_find(bool on)
     pip_wake();
     sh.find_ticks = 0;
     if (sh.find) return;
+    if (sh.lock) lv_obj_add_flag(sh.lock, LV_OBJ_FLAG_HIDDEN); /* to be found, a touch must reach him */
     voice_shout(true);
     apps_find_light(true);
     lv_obj_t *o = sh.find = lv_obj_create(lv_layer_top());
@@ -821,6 +826,93 @@ void shell_find(bool on)
 }
 
 bool shell_finding(void) { return sh.find != NULL; }
+
+/* ---------- the pocket lock ----------
+   Over everything on the system layer, see-through: Pip and notifications still show, but no touch and no button does
+   anything. A touch or a button brings up a circle; holding a finger on it for 1.5 s unlocks. Two separate things are
+   needed (a touch to show the circle, then a held press that starts on it), which a pocket hardly manages. */
+#define UNLOCK_MS 1500
+#define LOCK_FACE_MS 5000
+
+static void lock_show(void)
+{
+    pip_seen(); /* lights a dark screen */
+    sh.lock_idle = 0;
+    lv_obj_remove_flag(sh.lock_face, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void lock_pressed(lv_event_t *e) { (void)e; lock_show(); }
+
+static void lock_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (lv_obj_has_flag(sh.lock_face, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_has_state(sh.lock_circle, LV_STATE_PRESSED)) {
+        sh.lock_idle = 0, sh.lock_held += 50;
+        pip_seen();
+    } else {
+        sh.lock_held = 0, sh.lock_idle += 50;
+        if (sh.lock_idle >= LOCK_FACE_MS) lv_obj_add_flag(sh.lock_face, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_set_width(sh.lock_fill, 200 * (sh.lock_held < UNLOCK_MS ? sh.lock_held : UNLOCK_MS) / UNLOCK_MS);
+    if (sh.lock_held >= UNLOCK_MS) {
+        voice_say(VOICE_TICK);
+        shell_lock(false);
+    }
+}
+
+static lv_obj_t *lock_glyph(lv_obj_t *parent, int size, uint32_t color)
+{
+    static lv_draw_buf_t *bufs[2];
+    lv_draw_buf_t **b = &bufs[size > 40];
+    if (!*b && (*b = lv_draw_buf_create((uint32_t)size, (uint32_t)size, LV_COLOR_FORMAT_A8, 0)))
+        doodle_icon_mask(GLYPH_LOCK, (*b)->data, (int)(*b)->header.stride, size);
+    lv_obj_t *img = lv_image_create(parent);
+    if (*b) lv_image_set_src(img, *b);
+    lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
+    lv_obj_set_style_image_recolor(img, lv_color_hex(color), 0);
+    return img;
+}
+
+bool shell_locked(void) { return sh.lock != NULL; }
+
+void shell_lock(bool on)
+{
+    if (on == (sh.lock != NULL)) return;
+    pip_lock(on);
+    if (!on) {
+        lv_timer_delete(sh.lock_timer), sh.lock_timer = NULL;
+        lv_obj_delete_async(sh.lock), sh.lock = NULL;
+        pip_seen();
+        return;
+    }
+    shell_home(); /* a pocket gets his face, not an app */
+    lv_obj_t *o = sh.lock = lv_obj_create(lv_layer_sys());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, SCR, SCR);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(o, lock_pressed, LV_EVENT_PRESSED, NULL);
+    lv_obj_align(lock_glyph(o, 34, th->dim), LV_ALIGN_TOP_MID, 0, 18);
+
+    lv_obj_t *f = sh.lock_face = th_box(o, 0, 0, SCR, SCR, 0, 0x000000);
+    lv_obj_add_flag(f, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(f, lock_pressed, LV_EVENT_PRESSED, NULL);
+    lv_obj_align(lock_glyph(f, 56, th->text), LV_ALIGN_TOP_MID, 0, 56);
+    lv_obj_t *c = sh.lock_circle = th_box(f, (SCR - 160) / 2, 140, 160, 160, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, th->panel);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_PRESS_LOCK); /* sliding off lets go */
+    lv_obj_set_style_border_width(c, 4, 0);
+    lv_obj_set_style_border_color(c, lv_color_hex(th->accent), 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(th->accent), LV_STATE_PRESSED);
+    lv_obj_center(th_text(c, th->body, th->text, th_label("держи")));
+    lv_obj_t *track = th_box(f, (SCR - 200) / 2, 326, 200, 10, th->radius ? 5 : 0, th->faint);
+    sh.lock_fill = th_box(track, 0, 0, 0, 10, th->radius ? 5 : 0, th->accent);
+    lv_obj_align(th_text(f, th->small, th->dim, th_label("чтобы открыть")), LV_ALIGN_TOP_MID, 0, 354);
+    lv_obj_add_flag(f, LV_OBJ_FLAG_HIDDEN);
+    sh.lock_held = sh.lock_idle = 0;
+    sh.lock_timer = lv_timer_create(lock_tick, 50, NULL);
+}
 
 /* The panel is about to write new firmware: say so on top of everything. The chip then sits in the flasher and draws
    nothing, but the panel keeps its last frame, so this stays on the glass until the new firmware boots. */
@@ -881,6 +973,7 @@ void shell_button(int id)
     bool dark = !pip_display_on();
     pip_seen();
     if (sh.find) { find_stop(true); return; } /* found, whatever the screen did */
+    if (sh.lock) { lock_show(); return; }     /* in a pocket the buttons do nothing but ask */
     if (dark) return; /* the press that wakes the screen does nothing else */
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
     lv_obj_t *now = lv_screen_active();
@@ -915,7 +1008,7 @@ void shell_time(int64_t unix_s, int tz_min)
 
 void shell_button_up(int id)
 {
-    if (sh.open >= 0 && apps[sh.open].button_up) apps[sh.open].button_up(id);
+    if (!sh.lock && sh.open >= 0 && apps[sh.open].button_up) apps[sh.open].button_up(id);
 }
 
 void shell_gyro(float gx, float gy, float gz, float dt)

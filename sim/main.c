@@ -24,7 +24,7 @@
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
                  f<0|1>         «Найти Пипа» from the phone: stop / call
-                 l<0|1|2>       «Список» from the phone: empty, five things, eighteen; w3: two towns of weather
+                 l<0|1|2|3>     «Список» from the phone: empty, five things, eighteen, three named lists; w3: two towns of weather
                  r<sides>       open the dice and throw one (r20; r100: the d100)
                  w<1|2>         a forecast from the phone (rainy, snowy)
    .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
@@ -136,7 +136,14 @@ static void run_event(const char *ev)
                                              "Батарейки"};
         int n = ev[1] == '2' ? 18 : ev[1] == '1' ? 5 : 0;
         todo_begin();
-        for (int i = 0; i < n; i++) todo_add((uint32_t)i + 1, i == 2, things[i % 5]);
+        if (ev[1] == '3') { /* three named lists */
+            static const char *const names[] = {"Покупки", "Дела по дому", "Идеи"};
+            for (int k = 0, id = 1; k < 3; k++) {
+                todo_name(names[k]);
+                for (int i = 0; i < 3 - k; i++) todo_add((uint32_t)id++, false, things[(i + k) % 5]);
+            }
+        } else
+            for (int i = 0; i < n; i++) todo_add((uint32_t)i + 1, i == 2, things[i % 5]);
         todo_end();
     }
     else if (ev[0] == 'E') pip_eco(atoi(ev + 1) != 0);
@@ -289,10 +296,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d ring=%s list=%s %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d ring=%s list=%s lock=%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_find_state(), todo_report(),
+           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_find_state(), todo_report(), shell_locked(),
            fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

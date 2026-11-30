@@ -243,11 +243,11 @@ static void weather_keep(int town, const char *s) /* NULL: forget it */
     nvs_close(h);
 }
 
-static void list_keep(const void *data, size_t size)
+static void list_keep(const char *key, const void *data, size_t size)
 {
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
-    if (size ? nvs_set_blob(h, "todo", data, size) == ESP_OK : nvs_erase_key(h, "todo") == ESP_OK) nvs_commit(h);
+    if (size ? nvs_set_blob(h, key, data, size) == ESP_OK : nvs_erase_key(h, key) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
 
@@ -261,10 +261,12 @@ void weather_load(void)
         size_t n = sizeof s;
         if (nvs_get_str(h, wx_keys[i], s, &n) == ESP_OK) weather_set_town(i, s);
     }
-    size_t size = 0;
-    if (nvs_get_blob(h, "todo", NULL, &size) == ESP_OK && size) {
+    static const char *const lists[] = {"todo", "todon"};
+    for (int i = 0; i < 2; i++) {
+        size_t size = 0;
+        if (nvs_get_blob(h, lists[i], NULL, &size) != ESP_OK || !size) continue;
         void *data = malloc(size);
-        if (data && nvs_get_blob(h, "todo", data, &size) == ESP_OK) todo_restore(data, size);
+        if (data && nvs_get_blob(h, lists[i], data, &size) == ESP_OK) todo_restore(lists[i], data, size);
         free(data);
     }
     nvs_close(h);
@@ -311,6 +313,7 @@ static bool app_line(char *line)
         int done, at = 0;
         ui_lock();
         if (!strcmp(c, "begin")) todo_begin();
+        else if (!strncmp(c, "name ", 5)) todo_name(c + 5);
         else if (sscanf(c, "item %u %d %n", &id, &done, &at) == 2 && at) todo_add(id, done != 0, c + at);
         else if (!strcmp(c, "end")) todo_end();
         else if (!strcmp(c, "ticks")) todo_ticks(list_tell), put("@A list_ticks_end\n");
@@ -429,7 +432,7 @@ static void debug_task(void *arg)
     (void)arg;
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     cfg.rx_buffer_size = 512;
-    ble_lines = xQueueCreateWithCaps(48, 400, MALLOC_CAP_SPIRAM); /* a whole list at once; internal RAM is scarce */
+    ble_lines = xQueueCreateWithCaps(80, 400, MALLOC_CAP_SPIRAM); /* the lists arrive at once; internal RAM is scarce */
     hist_load();
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) vTaskDelete(NULL);
     static char line[200];

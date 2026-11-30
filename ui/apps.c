@@ -1317,7 +1317,7 @@ static void nz_open(lv_obj_t *scr)
 #define QS_PITCH 92
 #define QS_ROW 92
 enum { QS_BRIGHT, QS_VOL };
-enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_TORCH, QS_FIND, QS_TILES };
+enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_NIGHT, QS_TORCH, QS_FIND, QS_LOCK, QS_TILES };
 static const int qs_sleeps[] = {15, 30, 60, 120, 300, 0}; /* the panel's choices too; 0: never */
 static struct {
     lv_obj_t *fill[2], *icon[2], *pct[2], *tile[QS_TILES], *ink[QS_TILES], *clock;
@@ -1329,8 +1329,8 @@ static struct {
 
 static lv_obj_t *qs_glyph(lv_obj_t *parent, int glyph, int size, uint32_t color)
 {
-    static lv_draw_buf_t *bufs[10][2]; /* each glyph once, at the two sizes the panel uses; the last two: app icons */
-    lv_draw_buf_t **b = &bufs[glyph == ICON_FIND ? 8 : glyph == ICON_TORCH ? 9 : (glyph - GLYPH_SETTINGS) & 7][size > 34];
+    static lv_draw_buf_t *bufs[11][2]; /* each glyph once, at the two sizes the panel uses; the last two: app icons */
+    lv_draw_buf_t **b = &bufs[glyph == ICON_FIND ? 8 : glyph == ICON_TORCH ? 9 : glyph == GLYPH_LOCK ? 10 : (glyph - GLYPH_SETTINGS) & 7][size > 34];
     if (!*b && (*b = lv_draw_buf_create((uint32_t)size, (uint32_t)size, LV_COLOR_FORMAT_A8, 0)))
         doodle_icon_mask(glyph, (*b)->data, (int)(*b)->header.stride, size);
     lv_obj_t *img = lv_image_create(parent);
@@ -1397,7 +1397,7 @@ static bool qs_on(int t)
 static void qs_tile_show(int t)
 {
     static const uint32_t own[QS_TILES] = {[QS_ECO] = 0x30D158, [QS_SLEEP] = 0x64D2FF, [QS_VOICE] = 0xFF9F0A, [QS_DND] = 0xFF453A,
-                                           [QS_NIGHT] = 0xBF5AF2, [QS_TORCH] = 0xFFD60A, [QS_FIND] = 0x0A84FF};
+                                           [QS_NIGHT] = 0xBF5AF2, [QS_TORCH] = 0xFFD60A, [QS_FIND] = 0x0A84FF, [QS_LOCK] = 0x30D5C8};
     bool on = qs_on(t);
     uint32_t color = TH_TERMINAL ? th->accent : own[t];
     lv_obj_set_style_bg_color(qs.tile[t], lv_color_hex(on ? color : TH_TERMINAL ? th_off() : th->panel), 0);
@@ -1409,6 +1409,7 @@ static void qs_tile_show(int t)
 static void qs_tap(lv_event_t *e)
 {
     int t = (int)(intptr_t)lv_event_get_user_data(e);
+    if (t == QS_LOCK) { shell_lock(true); return; } /* the pocket lock, and back to his face */
     if (t == QS_FIND || t == QS_TORCH) { shell_open(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back goes to Pip */
     if (t == QS_ECO) pip_eco(!pip_eco_on());
     else if (t == QS_VOICE) pip_feature(PIP_F_VOICE, !pip_feature_on(PIP_F_VOICE));
@@ -1465,10 +1466,10 @@ static void qs_open(lv_obj_t *scr)
         lv_obj_add_flag(qs.pct[s], LV_OBJ_FLAG_HIDDEN);
         qs_slider_show(s);
     }
-    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON, ICON_TORCH, ICON_FIND};
+    static const int tile_glyphs[QS_TILES] = {GLYPH_LEAF, 0, GLYPH_CHAT, GLYPH_BELL_OFF, GLYPH_MOON, ICON_TORCH, ICON_FIND, GLYPH_LOCK};
     for (int t = 0; t < QS_TILES; t++) {
         bool low = t >= 4;
-        int cx = SCR / 2 + (low ? (t - 5) * QS_PITCH : (2 * t - 3) * QS_PITCH / 2), y = QS_TILE_Y + (low ? QS_ROW : 0);
+        int cx = SCR / 2 + (2 * (t % 4) - 3) * QS_PITCH / 2, y = QS_TILE_Y + (low ? QS_ROW : 0); /* two rows of four */
         lv_obj_t *b = qs.tile[t] = th_box(scr, cx - QS_TILE / 2, y, QS_TILE, QS_TILE, TH_TERMINAL ? 0 : LV_RADIUS_CIRCLE, well);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b, qs_tap, LV_EVENT_CLICKED, (void *)(intptr_t)t);

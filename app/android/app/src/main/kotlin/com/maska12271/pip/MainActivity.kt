@@ -37,8 +37,8 @@ class MainActivity : FlutterActivity() {
                 events = sink
                 PipLink.watchers.add(watch)
                 PipUpdate.onChange = { emit(PipUpdate.state()) }
-                PipList.onChange = { emit(mapOf("type" to "list", "items" to PipList.items(this@MainActivity))) }
-                emit(mapOf("type" to "list", "items" to PipList.items(this@MainActivity)))
+                PipList.onChange = { emit(mapOf("type" to "list", "lists" to PipList.all(this@MainActivity))) }
+                emit(mapOf("type" to "list", "lists" to PipList.all(this@MainActivity)))
                 PipReleases.onChange = { emit(PipReleases.state(this@MainActivity)) }
                 emit(PipReleases.state(this@MainActivity))
                 PipReleases.check(false)
@@ -87,10 +87,13 @@ class MainActivity : FlutterActivity() {
                     result.success(status())
                 }
                 "removeCity" -> { PipWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
-                "listAdd" -> { PipList.add(this, call.argument<String>("text") ?: ""); result.success(PipList.items(this)) }
-                "listToggle" -> { PipList.toggle(this, call.argument<Int>("id") ?: 0); result.success(PipList.items(this)) }
-                "listRemove" -> { PipList.remove(this, call.argument<Int>("id") ?: 0); result.success(PipList.items(this)) }
-                "listClear" -> { PipList.clearDone(this); result.success(PipList.items(this)) }
+                "listAdd" -> { PipList.add(this, call.argument<Int>("list") ?: 0, call.argument<String>("text") ?: ""); result.success(PipList.all(this)) }
+                "listToggle" -> { PipList.toggle(this, call.argument<Int>("id") ?: 0); result.success(PipList.all(this)) }
+                "listRemove" -> { PipList.remove(this, call.argument<Int>("id") ?: 0); result.success(PipList.all(this)) }
+                "listClear" -> { PipList.clearDone(this, call.argument<Int>("list") ?: 0); result.success(PipList.all(this)) }
+                "listNew" -> { PipList.newList(this, call.argument<String>("name") ?: ""); result.success(PipList.all(this)) }
+                "listRename" -> { PipList.rename(this, call.argument<Int>("list") ?: 0, call.argument<String>("name") ?: ""); result.success(PipList.all(this)) }
+                "listDelete" -> { PipList.deleteList(this, call.argument<Int>("list") ?: 0); result.success(PipList.all(this)) }
                 "weatherRefresh" -> PipWeather.refresh(this, true) { result.success(status()) }
                 "pickFirmware" -> {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)

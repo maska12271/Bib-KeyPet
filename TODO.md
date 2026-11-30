@@ -49,15 +49,16 @@ Sizes are rough: **S** small, **M** medium, **L** large.
 ## Next (picked)
 
 Now
-- [ ] Choose which apps' notifications reach Pip, in the Android app (S–M)
-- [ ] «Найти Пипа» from the app, and «найти телефон» from Pip (S–M)
+- [x] Choose which apps' notifications reach Pip, in the Android app (app 1.4.0)
+- [x] «Найти Пипа» from the app, and «где телефон» on Pip (app 1.4.0, firmware 1.5.0)
 
 Fixes
 - [x] Battery drain: a short status every 30 s to the app and the panel; the microphone off with the screen (it kept
   the chip from sleeping); fewer wakeups on the app's link (not yet measured)
 - [ ] Android calls do not reach Pip: call notifications are «ongoing», which the app skips (M)
 - [x] Android music: the track, its place and the volume on Pip; its buttons drive the playing app (app 1.6.0, firmware 1.7.0)
-- [ ] Measure battery life with the built-in battery log, before and after changes (S)
+- [ ] Battery: in use the drain fell from 13–16 to 6–7 %/h, but one mostly dark run still lost 9.9 %/h. Confirm with an
+  overnight run in the app's «Батарея брелока», and find what is left (S–M)
 
 Phone and app
 - [ ] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M)
@@ -76,11 +77,14 @@ Boba and Biba
 - [ ] Send a feeling from one to the other (M)
 
 - [x] Battery log in the app and the web panel: a chart and the drain per start (app 1.5.0)
-- [ ] Firmware 1.6.0 is not published yet: with sleep now reached, USB stopped answering once (even the flasher).
-  Check on the board (restart it, cable and battery), then `python tools/publish.py`, commit, push
+- [ ] On a computer's cable Pip's USB port disappears a few seconds after the screen goes dark (light sleep is reached
+  now): flashing and the log need a button press first. Fix: hold a no-light-sleep lock while the cable gives power (S)
 
 - [x] To-do / shopping list: written in the app, ticked on Pip (app 1.7.0, firmware 1.8.0; not on the iPhone page)
 - [x] Weather: up to three towns, swiped on Pip (Android app; the web page still sends one)
+
+- [x] Up to three named lists (app 1.8.0, firmware 1.9.0)
+- [x] Pocket lock: a panel button; hold the circle to open (firmware 1.9.0)
 
 ## Needs checking
 

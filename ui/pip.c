@@ -343,13 +343,15 @@ bool pip_display_on(void) { return !s.dark; }
 static struct {
     int after;      /* seconds to sleep, 0 = never */
     float idle, lp[3], g[3], ref[3]; /* ref: gravity, slowly: where the device was a second or two ago */
-    bool moving_counts;
+    bool moving_counts, locked; /* locked: in a pocket - only a deliberate press keeps or wakes the screen */
     bool dozed, dim, hold;
 } pw = {.after = 30};
 void pip_power(int seconds) { pw.after = seconds < 0 ? 0 : seconds, pw.idle = 0; }
 int pip_power_after(void) { return pw.after; }
 void pip_hold_awake(bool on) { pw.hold = on; }
 void pip_motion_counts(bool on) { pw.moving_counts = on; }
+void pip_lock(bool on) { pw.locked = on, pw.idle = 0; }
+#define LOCKED_AFTER_S 6 /* locked, the screen does not stay on */
 int pip_display_level(void) { return s.dark ? 0 : pw.dim ? 25 : 100; }
 
 static void light_up(void)
@@ -429,7 +431,7 @@ void pip_imu(float ax, float ay, float az, float dt)
     /* picked up? gravity, smoothed, against how he lay when he dozed off */
     float k = fminf(1, dt * 5);
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
-    if (s.imu.energy > 0.35f) pw.idle = 0; /* handled, not just carried */
+    if (s.imu.energy > 0.35f && !pw.locked) pw.idle = 0; /* handled, not just carried */
     float k2 = fminf(1, dt * 0.7f);
     if (pw.ref[0] == 0 && pw.ref[1] == 0 && pw.ref[2] == 0) memcpy(pw.ref, pw.lp, sizeof pw.ref);
     pw.ref[0] += (pw.lp[0] - pw.ref[0]) * k2, pw.ref[1] += (pw.lp[1] - pw.ref[1]) * k2, pw.ref[2] += (pw.lp[2] - pw.ref[2]) * k2;
@@ -441,7 +443,7 @@ void pip_imu(float ax, float ay, float az, float dt)
             pw.idle = 0;
         }
     }
-    if (pw.dozed) {
+    if (pw.dozed && !pw.locked) {
         float d = pw.lp[0] * pw.g[0] + pw.lp[1] * pw.g[1] + pw.lp[2] * pw.g[2];
         float n = sqrtf((pw.lp[0] * pw.lp[0] + pw.lp[1] * pw.lp[1] + pw.lp[2] * pw.lp[2]) * (pw.g[0] * pw.g[0] + pw.g[1] * pw.g[1] + pw.g[2] * pw.g[2]));
         if (n > 0.1f && d / n < 0.906f) light_up(); /* turned more than 25 degrees */
@@ -583,15 +585,16 @@ static void step(float dt, const mood_def_t *m, bool dizzy)
 
 static void power(float dt)
 {
-    if (lv_display_get_inactive_time(NULL) < 300) { /* a finger on the glass */
+    if (lv_display_get_inactive_time(NULL) < 300 && !pw.locked) { /* a finger on the glass */
         if (pw.dozed) light_up();
         pw.idle = 0;
     }
     pw.idle += dt;
-    if (pw.hold) pw.idle = 0;
-    if (s.dark || pw.after <= 0) { pw.dim = false; return; }
-    pw.dim = pw.idle > pw.after - fminf(DIM_BEFORE_S, pw.after * 0.5f);
-    if (pw.idle > pw.after) {
+    if (pw.hold && !pw.locked) pw.idle = 0;
+    int after = pw.locked ? LOCKED_AFTER_S : pw.after;
+    if (s.dark || after <= 0) { pw.dim = false; return; }
+    pw.dim = pw.idle > after - fminf(DIM_BEFORE_S, after * 0.5f);
+    if (pw.idle > after) {
         s.dark = true, pw.dozed = true, pw.dim = false;
         memcpy(pw.g, pw.lp, sizeof pw.g);
     }

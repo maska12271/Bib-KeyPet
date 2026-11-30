@@ -91,6 +91,10 @@ QMI8658 on the board, event `g` in pipsim) while it is open. The maze's physics 
 carousel (themes hidden today). List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
 text live, it costs ~45 ms a frame on the board.
 
+**Pocket lock** (`shell_lock`, a panel button): a see-through layer on `lv_layer_sys` takes every touch; buttons only
+raise it; a press that starts on its circle and holds 1.5 s opens. `pip_lock`: no wake or keep-alive from motion or
+resting touches, the screen sleeps after 6 s. Not kept across a restart.
+
 **Themes** (`ui/theme.c`): `th->…` colours/fonts; `TH_TERMINAL` (Диагностика) draws with a cell kit
 (`th_cells`, `th_header` with cursor, `th_plate`), the other themes must not show those terminal elements.
 The board always runs Приборка (nothing picks or saves a theme);
@@ -141,8 +145,8 @@ the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
 volume and night. The app's per-app filter is its own (prefs `muted`), Android only.
 
-**List** (`ui/todo.c`, `PipList.kt`): the phone's list is sent whole (`list begin`, `list item <id> <done> <text>`,
-`list end`; at most 30), kept in NVS `todo`; a tick on Pip -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
+**Lists** (`ui/todo.c`, `PipList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
+`list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Pip -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
 or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;

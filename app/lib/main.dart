@@ -57,7 +57,7 @@ class _HomePageState extends State<HomePage> {
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
-  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список», also ticked on Pip
+  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список»: [{name, items}], also ticked on Pip
   String? offeredApp; // versions already offered in a window since the app was opened
   String? offeredPip;
   bool asking = false;
@@ -100,7 +100,7 @@ class _HomePageState extends State<HomePage> {
         setState(() => up = m);
         _offerLater();
       case 'list':
-        todo.value = [for (final e in m['items'] as List) Map<String, dynamic>.from(e as Map)];
+        todo.value = _lists(m['lists']);
         setState(() {});
       case 'releases':
         setState(() => rel = m);
@@ -266,6 +266,18 @@ class _HomePageState extends State<HomePage> {
     );
     asking = false;
     return go == true;
+  }
+
+  /// The lines on a card: each list and how many of its lines are left.
+  String _listsLine() {
+    final lists = todo.value;
+    if (lists.every((l) => (l['items'] as List).isEmpty) && lists.length < 2) {
+      return 'Дела или покупки: напиши здесь, отмечай на брелоке или тут.';
+    }
+    return [
+      for (final l in lists)
+        '${l['name']}: осталось ${(l['items'] as List).where((i) => (i as Map)['done'] != true).length} из ${(l['items'] as List).length}',
+    ].join('\n');
   }
 
   static bool _newer(String a, String b) {
@@ -565,11 +577,7 @@ class _HomePageState extends State<HomePage> {
           _Section(title: 'Список', children: [
             Row(children: [
               Expanded(
-                child: Text(
-                    todo.value.isEmpty
-                        ? 'Дела или покупки: напиши здесь, отмечай на брелоке или тут.'
-                        : 'Осталось ${todo.value.where((i) => i['done'] != true).length} из ${todo.value.length}',
-                    style: const TextStyle(color: Colors.white70)),
+                child: Text(_listsLine(), style: const TextStyle(color: Colors.white70, height: 1.5)),
               ),
               TextButton(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _ListPage(call: _call, items: todo))),
@@ -722,7 +730,17 @@ class _Need extends StatelessWidget {
       );
 }
 
-/// «Список»: add, tick, remove; ticks made on Pip show up here by themselves.
+/// The lists as the phone side gives them: [{name, items: [{id, text, done}]}].
+List<Map<String, dynamic>> _lists(dynamic r) => [
+      if (r is List)
+        for (final l in r)
+          {
+            'name': (l as Map)['name'] as String,
+            'items': [for (final i in l['items'] as List) Map<String, dynamic>.from(i as Map)],
+          },
+    ];
+
+/// «Список»: up to three named lists; add, tick, remove. Ticks made on Pip show up here by themselves.
 class _ListPage extends StatefulWidget {
   const _ListPage({required this.call, required this.items});
   final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
@@ -735,6 +753,7 @@ class _ListPage extends StatefulWidget {
 class _ListPageState extends State<_ListPage> {
   final field = TextEditingController();
   final focus = FocusNode();
+  int shown = 0; // which list
 
   @override
   void dispose() {
@@ -745,7 +764,7 @@ class _ListPageState extends State<_ListPage> {
 
   Future<void> _do(String method, [Map<String, dynamic>? args]) async {
     final r = await widget.call(method, args);
-    if (r is List) widget.items.value = [for (final e in r) Map<String, dynamic>.from(e as Map)];
+    if (r is List) widget.items.value = _lists(r);
   }
 
   void _add() {
@@ -753,54 +772,151 @@ class _ListPageState extends State<_ListPage> {
     if (text.isEmpty) return;
     field.clear();
     focus.requestFocus(); // the next one right away
-    _do('listAdd', {'text': text});
+    _do('listAdd', {'list': shown, 'text': text});
+  }
+
+  Future<String?> _askName(String title, [String name = '']) =>
+      showDialog<String>(context: context, builder: (_) => _NameDialog(title: title, name: name));
+
+  Future<void> _new() async {
+    final name = await _askName('Новый список');
+    if (name == null) return;
+    await _do('listNew', {'name': name});
+    if (mounted) setState(() => shown = widget.items.value.length - 1);
+  }
+
+  Future<void> _rename() async {
+    final name = await _askName('Название списка', widget.items.value[shown]['name'] as String);
+    if (name != null) await _do('listRename', {'list': shown, 'name': name});
+  }
+
+  Future<void> _delete() async {
+    final name = widget.items.value[shown]['name'];
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _panel,
+        title: Text('Удалить «$name»?'),
+        content: const Text('Список и все его строки пропадут и здесь, и на брелоке.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final index = shown;
+    setState(() => shown = 0);
+    await _do('listDelete', {'list': index});
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Список'), backgroundColor: _bg),
-        body: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: TextField(
-              controller: field,
-              focusNode: focus,
-              textInputAction: TextInputAction.done,
-              textCapitalization: TextCapitalization.sentences,
-              onSubmitted: (_) => _add(),
-              decoration: InputDecoration(
-                hintText: 'Купить, сделать…',
-                suffixIcon: IconButton(icon: const Icon(Icons.add), onPressed: _add),
+  Widget build(BuildContext context) => ValueListenableBuilder<List<Map<String, dynamic>>>(
+        valueListenable: widget.items,
+        builder: (_, lists, __) {
+          if (shown >= lists.length) shown = 0;
+          final items = lists.isEmpty ? const <Map<String, dynamic>>[] : lists[shown]['items'] as List<Map<String, dynamic>>;
+          return Scaffold(
+            appBar: AppBar(title: const Text('Списки'), backgroundColor: _bg, actions: [
+              if (lists.isNotEmpty) IconButton(tooltip: 'Переименовать', icon: const Icon(Icons.edit), onPressed: _rename),
+              if (lists.length > 1) IconButton(tooltip: 'Удалить список', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+            ]),
+            body: Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(spacing: 8, children: [
+                    for (final (i, l) in lists.indexed)
+                      ChoiceChip(label: Text(l['name'] as String), selected: i == shown, onSelected: (_) => setState(() => shown = i)),
+                    if (lists.length < 3) ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('Список'), onPressed: _new),
+                  ]),
+                ),
               ),
-            ),
-          ),
-          Expanded(
-            child: ValueListenableBuilder<List<Map<String, dynamic>>>(
-              valueListenable: widget.items,
-              builder: (_, items, __) => ListView(children: [
-                if (items.isEmpty)
-                  const Padding(padding: EdgeInsets.all(18), child: Text('Пока пусто.', style: TextStyle(color: Colors.white54))),
-                for (final i in items)
-                  ListTile(
-                    leading: Checkbox(value: i['done'] == true, onChanged: (_) => _do('listToggle', {'id': i['id']})),
-                    title: Text(i['text'] as String,
-                        style: i['done'] == true
-                            ? const TextStyle(color: Colors.white38, decoration: TextDecoration.lineThrough)
-                            : null),
-                    onTap: () => _do('listToggle', {'id': i['id']}),
-                    trailing: IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => _do('listRemove', {'id': i['id']})),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  controller: field,
+                  focusNode: focus,
+                  textInputAction: TextInputAction.done,
+                  textCapitalization: TextCapitalization.sentences,
+                  onSubmitted: (_) => _add(),
+                  decoration: InputDecoration(
+                    hintText: 'Купить, сделать…',
+                    suffixIcon: IconButton(icon: const Icon(Icons.add), onPressed: _add),
                   ),
-                if (items.any((i) => i['done'] == true))
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: TextButton(onPressed: () => _do('listClear'), child: const Text('Убрать отмеченные')),
+                ),
+              ),
+              Expanded(
+                child: ListView(children: [
+                  if (items.isEmpty)
+                    const Padding(padding: EdgeInsets.all(18), child: Text('Пока пусто.', style: TextStyle(color: Colors.white54))),
+                  for (final i in items)
+                    ListTile(
+                      leading: Checkbox(value: i['done'] == true, onChanged: (_) => _do('listToggle', {'id': i['id']})),
+                      title: Text(i['text'] as String,
+                          style: i['done'] == true
+                              ? const TextStyle(color: Colors.white38, decoration: TextDecoration.lineThrough)
+                              : null),
+                      onTap: () => _do('listToggle', {'id': i['id']}),
+                      trailing: IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => _do('listRemove', {'id': i['id']})),
+                    ),
+                  if (items.any((i) => i['done'] == true))
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: TextButton(onPressed: () => _do('listClear', {'list': shown}), child: const Text('Убрать отмеченные')),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(18, 8, 18, 18),
+                    child: Text('На брелоке списки листаются свайпом в сторону. Всего помещается 60 строк.',
+                        style: TextStyle(color: Colors.white38, fontSize: 12)),
                   ),
-                if (items.length >= 30)
-                  const Padding(padding: EdgeInsets.all(18), child: Text('На брелок помещается 30 строк.')),
-              ]),
-            ),
-          ),
-        ]),
+                ]),
+              ),
+            ]),
+          );
+        },
+      );
+}
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.title, required this.name});
+  final String title, name;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final field = TextEditingController(text: widget.name);
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final name = field.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: _panel,
+        title: Text(widget.title),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          maxLength: 19,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Покупки, дела…'),
+          onSubmitted: (_) => _done(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
+          FilledButton(onPressed: _done, child: const Text('Готово')),
+        ],
       );
 }
 

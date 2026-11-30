@@ -46,6 +46,8 @@ void apps_init(void);                  /* background work that outlives an open 
 void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct), void (*save)(void), void (*force)(int pct));
 void shell_find(bool on);               /* «Я здесь!»: loud and blinking until a touch, a button or a minute */
 bool shell_finding(void);
+void shell_lock(bool on);                /* the pocket lock: see-through, nothing answers; hold the circle to open */
+bool shell_locked(void);
 void apps_find_light(bool on);          /* the screen at full while he calls */
 void apps_version(const char *version); /* the firmware's, shown at the foot of the settings panel */
     /* force: show this % for now, never kept (-1: the owner's own again): the torch's full, the night's dim */

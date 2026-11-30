@@ -347,7 +347,7 @@ _, st = run("0.05:H1 0:a0,0,-1 2.5:J50 3.0:J50+", 3.4)
 ok &= check("battery: face down asleep, the cable in wakes the screen to show it", st["display"] == "1" and st["screen"] == "charging", (st["display"], st["screen"]))
 
 # night: the moon in the settings turns it on (23:00 to 07:00); the run starts at 12:00, T11 makes it 23:00
-night = "0.05:H1 0.3:osettings 0.7:d141,344 0.75:u 1.0:B"
+night = "0.05:H1 0.3:osettings 0.7:d95,344 0.75:u 1.0:B"
 _, st = run(night, 1.4)
 ok &= check("night: the moon turns night mode on and keeps it", st["saves"] == "1" and st["night"] == "0", (st["saves"], st["night"]))
 _, st = run(night + " 1.2:T11", 3.0)
@@ -383,6 +383,29 @@ _, st = run("0.05:H1 0.1:l2 0.3:olist 0.8:d233,380 0.85:m233,300 0.9:m233,220 0.
 ok &= check("list: a drag scrolls, nothing is ticked", (st["screen"], st["list"]) == ("list", "1/18"), (st["screen"], st["list"]))
 _, st = run("0.05:H1 0.1:l1 0.3:olist 0.8:d330,233 0.85:m260,233 0.9:m180,233 0.95:m120,233 1.0:u", 1.6)
 ok &= check("list: a flick sideways goes back to the menu", st["screen"] == "menu", st["screen"])
+# three named lists
+_, st = run("0.05:H1 0.1:l3 0.3:olist", 1.0)
+ok &= check("lists: the first of three", st["list"] == "0/3@1/3", st["list"])
+_, st = run("0.05:H1 0.1:l3 0.3:olist 0.8:d330,233 0.85:m260,233 0.9:m180,233 0.95:m120,233 1.0:u", 1.6)
+ok &= check("lists: a flick left shows the next one, nothing ticked", (st["screen"], st["list"]) == ("list", "0/2@2/3"), (st["screen"], st["list"]))
+_, st = run("0.05:H1 0.1:l3 0.3:olist 0.8:d120,233 0.85:m200,233 0.9:m280,233 0.95:m340,233 1.0:u", 1.6)
+ok &= check("lists: a flick right on the first goes back", st["screen"] == "menu", st["screen"])
+# the pocket lock: x of the lock button, then the circle in the middle
+lock = "0.05:H1 0.3:osettings 0.7:d371,344 0.75:u"
+_, st = run(lock, 1.4)
+ok &= check("lock: the button locks and goes to Pip", (st["lock"], st["screen"]) == ("1", "pip"), (st["lock"], st["screen"]))
+_, st = run(lock + " 1.4:d233,120 1.43:m233,220 1.46:m233,320 1.5:u", 2.2)
+ok &= check("lock: a swipe does nothing", (st["lock"], st["screen"]) == ("1", "pip"), (st["lock"], st["screen"]))
+_, st = run(lock + " 1.4:P 1.8:B", 2.4)
+ok &= check("lock: the buttons do nothing", (st["lock"], st["screen"], st["reaction"] == "meet") == ("1", "pip", False), (st["lock"], st["screen"], st["reaction"]))
+_, st = run(lock + " 1.4:d233,220 1.5:u 2.0:d233,220 2.5:u", 3.0)
+ok &= check("lock: a tap and a short press do not open it", st["lock"] == "1", st["lock"])
+_, st = run(lock + " 1.4:d233,220 1.5:u 2.0:d233,220 4.0:u", 4.4)
+ok &= check("lock: holding the circle opens it", st["lock"] == "0", st["lock"])
+_, st = run(lock + " 1.4:d233,220 4.0:u", 4.4)
+ok &= check("lock: one long press from the start is not enough", st["lock"] == "1", st["lock"])
+_, st = run(lock + " " + " ".join(f"{2 + i}:a{0.5 if i % 2 else -0.5},0,0.85" for i in range(12)), 15)
+ok &= check("lock: carried and shaken about, the screen still sleeps", (st["lock"], st["display"]) == ("1", "0"), (st["lock"], st["display"]))
 # up to three towns
 _, st = run("0.05:H1 0.2:w3 0.3:oweather", 1.0)
 ok &= check("weather: two towns, the first shown", "town=1/2" in st["wx"], st["wx"])
@@ -451,9 +474,9 @@ _, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:d120
 ok &= check("care: a flick right goes back to Pip", st["screen"] == "pip", st["screen"])
 _, st = run("0.05:H1 " + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:B", 1.7)
 ok &= check("care: the bottom button goes back to Pip, not to the menu", st["screen"] == "pip", st["screen"])
-_, st = run("0.05:H1 0.3:osettings 0.7:d233,344 0.75:u", 1.4)
+_, st = run("0.05:H1 0.3:osettings 0.7:d187,344 0.75:u", 1.4)
 ok &= check("settings: the torch button turns the screen into a torch", (st["screen"], st["bnow"]) == ("torch", "100"), (st["screen"], st["bnow"]))
-_, st = run("0.05:H1 0.3:osettings 0.7:d233,344 0.75:u 1.2:B", 1.8)
+_, st = run("0.05:H1 0.3:osettings 0.7:d187,344 0.75:u 1.2:B", 1.8)
 ok &= check("torch from the settings: the bottom button goes back to Pip", (st["screen"], st["bnow"]) == ("pip", "80"), (st["screen"], st["bnow"]))
 # the list goes back to Pip when it is pulled down from its top, not from further down
 _, st = run("0.05:H1 0.2:P 0.7:d233,150 0.75:m233,220 0.8:m233,290 0.85:u", 1.4)
@@ -509,9 +532,9 @@ ok &= check("find Pip: a touch stops it too", (st["screen"], st["phone"]) == ("p
 _, st = run("0.1:H1 0.2:f1 0.6:f0", 1.2)
 ok &= check("find Pip: the app can stop it", (st["screen"], st["phone"]) == ("pip", "-"), (st["screen"], st["phone"]))
 _, st = run("0.1:H1 0.2:L2 0.3:ofind 0.6:P", 1.2)
-_, st2 = run("0.1:H1 0.3:osettings 0.7:d325,344 0.75:u", 1.4)
+_, st2 = run("0.1:H1 0.3:osettings 0.7:d279,344 0.75:u", 1.4)
 ok &= check("settings: the last button opens «где телефон»", st2["screen"] == "find", st2["screen"])
-_, st2 = run("0.1:H1 0.3:osettings 0.7:d325,344 0.75:u 1.2:B", 2.0)
+_, st2 = run("0.1:H1 0.3:osettings 0.7:d279,344 0.75:u 1.2:B", 2.0)
 ok &= check("settings: back from «где телефон» goes to Pip", st2["screen"] == "pip", st2["screen"])
 ok &= check("find the phone: the top button calls, the app answers", (st["screen"], st["phone"], st["ring"]) == ("find", "find_phone", "ringing"), (st["screen"], st["phone"], st["ring"]))
 _, st = run("0.1:H1 0.2:L2 0.3:ofind 0.6:P 1.0:P", 1.5)
@@ -632,7 +655,7 @@ curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 4.8), (5.0, 5.5), (6.2, 9.8
 ok &= check("swearing: one curse and its beep every 5 s, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
 muted = loudness("0.01:H0 0.2:ocare 0.5:d378,366 0.55:u 1:B 1.4:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("sound off in the care app mutes him", muted < 50, muted)
-night_quiet = loudness("0.01:H1 0.3:osettings 0.7:d141,344 0.75:u 1.0:B 1.2:T11 2.5:d233,233 2.55:u", 3.0, [(2.55, 2.9)])[0]
+night_quiet = loudness("0.01:H1 0.3:osettings 0.7:d95,344 0.75:u 1.0:B 1.2:T11 2.5:d233,233 2.55:u", 3.0, [(2.55, 2.9)])[0]
 ok &= check("night: Pip makes no sound", night_quiet < 50, night_quiet)
 muted = loudness("0.01:H1 0.2:osettings 0.7:d380,168 0.75:m250,168 0.8:m120,168 0.82:m60,168 0.85:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("volume off in Settings mutes him", muted < 50, muted)

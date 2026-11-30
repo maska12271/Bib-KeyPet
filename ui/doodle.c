@@ -210,6 +210,12 @@ static float glyph(int icon, float x, float y)
         return fminf(segment(x, y, -20, 12, -27, 34, 5), segment(x, y, 26, 12, 19, 34, 5));
     case GLYPH_SLEET_FLAKE:
         return flake(x, y, 1, 28, 13);
+    case GLYPH_LOCK: { /* a padlock: the shackle over the body */
+        float body = box(x, y - 14, 28, 22, 6);
+        float arc = fmaxf(ring(x, y + 14, 17, 5.5f), y + 14);
+        float legs = fminf(segment(x, y, -17, -14, -17, -6, 5.5f), segment(x, y, 17, -14, 17, -6, 5.5f));
+        return fminf(body, fminf(arc, legs));
+    }
     case GLYPH_FOG: /* two level strokes */
         return fminf(segment(x, y, -34, 14, 34, 14, 5), segment(x, y, -26, 32, 26, 32, 5));
     case GLYPH_MOON: /* a crescent: the night */
