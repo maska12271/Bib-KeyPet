@@ -29,6 +29,8 @@
 #include "friend.h"
 #include "ask.h"
 #include "mbedtls/base64.h"
+#include "mbedtls/sha256.h"
+#include "tinycrypt/ecc_dh.h"
 #include "esp_log.h"
 #include "nvs.h"
 #include <stdio.h>
@@ -216,7 +218,7 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 static void config(void) /* @C: everything the settings page shows */
 {
-    static char b[320];
+    static char b[352];
     char other[24]; /* the other Pip's name, "" none: without anything that would break the JSON */
     snprintf(other, sizeof other, "%s", friend_name());
     for (char *c = other; *c; c++)
@@ -225,7 +227,7 @@ static void config(void) /* @C: everything the settings page shows */
                      esp_app_get_description()->version, ble_name(), pip_power_after(), settings_brightness(), pip_eco_on(),
                      phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
-    snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"far\":1,\"mtu\":%d}\n", other, ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
+    snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"far\":\"%s\",\"mtu\":%d}\n", other, friend_code(), ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
     put(b);
 }
 
@@ -259,7 +261,34 @@ static void list_keep(const char *key, const void *data, size_t size)
     nvs_close(h);
 }
 static bool voice_send(const uint8_t *adpcm, int bytes, int samples);
-static void friend_keep(const void *data, size_t size) { list_keep("friend", data, size); } /* who the other Pip is */
+static void friend_keep(const void *data, size_t size) /* who the other Pip is, and what the two share */
+{
+    static char told[17];
+    list_keep("friend", data, size);
+    if (strcmp(told, friend_code())) strcpy(told, friend_code()), put("@A friend\n"); /* the phone asks "config" again */
+}
+
+/* the keys two Pips swap when introduced (friend.h): ECDH on P-256 with tinycrypt, the code the Bluetooth stack pairs
+   with (it gives it its random numbers), from the UI task */
+static uint8_t friend_private[32];
+
+static bool friend_keypair(uint8_t pub[FRIEND_KEY])
+{
+    int64_t t = esp_timer_get_time();
+    bool ok = uECC_make_key(pub, friend_private, uECC_secp256r1()) == 1;
+    ESP_LOGI("friend", "key pair %s in %lld ms", ok ? "made" : "failed", (esp_timer_get_time() - t) / 1000);
+    return ok;
+}
+
+static bool friend_agree(const uint8_t their[FRIEND_KEY], uint8_t secret[FRIEND_SECRET])
+{
+    uint8_t shared[13 + 32] = "keypet friend", hash[32];
+    if (uECC_valid_public_key(their, uECC_secp256r1()) != 0) return false; /* not a point of the curve */
+    if (uECC_shared_secret(their, friend_private, shared + 13, uECC_secp256r1()) != 1) return false;
+    mbedtls_sha256(shared, sizeof shared, hash, 0);
+    memcpy(secret, hash, FRIEND_SECRET);
+    return true;
+}
 
 static void far_send(const uint8_t *m) /* a far friend: the phone carries our marker (friend.h) */
 {
@@ -277,6 +306,7 @@ void weather_load(void)
     todo_on_save(list_keep);
     friend_on_save(friend_keep);
     friend_on_far(far_send);
+    friend_on_crypto(friend_keypair, friend_agree);
     ask_on_send(voice_send);
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     for (int i = 0; i < WEATHER_TOWNS; i++) {

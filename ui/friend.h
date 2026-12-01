@@ -7,7 +7,10 @@
    that each listens only for the other and ignores every other Pip. The host does the radio (firmware: ble.c; the
    simulator: a pretend second Pip). A feeling waits in the marker until the friend has it, an hour at most.
    Far apart, both phones carry the same markers over the internet (friend_far*): feelings and games work as when
-   near, the reactions to being near do not happen. Heard by radio, the friend's carried markers are ignored. */
+   near, the reactions to being near do not happen. Heard by radio, the friend's carried markers are ignored.
+   Being introduced, the two also swap public keys over the radio (in turns with the marker: 'k', id, part 0..3, 16 bytes)
+   and so share a secret only they know; each hands it to its own phone as the code for the far way (friend_code).
+   None of this needs a phone. */
 #pragma once
 #include "lvgl.h"
 #include <stdbool.h>
@@ -15,12 +18,21 @@
 #include <stdint.h>
 
 #define FRIEND_MARKER 8
+#define FRIEND_AIR 21    /* the longest thing put on the air: a quarter of a public key */
+#define FRIEND_KEY 64    /* a public key (P-256, x and y) */
+#define FRIEND_SECRET 10 /* the secret the two share */
 enum { FRIEND_F_PETTED = 1, FRIEND_F_MEETING = 2, FRIEND_F_ASLEEP = 4 };
 #define FRIEND_FEELINGS 8
 
 /* ---------- the radio (the host) ---------- */
 void friend_self(const uint8_t id[3]);                                     /* who this Pip is (from its address) */
-int friend_marker(uint8_t out[FRIEND_MARKER]);                             /* what to broadcast now; 0: nothing (off) */
+int friend_marker(uint8_t out[FRIEND_MARKER]);                             /* what it has to say now; 0: nothing (off) */
+int friend_air(uint8_t out[FRIEND_AIR]);                                   /* what to broadcast now: that, or part of a key */
+/* the key exchange (ECDH): a fresh pair, giving the public key; then the secret from the other's public key. Both are
+   called from friend.c's own timer only (the UI task) */
+void friend_on_crypto(bool (*keypair)(uint8_t pub[FRIEND_KEY]),
+                      bool (*agree)(const uint8_t their[FRIEND_KEY], uint8_t secret[FRIEND_SECRET]));
+const char *friend_code(void); /* the shared secret as the phones' 16-letter code; "" none */
 void friend_on_marker(void (*changed)(void));                              /* it changed: put it on the air again */
 void friend_heard(const uint8_t *m, int len, int rssi, const char *name);  /* a marker heard; name: its Bluetooth name or NULL */
 void friend_listen(int *every_ms, int *window_ms);                         /* how to listen now; every 0: not at all */
@@ -64,4 +76,4 @@ bool friend_card_button(int id);    /* the invitation card takes the side button
 void friend_send(int feeling);   /* 1..FRIEND_FEELINGS */
 void friend_meet(bool on);       /* looking for a Pip to be introduced to */
 void friend_pair(const uint8_t id[3], const char *name); /* introduced without looking (the simulator, the debug link) */
-const char *friend_report(void); /* "friend=<name|-> near=<0..4> rssi=<dBm, 0 away> fsent=<feeling><+ delivered|~ waiting|-> fgot=<feeling|0> meeting=<0|1> fview= game= far=<0 no|1 relaying|2 the friend too>" */
+const char *friend_report(void); /* "friend=<name|-> near=<0..4> rssi=<dBm, 0 away> fsent=<feeling><+ delivered|~ waiting|-> fgot=<feeling|0> meeting=<0|1> fview= game= far=<0 no|1 relaying|2 the friend too> fcode=<code|->" */

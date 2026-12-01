@@ -424,6 +424,20 @@ _, st = run("0.05:H1 0.1:z 0.3:ofriend 0.6:d233,123 0.65:u 1.1:d233,330 1.15:u",
 ok &= check("friend: «забыть», «Забыть» -> forgotten, ready for a new one", (st["friend"], st["fview"]) == ("-", "1"), st)
 _, st = run("0.05:H1 0.1:z 0.3:ofriend 0.6:d233,123 0.65:u 1.1:d233,395 1.15:u", 1.8)
 ok &= check("friend: «забыть», «Отмена» -> still a friend", (st["friend"], st["fview"]) == ("Biba", "2"), st)
+# the introduction also swaps keys: both ends of the pretend exchange come to the same secret, the phones' code
+def code_of(secret):
+    bits = int.from_bytes(bytes(secret), "big")
+    return "".join("ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[bits >> (75 - 5 * i) & 31] for i in range(16))
+want = code_of([0x11 ^ (0x22 + i) for i in range(10)])
+MEET = "0.05:H1 0.3:ofriend 0.6:P 0.7:c 0.7:b-40 "
+_, st = run(MEET + "3:P", 5)
+ok &= check("key: introduced -> the two share a secret, Pip aired all of its key", (st["friend"], st["fcode"], st["pk"]) == ("Biba", want, "15"), (st["friend"], st["fcode"], st["pk"], want))
+_, st = run("0.05:H1 0.3:ofriend 0.6:P 0.7:cold 0.7:b-40 3:P", 4)
+ok &= check("key: an older Pip, no key -> not asked about at once", st["friend"] == "-", st)
+_, st = run("0.05:H1 0.3:ofriend 0.6:P 0.7:cold 0.7:b-40 13:P", 14)
+ok &= check("key: an older Pip -> introduced after a wait, without a secret", (st["friend"], st["fcode"]) == ("Biba", "-"), st)
+_, st = run("0.05:H1 0.1:z 0.2:b-60", 3)
+ok &= check("key: friends from before have none", (st["friend"], st["fcode"]) == ("Biba", "-"), st)
 # the friend far away: the phones carry the same markers (y: the relay), none of the reactions to being near
 _, st = run("0.05:H1 0.1:z 0.2:y2 0.5:e1", 3)
 ok &= check("far: a feeling comes over the relay -> he shows it, nobody near", (st["reaction"], st["mood"], st["fgot"], st["near"], st["far"]) == ("feeling", "love", "1", "0", "2"), st)

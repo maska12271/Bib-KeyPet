@@ -127,6 +127,9 @@ object PipLink {
     /** Whether Pip's firmware can have a far friend ("far" in its config); null until it says. */
     @Volatile var farCapable: Boolean? = null
         private set
+    /** Whether Pip has a friend at all (introduced to another Pip). */
+    @Volatile var farFriend = false
+        private set
 
     /** Something else the screen shows has changed. */
     fun changed() = set(state)
@@ -266,6 +269,9 @@ object PipLink {
             try {
                 val c = JSONObject(l.substring(3))
                 farCapable = c.has("far")
+                farFriend = c.optString("friend").isNotEmpty()
+                // the secret the two Pips share, "" none (an older firmware says 1: no news)
+                (c.opt("far") as? String)?.let { code -> app?.let { PipFar.fromPip(it, code, farFriend) } }
                 val n = c.optJSONArray("night")
                 night = n?.let { listOf(it.getInt(0), it.getInt(1), it.getInt(2)) }
                 set(state)
@@ -278,6 +284,7 @@ object PipLink {
         val ctx = app ?: return
         when (p[1]) {
             "far" -> p.getOrNull(2)?.let { PipFar.marker(it) }
+            "friend" -> send("config") // introduced, or forgotten: what do they share now?
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { PipList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> PipList.send(ctx) // its ticks are in: now the list
             "find_phone" -> { PipRing.start(ctx); send("findack") }

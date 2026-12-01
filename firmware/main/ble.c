@@ -1098,7 +1098,7 @@ void ble_set_name(const char *name)
    response) for a moment every few seconds, as friend_listen says; nothing at all unless they were introduced, the app
    is looking, and the feature is on. While every connection is taken we advertise without accepting one, so the other
    Pip still sees us. */
-static uint8_t fmark[FRIEND_MARKER]; /* the marker on the air (copied in the LVGL task, read when advertising) */
+static uint8_t fmark[FRIEND_AIR]; /* the marker on the air (copied in the LVGL task, read when advertising) */
 static int fmark_n;
 static bool adv_nonconn;
 static struct ble_npl_callout listen_co;
@@ -1110,8 +1110,10 @@ static int seen_n;
 static int rsp_build(uint8_t *rsp) /* asking for ANCS (iOS shows the pairing for it), then the marker: 30 of 31 bytes */
 {
     int n = 0;
-    rsp[n++] = 17, rsp[n++] = 0x15;
-    memcpy(rsp + n, ANCS.value, 16), n += 16;
+    if (fmark_n <= FRIEND_MARKER) { /* half a key (being introduced, a moment at a time) needs the room */
+        rsp[n++] = 17, rsp[n++] = 0x15;
+        memcpy(rsp + n, ANCS.value, 16), n += 16;
+    }
     if (fmark_n) {
         rsp[n++] = (uint8_t)(3 + fmark_n), rsp[n++] = 0xFF, rsp[n++] = 0xFF, rsp[n++] = 0xFF; /* the test company id */
         memcpy(rsp + n, fmark, (size_t)fmark_n), n += fmark_n;
@@ -1121,7 +1123,7 @@ static int rsp_build(uint8_t *rsp) /* asking for ANCS (iOS shows the pairing for
 
 static void friend_aired(void) /* the LVGL task, from friend.c: the marker changed */
 {
-    fmark_n = friend_marker(fmark);
+    fmark_n = friend_air(fmark);
     if (!up || quiet) return;
     uint8_t rsp[31];
     ble_gap_adv_rsp_set_data(rsp, rsp_build(rsp));

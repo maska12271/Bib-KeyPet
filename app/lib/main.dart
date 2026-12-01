@@ -169,38 +169,22 @@ class _HomePageState extends State<HomePage> {
     ];
   }
 
-  Future<void> _farSet(String method, [Map<String, dynamic>? args]) async {
-    final s = await _call(method, args);
-    if (s is! Map || !mounted) return;
-    setState(() => st = Map<String, dynamic>.from(s));
-    if (s['farBad'] == true) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Это не код: в нём 16 букв и цифр.')));
-    }
-  }
-
-  // the friend far away (PipFar): one code both people type; the phones carry the Pips' messages over the internet
+  // the friend far away (PipFar): nothing to type, the two Pips swap a secret when introduced
   List<Widget> _farRows(String state) {
-    final code = st['farCode'] as String? ?? '';
     const dim = TextStyle(color: Colors.white54);
-    if (st['farCapable'] == false) return [const Text('Нужна новая прошивка брелока.', style: dim)];
-    if (code.isEmpty) {
+    const how = 'на обоих брелоках открой «Друг», сложи их и нажми «Познакомить». Телефоны для этого не нужны.';
+    if (st['farReady'] != true) {
+      if (state != 'on') return [const Text('Появится, когда брелок на связи.', style: dim)];
+      if (st['farCapable'] == false) return [const Text('Нужна новая прошивка брелока.', style: dim)];
       return [
-        const Text('Чувства и игры, когда друг не рядом: через интернет. Брелоки сначала нужно один раз познакомить '
-            'вблизи. Потом один из вас создаёт код и отправляет другому.', style: TextStyle(color: Colors.white70)),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, children: [
-          FilledButton(onPressed: () => _farSet('farNew'), child: const Text('Создать код')),
-          TextButton(
-            onPressed: () async {
-              final text = await showDialog<String>(context: context, builder: (_) => const _CodeDialog());
-              if (text != null) await _farSet('farSet', {'code': text});
-            },
-            child: const Text('Ввести код друга'),
-          ),
-        ]),
+        Text(
+          st['farFriend'] == true
+              ? 'Чтобы связь работала и издалека, познакомьте брелоки ещё раз: сначала «забыть» на обоих, потом $how'
+              : 'Чувства и игры, когда друг не рядом. Нужно один раз познакомить брелоки: $how',
+          style: const TextStyle(color: Colors.white70),
+        ),
       ];
     }
-    final shown = [for (var i = 0; i < code.length; i += 4) code.substring(i, min(i + 4, code.length))].join('-');
     final (text, color) = switch (st['farState'] as String? ?? 'off') {
       'peer' => ('друг в сети', _good),
       'on' => ('на связи с сервером, друга пока нет', Colors.white54),
@@ -208,18 +192,9 @@ class _HomePageState extends State<HomePage> {
       _ => (state == 'on' ? 'не подключено' : 'заработает, когда брелок на связи', Colors.white54),
     };
     return [
-      Row(children: [
-        Expanded(child: SelectableText(shown, style: const TextStyle(fontSize: 18, letterSpacing: 1.2))),
-        IconButton(
-          tooltip: 'Скопировать код',
-          icon: const Icon(Icons.copy),
-          onPressed: () => Clipboard.setData(ClipboardData(text: shown)),
-        ),
-      ]),
-      Text(text, style: TextStyle(color: color)),
+      Text(text, style: TextStyle(color: color, fontSize: 16)),
       const SizedBox(height: 6),
-      const Text('Этот же код должен быть у друга. Кто знает код, тот может писать вашим брелокам.', style: dim),
-      Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => _farSet('farSet', {'code': ''}), child: const Text('Отключить'))),
+      const Text('Когда друг не рядом, чувства и игры идут через интернет. Настраивать ничего не нужно.', style: dim),
     ];
   }
 
@@ -959,40 +934,6 @@ class _ListPageState extends State<_ListPage> {
             ]),
           );
         },
-      );
-}
-
-class _CodeDialog extends StatefulWidget {
-  const _CodeDialog();
-
-  @override
-  State<_CodeDialog> createState() => _CodeDialogState();
-}
-
-class _CodeDialogState extends State<_CodeDialog> {
-  final field = TextEditingController();
-
-  @override
-  void dispose() {
-    field.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: _panel,
-        title: const Text('Код друга'),
-        content: TextField(
-          controller: field,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(hintText: 'XXXX-XXXX-XXXX-XXXX'),
-          onSubmitted: (_) => Navigator.pop(context, field.text),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.pop(context, field.text), child: const Text('Готово')),
-        ],
       );
 }
 

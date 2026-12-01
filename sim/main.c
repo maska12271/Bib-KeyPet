@@ -28,7 +28,8 @@
                  r<sides>       open the dice and throw one (r20; r100: the d100)
                  w<1|2>         a forecast from the phone (rainy, snowy)
                  b<dBm> e<n> i<0|1> j<mood> c z   the other Pip (Biba): here at this signal (b alone: gone), sends a
-                                feeling, is stroked, its mood, looks to be introduced, the two were introduced before
+                                feeling, is stroked, its mood, looks to be introduced (cold: an older Pip, no keys),
+                                the two were introduced before
                  I<mode>        notification privacy (PHONE_PRIV_*: what a banner may show)
                  qi<k> qa qd qm<v> qr<r>  a game with Biba: it asks (k: 0 noughts, 1 rock paper scissors, 2 sea
                                 battle), takes Pip's invitation, says no or leaves, moves, answers Pip's move

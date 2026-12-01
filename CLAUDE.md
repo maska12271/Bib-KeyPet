@@ -160,7 +160,10 @@ crosses (`xo`), rock paper scissors and sea battle (`ui/games.c`, with the tower
 alike): the phones carry the same 8-byte markers through a public MQTT broker (broker.hivemq.com, retained, AES-GCM, topic
 and key from a 16-letter code both people type). Pip -> phone `@A far <hex>`, phone -> Pip `far on <friend there 0|1>` (again
 at least every 150 s), `far off`, `far <hex>`; `far=0|1|2` in the status. A marker heard by radio wins; the reactions to being
-near never come from the relay. The iPhone side works only while the panel is open. pipsim events `y0|1|2`.
+near never come from the relay. Nobody types the code: being introduced, the Pips swap P-256 keys over the radio (`friend_air`,
+markers 'k'; the host does the sums: `friend_on_crypto`, the Bluetooth stack's tinycrypt in debug.c, pretend ones in
+fakephone.c), keep 10 bytes of secret
+and tell the phone as `far` in `@C` (`@A friend` when it changes). A friendship from before keeps the code typed in then. The iPhone side works only while the panel is open. pipsim events `y0|1|2`.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`;

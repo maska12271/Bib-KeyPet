@@ -9,7 +9,7 @@ import android.util.Log
 import java.util.concurrent.Executors
 
 /**
- * The friend far away: while Pip is on the link and a code is set, a connection to the broker carries the two Pips'
+ * The friend far away: while Pip is on the link and has a code (the secret the two Pips swapped when introduced), a connection to the broker carries the two Pips'
  * markers (FarWire). Lines to Pip: "far on <friend there 0|1>", "far off", "far <marker>"; from Pip "@A far <marker>".
  * Its state lives on the main thread. Pip's status every 30 s calls `tick`, which also wakes a sleeping phone.
  */
@@ -29,16 +29,20 @@ object PipFar {
     /** "off" (no code, or Pip is not here), "connecting", "on" (the server), "peer" (the friend is there too). */
     fun state(): String = if (wire == null) "off" else if (!up) "connecting" else if (peer) "peer" else "on"
 
-    /** A new code ("" gives it up). False: not a code. */
-    fun setCode(ctx: Context, text: String): Boolean {
-        val code = if (text.isEmpty()) "" else FarWire.clean(text)
-        if (text.isNotEmpty() && code.isEmpty()) return false
+    /**
+     * What Pip says it shares with its friend ("" nothing). A friend from before the secret keeps the code typed in
+     * then; with no friend any more, there is none.
+     */
+    fun fromPip(ctx: Context, said: String, hasFriend: Boolean) {
+        val clean = FarWire.clean(said)
         main.post {
-            stop(true)
-            PipLink.prefs(ctx).edit().putString("farCode", code).apply()
+            val old = code(ctx)
+            val now = if (clean.isNotEmpty()) clean else if (hasFriend) old else ""
+            if (now == old) return@post
+            stop(true) // what the broker keeps under the old one goes
+            PipLink.prefs(ctx).edit().putString("farCode", now).apply()
             start()
         }
-        return true
     }
 
     /** Pip came onto the link, or left it. */

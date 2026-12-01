@@ -83,6 +83,8 @@ Boba and Biba
 - [x] A far friend: feelings and games through both phones and the internet when not near (app «Друг далеко», the panel's
   «Друг»; one shared code). On Boba + the S25 a feeling from a pretend Biba on a PC arrived and was answered; games and a real Biba not tried. Battery baseline first:
   an overnight run to compare with
+- [x] No code to type for a far friend: introduced, the two Pips swap a secret over the radio (no phone needed) and each
+  tells its phone. Simulator and the library on a PC only; two keychains not tried. Friends from before introduce once more
 - [x] Battery log in the app and the web panel: a chart and the drain per start (app 1.5.0)
 - [x] «Спросить», step 1 (speech): hold a finger and speak to Pip; Pip records (16 kHz, 4-bit ADPCM, up to 8 s), sends it
   to the Android app, Android's own recognizer (segmented session: without it, it hears nothing) turns it into Russian

@@ -35,7 +35,6 @@ class FarWire(code: String, private val who: String, private val on: Listener) {
         private const val GAME_OLD = 60L
 
         fun clean(text: String): String = text.uppercase().filter { it in ALPHA }.let { if (it.length == 16) it else "" }
-        fun newCode(): String = SecureRandom().let { r -> String(CharArray(16) { ALPHA[r.nextInt(32)] }) }
         private fun sha(s: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
         private fun str(s: String): ByteArray = s.toByteArray().let { byteArrayOf((it.size shr 8).toByte(), it.size.toByte()) + it }

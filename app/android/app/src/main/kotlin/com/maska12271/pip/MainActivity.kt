@@ -74,7 +74,7 @@ class MainActivity : FlutterActivity() {
                 "forget" -> {
                     PipService.stop(this)
                     PipLink.disconnect()
-                    PipLink.prefs(this).edit().remove("address").remove("name").apply()
+                    PipLink.prefs(this).edit().remove("address").remove("name").remove("farCode").apply()
                     result.success(status())
                 }
                 "forward" -> {
@@ -103,11 +103,6 @@ class MainActivity : FlutterActivity() {
                 "night" -> {
                     PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
                     result.success(status())
-                }
-                "farNew" -> { PipFar.setCode(this, FarWire.newCode()); main.post { result.success(status()) } }
-                "farSet" -> {
-                    val ok = PipFar.setCode(this, call.argument<String>("code") ?: "")
-                    main.post { result.success(status() + ("farBad" to !ok)) }
                 }
                 "batteryLog" -> PipLink.batteryLog { result.success(it) }
                 "findPip" -> { PipLink.findPip(call.argument<Boolean>("on") ?: true); result.success(status()) }
@@ -192,7 +187,8 @@ class MainActivity : FlutterActivity() {
         "mic" to granted(Manifest.permission.RECORD_AUDIO),
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
         "night" to PipLink.night,
-        "farCode" to PipFar.code(this),
+        "farReady" to PipFar.code(this).isNotEmpty(),
+        "farFriend" to PipLink.farFriend,
         "farState" to PipFar.state(),
         "farCapable" to PipLink.farCapable,
         "pipFinding" to PipLink.pipFinding,

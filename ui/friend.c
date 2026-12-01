@@ -8,12 +8,17 @@
 #include "theme.h"
 #include "voice.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define SCR 466
 #define MAGIC 'p'
+#define KEY_MAGIC 'k'
+#define CAND_WAIT_MS 10000u       /* a Pip found whose key does not come (an older one): it can be introduced without */
+#define KEY_PARTS (FRIEND_KEY / 16)
+#define KEY_ALL ((1 << KEY_PARTS) - 1)
 #define TICK_MS 250
 #define WAIT_MS (60u * 60 * 1000) /* a feeling waits this long for the friend to come near */
 #define MEET_MS 60000u            /* looking for a Pip to be introduced to */
@@ -36,7 +41,10 @@ typedef struct { /* kept: who the friend is */
     char name[20];
     uint8_t got_seq, sent_seq, pad[2]; /* the number of the last feeling got, and of the last one sent */
     int64_t last_seen;                 /* local seconds: when they were last together */
+    uint8_t has_secret, secret[FRIEND_SECRET]; /* shared with the friend (the keys swapped at the introduction) */
 } keep_t;
+#define KEEP_BEFORE offsetof(keep_t, has_secret) /* what a friendship from before the secret kept */
+_Static_assert(KEEP_BEFORE == 40, "friendships kept by older firmware must still be read");
 
 char friend_label[24] = "Друг";
 
@@ -64,11 +72,17 @@ static struct {
     int pending, pending_feeling; /* kept for when the screen comes on: a greeting (PET_FRIEND_*), a feeling got while hushed */
     float jealous, worried_t, glance_t, close_t, touch_t;
     bool was_lit;
-    uint8_t aired[FRIEND_MARKER];
+    uint8_t aired[FRIEND_AIR];
     int aired_n;
     uint32_t aired_at;
     void (*changed)(void);
     void (*save)(const void *, size_t);
+    /* the key exchange, while being introduced */
+    bool (*keypair)(uint8_t *);
+    bool (*agree)(const uint8_t *, uint8_t *);
+    bool have_pub, secret_ok, ready_shown;
+    uint8_t pub[FRIEND_KEY], their_id[3], their_pub[FRIEND_KEY], their_parts, secret[FRIEND_SECRET];
+    uint32_t cand_at;
     /* far apart: the phones carry the markers */
     bool far_up, far_peer;
     uint32_t far_at, far_sent_at;
@@ -166,6 +180,7 @@ static void arrived(int f) /* a feeling from the friend */
 
 static void paint(void);
 static void build(int view);
+static bool cand_ready(void);
 
 /* ---------- games with the friend (the boards are the apps': noughts and crosses, rock paper scissors, sea battle) ----
    While inviting or playing, the marker is a game one instead: [0] 'g' [1..3] id
@@ -380,8 +395,45 @@ static void game_tick(uint32_t now)
 
 static void said(const uint8_t *m);
 
+static void key_heard(const uint8_t *m) /* part of the key of a Pip looking to be introduced, as near as one must be */
+{
+    int part = m[4];
+    if (part >= KEY_PARTS) return;
+    if (memcmp(m + 1, fr.their_id, 3)) {
+        if (fr.cand_ok && memcmp(m + 1, fr.cand, 3)) return; /* not the one found */
+        memcpy(fr.their_id, m + 1, 3), fr.their_parts = 0, fr.secret_ok = false;
+    }
+    uint8_t *to = fr.their_pub + 16 * part;
+    if (fr.their_parts & 1 << part && memcmp(to, m + 5, 16)) fr.their_parts = 0, fr.secret_ok = false; /* a new key */
+    memcpy(to, m + 5, 16);
+    fr.their_parts |= (uint8_t)(1 << part);
+}
+
+static void key_tick(void) /* the UI task: the sums, and the secret kept once they are friends */
+{
+    if (!fr.meeting) return;
+    if (!fr.have_pub) fr.have_pub = fr.keypair && fr.keypair(fr.pub);
+    if (fr.have_pub && fr.their_parts == KEY_ALL && !fr.secret_ok && fr.agree) {
+        fr.secret_ok = fr.agree(fr.their_pub, fr.secret);
+        if (!fr.secret_ok) fr.their_parts = 0;
+    }
+    if (fr.secret_ok && fr.paired && !memcmp(fr.their_id, fr.k.id, 3) &&
+        (!fr.k.has_secret || memcmp(fr.k.secret, fr.secret, FRIEND_SECRET)))
+        fr.k.has_secret = 1, memcpy(fr.k.secret, fr.secret, FRIEND_SECRET), keep();
+}
+
+/* the one found can be asked about: with its key in, so the two get a secret; an older Pip after a wait, without */
+static bool cand_ready(void)
+{
+    return fr.cand_ok && ((fr.secret_ok && !memcmp(fr.their_id, fr.cand, 3)) || lv_tick_get() - fr.cand_at > CAND_WAIT_MS);
+}
+
 void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
 {
+    if (len >= FRIEND_AIR && m[0] == KEY_MAGIC) {
+        if (fr.meeting && rssi >= pet_tune.near_close && memcmp(m + 1, fr.self, 3) && pip_feature_on(PIP_F_FRIEND)) key_heard(m);
+        return;
+    }
     if (len < FRIEND_MARKER || (m[0] != MAGIC && m[0] != GAME_MAGIC) || !memcmp(m + 1, fr.self, 3) || !pip_feature_on(PIP_F_FRIEND))
         return;
     if (fr.meeting && m[0] == MAGIC && (m[5] & FRIEND_F_MEETING) && rssi >= pet_tune.near_close) { /* held near, looking too */
@@ -389,6 +441,7 @@ void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
         if (!fr.cand_ok || same || rssi > fr.cand_rssi + 6) {
             bool news = !same;
             memcpy(fr.cand, m + 1, 3), fr.cand_rssi = rssi, fr.cand_ok = true;
+            if (news) fr.cand_at = lv_tick_get();
             cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Пип");
             if (news && fr.scr) paint();
         }
@@ -466,6 +519,31 @@ int friend_marker(uint8_t o[FRIEND_MARKER])
     o[6] = fr.out ? (uint8_t)(fr.k.sent_seq << 4 | fr.out) : 0;
     o[7] = (uint8_t)(fr.k.got_seq << 4);
     return FRIEND_MARKER;
+}
+
+int friend_air(uint8_t o[FRIEND_AIR])
+{
+    int turn = (int)(lv_tick_get() / 300 % (KEY_PARTS + 1)); /* being introduced: the marker, then each part of the key */
+    if (!turn || !fr.meeting || !fr.have_pub || !pip_feature_on(PIP_F_FRIEND)) return friend_marker(o);
+    o[0] = KEY_MAGIC;
+    memcpy(o + 1, fr.self, 3);
+    o[4] = (uint8_t)(turn - 1);
+    memcpy(o + 5, fr.pub + 16 * (turn - 1), 16);
+    return FRIEND_AIR;
+}
+
+const char *friend_code(void)
+{
+    static const char letters[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; /* the phones' (docs/far.js) */
+    static char c[17];
+    c[0] = 0;
+    if (!fr.paired || !fr.k.has_secret) return c;
+    for (int i = 0; i < 16; i++) { /* 5 bits a letter, 80 bits in all */
+        int bit = i * 5, two = fr.k.secret[bit / 8] << 8 | (bit / 8 + 1 < FRIEND_SECRET ? fr.k.secret[bit / 8 + 1] : 0);
+        c[i] = letters[two >> (11 - bit % 8) & 31];
+    }
+    c[16] = 0;
+    return c;
 }
 
 void friend_listen(int *every, int *window)
@@ -580,15 +658,17 @@ static void tick(lv_timer_t *tm)
         fr.delivered = false;
         if (fr.scr) paint();
     }
+    key_tick();
+    if (fr.scr && fr.view == 1 && cand_ready() != fr.ready_shown) paint();
     game_tick(now);
     behave(TICK_MS / 1000.0f, now);
     far_tick(now);
     /* on the air: a feeling, a flag or the ack at once, a new mood at most once a second */
-    uint8_t m[FRIEND_MARKER];
-    int n = friend_marker(m);
+    uint8_t m[FRIEND_AIR] = {0};
+    int n = friend_air(m);
     bool changed = n != fr.aired_n || memcmp(m, fr.aired, (size_t)n);
     bool urgent = n != fr.aired_n || memcmp(m + 5, fr.aired + 5, FRIEND_MARKER - 5) || m[0] != fr.aired[0] ||
-                  (m[0] == GAME_MAGIC && m[4] != fr.aired[4]);
+                  (m[0] != MAGIC && m[4] != fr.aired[4]);
     if (changed && (urgent || now - fr.aired_at >= 1000)) {
         memcpy(fr.aired, m, sizeof fr.aired), fr.aired_n = n, fr.aired_at = now;
         if (fr.changed) fr.changed();
@@ -600,12 +680,14 @@ void friend_self(const uint8_t id[3]) { memcpy(fr.self, id, 3); }
 void friend_on_marker(void (*changed)(void)) { fr.changed = changed; }
 void friend_on_save(void (*save)(const void *, size_t)) { fr.save = save; }
 void friend_on_far(void (*send)(const uint8_t *)) { fr.far_send = send; }
+void friend_on_crypto(bool (*keypair)(uint8_t *), bool (*agree)(const uint8_t *, uint8_t *)) { fr.keypair = keypair, fr.agree = agree; }
 
 void friend_restore(const void *data, size_t size)
 {
     const keep_t *k = data;
-    if (size != sizeof *k || k->version != 1) return;
-    fr.k = *k;
+    if ((size != sizeof *k && size != KEEP_BEFORE) || k->version != 1) return;
+    memset(&fr.k, 0, sizeof fr.k);
+    memcpy(&fr.k, data, size);
     fr.k.name[sizeof fr.k.name - 1] = 0;
     fr.paired = true;
     named();
@@ -640,6 +722,7 @@ void friend_send(int f)
 void friend_meet(bool on)
 {
     if (on) fr.meet_at = lv_tick_get(), fr.cand_ok = false;
+    if (on && !fr.meeting) fr.have_pub = fr.secret_ok = false, fr.their_parts = 0, memset(fr.their_id, 0, 3); /* fresh keys */
     if (on == fr.meeting) return;
     fr.meeting = on;
     if (fr.scr) paint();
@@ -651,6 +734,7 @@ static void introduce(bool show)
     fr.k.version = 1;
     memcpy(fr.k.id, fr.cand, 3);
     strcpy(fr.k.name, fr.cand_name);
+    if (fr.secret_ok && !memcmp(fr.their_id, fr.cand, 3)) fr.k.has_secret = 1, memcpy(fr.k.secret, fr.secret, FRIEND_SECRET);
     fr.k.last_seen = shell_local_time(); /* together now: no "long time no see" */
     fr.paired = true, fr.heard = fr.together = false;
     keep();
@@ -673,15 +757,15 @@ void friend_pair(const uint8_t id[3], const char *name)
 
 const char *friend_report(void)
 {
-    static char r[128];
+    static char r[160];
     char name[sizeof fr.k.name];
     strcpy(name, fr.paired ? fr.k.name : "-");
     for (char *c = name; *c; c++)
         if (*c == ' ') *c = '_';
-    snprintf(r, sizeof r, "friend=%s near=%d rssi=%d fsent=%d%c fgot=%d meeting=%d fview=%d game=%d far=%d", name, fr.near,
+    snprintf(r, sizeof r, "friend=%s near=%d rssi=%d fsent=%d%c fgot=%d meeting=%d fview=%d game=%d far=%d fcode=%s", name, fr.near,
              fr.near ? (int)fr.rssi : 0, fr.out ? fr.out : fr.last_sent,
              fr.out ? '~' : fr.delivered ? '+' : '-', fr.got, fr.meeting, fr.scr ? fr.view : 0, game.state,
-             far_online() ? 2 : far_up() ? 1 : 0);
+             far_online() ? 2 : far_up() ? 1 : 0, *friend_code() ? friend_code() : "-");
     return r;
 }
 
@@ -715,7 +799,7 @@ static void meet_tap(lv_event_t *e)
     (void)e;
     if (fr.view == 3) { friend_forget(); build(1); return; }
     if (!fr.meeting) friend_meet(true);
-    else if (fr.cand_ok) introduce(true), build(2);
+    else if (cand_ready()) introduce(true), build(2);
     else friend_meet(false);
 }
 static void cancel_tap(lv_event_t *e)
@@ -749,11 +833,12 @@ static void paint(void)
         status_text(t, sizeof t);
         lv_label_set_text(fr.status, th_label(t));
     } else if (fr.view == 1) {
+        bool ready = fr.ready_shown = cand_ready();
         const char *hint = !fr.meeting ? "Открой это и на втором Пипе, сложи их и нажми"
-                           : !fr.cand_ok ? "Ищу второго Пипа…" : NULL;
+                           : !ready ? "Ищу второго Пипа…" : NULL;
         if (!hint) snprintf(t, sizeof t, "Это %s?", fr.cand_name);
         lv_label_set_text(fr.hint, hint ? hint : t);
-        lv_label_set_text(lv_obj_get_child(fr.btn, 0), th_label(!fr.meeting ? "Познакомить" : fr.cand_ok ? "Да" : "Отмена"));
+        lv_label_set_text(lv_obj_get_child(fr.btn, 0), th_label(!fr.meeting ? "Познакомить" : ready ? "Да" : "Отмена"));
     }
 }
 

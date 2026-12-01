@@ -1,6 +1,6 @@
 /* A far friend: both phones carry the two Pips' 8-byte markers (ui/friend.h) through a public MQTT broker.
    The Android app speaks the same wire (PipFarWire.kt): keep the two alike.
-     code    16 letters both people share; from it the topic and the key
+     code    16 letters: the secret the two Pips swapped when introduced (ui/friend.c); from it the topic and the key
      topics  keypet/<24 hex of the code>/<who>/m  my Pip's newest marker, /on  "1" while my phone is here; both retained
      payload 12 bytes of iv, then AES-256-GCM of "<unix seconds> <body>", the topic as the added data
    Lines to Pip: "far on <friend there 0|1>", "far off", "far <marker>". From Pip: "@A far <marker>". */
@@ -31,7 +31,6 @@ const clean = text => {
   return c.length === 16 ? c : '';
 };
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => ALPHA[x & 31]).join('');
-const shown = code => (code.match(/.{1,4}/g) || []).join('-');
 
 let cur = null; /* the session: one code, reconnecting until stopped */
 
@@ -157,5 +156,5 @@ setInterval(() => {
   else write(s, new Uint8Array([0xC0, 0]));
 }, 30000);
 
-globalThis.PipFar = {clean, newCode, shown, start, stop, marker, line, state};
+globalThis.PipFar = {clean, newCode, start, stop, marker, line, state};
 })();
