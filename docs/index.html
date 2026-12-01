@@ -953,8 +953,22 @@ function otaShow(text, send, inst) {
   step('send', send);
   step('inst', inst);
 }
+/* from an iPhone the transfer takes minutes, and a locked phone stops sending: keep the screen on meanwhile, with the
+   standard wake lock and with Bluefy's own call (undocumented: false, "do not dim or lock", is what most pages pass) */
+let awake = false, wake = null;
+function stayAwake(on) {
+  const bt = navigator.bluetooth;
+  if (bt && bt.setScreenDimEnabled && on !== awake) { try { Promise.resolve(bt.setScreenDimEnabled(!on)).catch(() => {}); } catch (e) {} }
+  awake = on;
+  if (wake) wake.release().catch(() => {});
+  wake = null;
+  if (on && navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { if (awake) wake = w; else w.release(); }).catch(() => {});
+}
+/* the lock goes when the page is hidden: asked for again when it is back */
+document.addEventListener('visibilitychange', () => { if (ota && !document.hidden) stayAwake(true); });
 function otaEnd(text) {
   if (!ota) return;
+  stayAwake(false);
   clearInterval(ota.timer);
   ota = null;
   $('otaState').textContent = text;
@@ -971,6 +985,7 @@ function otaLost() { /* the link went down: what to say instead of the hidden ca
 $('ota').onclick = async () => {
   const data = app();
   if (!data || !ble || !otaChr || ota) return;
+  stayAwake(true); /* at once: some browsers give it only straight after a tap */
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
   ota = {data, sent: 0, acked: 0, size: 20, stage: 'starting', heard: Date.now(), fails: 0};
   ota.timer = setInterval(otaWatch, 1000);
@@ -986,7 +1001,7 @@ function otaLine(p) {
   if (p[1] === 'ready') {
     ota.stage = 'sending';
     ota.size = Math.min((n || 23) - 3, 512) - 4;
-    otaShow('Передаю обновление на брелок. Держи его рядом и не закрывай страницу.', 0, 0);
+    otaShow('Передаю обновление на брелок, это может занять несколько минут. Держи брелок рядом, не блокируй телефон и не уходи со страницы.', 0, 0);
     otaPump();
   } else if (p[1] === 'ack') {
     if (n > ota.acked) ota.acked = n;
