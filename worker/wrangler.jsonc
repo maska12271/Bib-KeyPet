@@ -1,0 +1,10 @@
+// No secrets here (the repository is public): ANTHROPIC_API_KEY and PIP_PASSWORDS are set with `wrangler secret put`.
+{
+  "name": "pip-ask",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "preview_urls": false,
+  "vars": { "USER_LIMIT": "20", "TOTAL_LIMIT": "50" },
+  "durable_objects": { "bindings": [{ "name": "COUNTER", "class_name": "Counter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }]
+}

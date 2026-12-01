@@ -1,0 +1,142 @@
+/* «Спросить»: the question from the Pip app -> Claude -> a short answer Pip can draw. Plain JavaScript with the Claude
+   call and the counter passed in, so the tests run it without Cloudflare or a key (index.js wires the real ones). */
+
+export const MODEL = 'claude-haiku-5-5';
+const MAX_QUESTION = 500; // characters: eight seconds of speech are far under it
+const MAX_ANSWER = 400;
+const MAX_HISTORY = 3;
+const MIN_PASSWORD = 16;
+
+const SYSTEM = `Ты — Пип, маленький живой брелок: на круглом экране у тебя два белых глаза и настроение. \
+С тобой говорит твой человек. Вопрос пришёл голосом и распознан телефоном, так что в нём возможны ошибки.
+Отвечай по-русски и коротко: одно–три предложения, не длиннее 300 знаков. Ты тёплый, любопытный и немного озорной, \
+о себе говоришь в мужском роде. Сначала ответь по делу, потом, если к месту, добавь что-нибудь своё.
+Только обычный текст: без эмодзи и смайликов, без разметки, списков и звёздочек.
+Интернета у тебя нет: погоду, новости, свежие события и то, что происходит в телефоне, ты не знаешь — так и скажи, \
+не выдумывай. Если не уверен, признайся. Ты для простых вопросов и коротких разговоров: на большую работу честно \
+ответь, что она тебе не по силам.`;
+
+/* what Pip's fonts have (tools/fonts.sh); everything else (emoji, arrows, stress marks) would be a gap on the screen */
+const NOT_DRAWABLE = /[^\x20-\x7E -ÿ‐-‧‰-›€™↑↓−Ѐ-џҐґ№]/gu;
+
+export function clean(text) {
+  let s = text
+    .normalize('NFC')
+    .replace(/^[ \t]*(#{1,6}|[-*•>])[ \t]+/gm, '') // headings, list marks, quotes
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/\s+/g, ' ') // one line: it goes to Pip as lines of text
+    .replace(NOT_DRAWABLE, '')
+    .replace(/ {2,}/g, ' ')
+    .replace(/ ([.,!?…:;])/g, '$1')
+    .trim();
+  if (s.length <= MAX_ANSWER) return s;
+  s = s.slice(0, MAX_ANSWER);
+  const end = Math.max(s.lastIndexOf('. '), s.lastIndexOf('! '), s.lastIndexOf('? '), s.lastIndexOf('… '));
+  if (end > MAX_ANSWER / 2) return s.slice(0, end + 1);
+  return s.slice(0, s.lastIndexOf(' ') > 0 ? s.lastIndexOf(' ') : s.length) + '…';
+}
+
+/* PIP_PASSWORDS: "name:password,name:password", one per person; short passwords are refused */
+export function passwords(secret) {
+  return (secret || '')
+    .split(',')
+    .map((p) => {
+      const at = p.indexOf(':');
+      return at < 0 ? null : { user: p.slice(0, at).trim(), password: p.slice(at + 1).trim() };
+    })
+    .filter((p) => p && p.user && p.password.length >= MIN_PASSWORD);
+}
+
+async function sha256(s) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+}
+
+/* whose password this is, or null; compares hashes, every one of them, so the time taken says nothing */
+export async function whose(secret, given) {
+  const g = await sha256(given);
+  let user = null;
+  for (const p of passwords(secret)) {
+    const h = await sha256(p.password);
+    let diff = 0;
+    for (let i = 0; i < h.length; i++) diff |= h[i] ^ g[i];
+    if (!diff) user = p.user;
+  }
+  return user;
+}
+
+/* the day's counts; take() before the call (so two at once cannot slip past), giveBack() if it failed */
+export function take(state, user, day, userLimit, totalLimit) {
+  const s = state && state.day === day ? state : { day, total: 0, users: {} };
+  const mine = s.users[user] || 0;
+  if (mine >= userLimit) return { state: s, ok: false, why: 'user_limit' };
+  if (s.total >= totalLimit) return { state: s, ok: false, why: 'total_limit' };
+  return {
+    state: { day, total: s.total + 1, users: { ...s.users, [user]: mine + 1 } },
+    ok: true,
+    left: Math.min(userLimit - mine - 1, totalLimit - s.total - 1),
+  };
+}
+
+export function giveBack(state, user, day) {
+  if (!state || state.day !== day || !state.users[user]) return state;
+  return { day, total: state.total - 1, users: { ...state.users, [user]: state.users[user] - 1 } };
+}
+
+const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+function messages(body, question) {
+  const out = [];
+  const history = Array.isArray(body.history) ? body.history.slice(-MAX_HISTORY) : [];
+  for (const h of history) {
+    const q = str(h?.q, MAX_QUESTION), a = str(h?.a, MAX_QUESTION);
+    if (q && a) out.push({ role: 'user', content: q }, { role: 'assistant', content: a });
+  }
+  out.push({ role: 'user', content: question });
+  return out;
+}
+
+const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+
+/* deps: create(params) = client.messages.create, counter = { take(user, day, userLimit, totalLimit), giveBack(user, day) },
+   today() = "2026-12-01" (UTC, so a day starts at midnight UTC) */
+export async function handle(request, env, { create, counter, today }) {
+  if (new URL(request.url).pathname !== '/ask' || request.method !== 'POST') return reply(404, { error: 'not_found' });
+  if (!env.ANTHROPIC_API_KEY || !passwords(env.PIP_PASSWORDS).length) return reply(500, { error: 'setup' });
+  const auth = request.headers.get('authorization') || '';
+  const user = auth.startsWith('Bearer ') ? await whose(env.PIP_PASSWORDS, auth.slice(7).trim()) : null;
+  if (!user) return reply(401, { error: 'password' });
+
+  let body;
+  try {
+    const raw = await request.text();
+    body = raw.length > 10000 ? null : JSON.parse(raw);
+  } catch {
+    body = null;
+  }
+  const question = str(body?.text, MAX_QUESTION);
+  if (!question) return reply(400, { error: 'bad_request' });
+
+  const day = today();
+  const slot = await counter.take(user, day, Number(env.USER_LIMIT) || 20, Number(env.TOTAL_LIMIT) || 50);
+  if (!slot.ok) return reply(429, { error: slot.why });
+
+  const time = str(body.time, 80);
+  try {
+    const r = await create({
+      model: MODEL,
+      max_tokens: 1024, // the thinking counts too; the answer itself is kept short by the prompt
+      output_config: { effort: 'low' },
+      system: time ? `${SYSTEM}\nСейчас у твоего человека: ${time}.` : SYSTEM,
+      messages: messages(body, question),
+    });
+    if (r.stop_reason === 'refusal') return reply(200, { answer: 'Про это я говорить не буду. Спроси что-нибудь другое.', left: slot.left });
+    const answer = clean(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' '));
+    if (!answer) throw new Error(`no text, stop_reason ${r.stop_reason}`);
+    return reply(200, { answer, left: slot.left });
+  } catch (e) {
+    await counter.giveBack(user, day); // a question that got no answer does not count
+    console.error('Claude:', e?.status || '', e?.message || e); // never the question or the key
+    return reply(502, { error: e?.status === 429 || e?.status === 529 ? 'ai_busy' : 'ai' });
+  }
+}
