@@ -66,6 +66,7 @@ object PipUpdate {
 
     fun start() {
         val d = data ?: return
+        if (PipReleases.appUpdating()) { set("error", "Сначала дождись обновления приложения"); return }
         if (PipLink.state != "on") { set("error", "Брелок не на связи"); return }
         if (!PipLink.canUpdate()) { set("error", "Этот Пип пока обновляется только по кабелю"); return }
         synchronized(this) { sent = 0; acked = 0; percent = 0; installed = 0 }

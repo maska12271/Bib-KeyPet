@@ -6,6 +6,7 @@
 #include "pip.h"
 #include "shell.h"
 #include "theme.h"
+#include "voice.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,10 @@
 #define BIG 140                   /* the feeling picked, in the middle */
 #define BIG_Y 215
 #define CHIP_Y 108                /* «забыть», between the top face and the middle one */
+#define FAR_MS 150000u            /* the phone silent about its relay this long: it is not relaying */
+#define FAR_BEAT_MS 15000u        /* a game carried by the phones: said again this often */
+#define FAR_AGAIN_MS 60000u       /* a feeling not yet answered for: said again (the friend may have missed it) */
+#define FAR_MOOD_MS 300000u       /* a new mood alone goes to a far friend at most this often */
 
 static const struct { const char *word; int mood; } feelings[FRIEND_FEELINGS + 1] = {
     {"", PIP_NEUTRAL},      {"люблю", PIP_LOVE}, {"скучаю", PIP_LONELY}, {"обнимаю", PIP_CONTENT}, {"привет", PIP_HAPPY},
@@ -64,6 +69,11 @@ static struct {
     uint32_t aired_at;
     void (*changed)(void);
     void (*save)(const void *, size_t);
+    /* far apart: the phones carry the markers */
+    bool far_up, far_peer;
+    uint32_t far_at, far_sent_at;
+    uint8_t far_sent[FRIEND_MARKER]; /* [0] 0: nothing sent yet */
+    void (*far_send)(const uint8_t *);
     /* the app */
     lv_obj_t *scr, *status, *word, *big, *ring, *hint, *btn;
     lv_draw_buf_t *pic[FRIEND_FEELINGS], *big_pic;
@@ -71,6 +81,11 @@ static struct {
     lv_obj_t *toast;
     lv_timer_t *toast_timer;
 } fr = {.pending = -1, .pick = 1, .big_mood = -1, .worried_t = -1000, .close_t = -1000, .touch_t = -1000};
+
+static bool lit(void) { return pip_display_level() > 0; }
+static bool heard_now(void) { return fr.heard && lv_tick_get() - fr.heard_at < (lit() ? 8000u : 50000u); } /* by radio */
+static bool far_up(void) { return fr.far_up && lv_tick_get() - fr.far_at < FAR_MS; }
+static bool far_online(void) { return far_up() && fr.far_peer; }
 
 static void keep(void)
 {
@@ -124,8 +139,6 @@ static void toast(const char *text)
 }
 
 /* ---------- what he makes of it ---------- */
-static bool lit(void) { return pip_display_level() > 0; }
-
 static void greet(int ev)
 {
     int r = pet_event(pip_pet(), ev);
@@ -154,10 +167,224 @@ static void arrived(int f) /* a feeling from the friend */
 static void paint(void);
 static void build(int view);
 
+/* ---------- games with the friend (the boards are the apps': noughts and crosses, rock paper scissors, sea battle) ----
+   While inviting or playing, the marker is a game one instead: [0] 'g' [1..3] id
+     [4] phase (high 4 bits), the game's number   [5] how many moves I have made (mod 16), my answer to their newest
+     [6] which game (high 4 bits), the count of theirs that answer is for   [7] my newest move (a cell, a pick...)
+   Said over and over, so a lost packet costs nothing. Moves are counted one at a time: a move is only made once the
+   other has taken the one before (friend_game_seen), or the count would skip and the move be lost. */
+#define GAME_MAGIC 'g'
+enum { GP_INVITE = 1, GP_PLAY, GP_OFF }; /* OFF: said no, or left; kept up for a few seconds */
+#define GAME_ASK_MS 60000u  /* an invitation waits this long */
+#define GAME_LOST_MS 45000u /* the other one unheard this long: it is gone */
+#define GAME_FAR_MS 100000u /* the same when the phones carry it (it is said every FAR_BEAT_MS) */
+
+static const char *const game_app[FRIEND_KINDS] = {"xo", "rps", "sea"};
+static const char *const game_title[FRIEND_KINDS] = {"в крестики-нолики", "в камень-ножницы", "в морской бой"};
+
+static struct {
+    int state, kind;
+    uint8_t num, side, mine, value, theirs; /* my moves' count and newest move; their count */
+    uint8_t ack, reply;                     /* the count of theirs I have taken, my answer to it */
+    uint8_t their_ack, their_reply;         /* the same, of mine, as they said last */
+    int move;                               /* their move not yet taken, -1 */
+    int round;                             /* counts the games begun: the board starts afresh */
+    uint8_t done;                          /* the invitation already answered or ended: not asked again */
+    uint8_t off_num;
+    bool off;
+    uint32_t since, heard, off_at;
+    bool far; /* the other one was last heard through the phones */
+    const char *why;
+    lv_obj_t *card;
+} game = {.move = -1};
+
+static void card_close(void)
+{
+    if (game.card) lv_obj_delete(game.card);
+    game.card = NULL;
+}
+
+static void game_off(uint8_t num) /* tell the other one: no, or I have left */
+{
+    game.off = true, game.off_num = num, game.off_at = lv_tick_get(), game.done = num;
+}
+
+static void game_begin(uint8_t num, int side)
+{
+    card_close();
+    game.state = FRIEND_GAME_PLAYING, game.num = num, game.side = (uint8_t)side;
+    game.mine = game.value = game.theirs = game.ack = game.reply = game.their_ack = game.their_reply = 0;
+    game.move = -1, game.off = false;
+    game.heard = lv_tick_get();
+    game.round++;
+}
+
+static void game_gone(const char *why)
+{
+    card_close();
+    game.state = FRIEND_GAME_GONE, game.why = why, game.done = game.num;
+}
+
+void friend_game_invite(int kind)
+{
+    if (!fr.paired || !pip_feature_on(PIP_F_FRIEND) || (game.state == FRIEND_GAME_INVITING && game.kind == kind)) return;
+    card_close();
+    game.kind = kind;
+    game.num = (uint8_t)(game.num % 15 + 1);
+    if (game.num == game.done) game.num = (uint8_t)(game.num % 15 + 1);
+    game.state = FRIEND_GAME_INVITING, game.since = lv_tick_get(), game.off = false;
+}
+
+void friend_game_answer(bool yes)
+{
+    if (game.state != FRIEND_GAME_ASKED) return;
+    if (!yes) {
+        card_close();
+        game_off(game.num);
+        game.state = FRIEND_GAME_NONE;
+        return;
+    }
+    game_begin(game.num, 1);
+    if (strcmp(shell_where(), game_app[game.kind])) shell_open(game_app[game.kind]); /* open already: it takes it */
+}
+
+void friend_game_leave(void)
+{
+    if (game.state == FRIEND_GAME_INVITING || game.state == FRIEND_GAME_PLAYING) game_off(game.num);
+    card_close();
+    game.state = FRIEND_GAME_NONE;
+}
+
+int friend_game(void) { return game.state; }
+int friend_game_side(void) { return game.side; }
+int friend_game_kind(void) { return game.kind; }
+bool friend_game_on(int kind) { return game.state == FRIEND_GAME_PLAYING && game.kind == kind; }
+bool friend_game_seen(void) { return game.their_ack == game.mine; }
+int friend_game_answer_for_me(void) { return game.mine && game.their_ack == game.mine ? game.their_reply : -1; }
+void friend_game_reply(int r) { game.reply = (uint8_t)(r & 15); }
+int friend_game_round(void) { return game.round; }
+const char *friend_game_why(void) { return game.why ? game.why : ""; }
+
+void friend_game_moved(int value)
+{
+    if (game.state != FRIEND_GAME_PLAYING) return;
+    game.mine = (uint8_t)((game.mine + 1) & 15), game.value = (uint8_t)value;
+}
+
+int friend_game_take(void) /* and say it was taken (with no answer yet: friend_game_reply gives one) */
+{
+    int m = game.move;
+    if (m >= 0) game.ack = game.theirs, game.reply = 0;
+    game.move = -1;
+    return m;
+}
+
+bool friend_card_button(int id) /* the invitation takes the side buttons: top yes, bottom no */
+{
+    if (!game.card) return false;
+    friend_game_answer(id == PIP_BTN_PWR);
+    return true;
+}
+
+static void card_answer(void *yes) { friend_game_answer(yes != NULL); }
+static void card_tap(lv_event_t *e) /* the answer, after this event: it deletes the card */
+{
+    lv_async_call(card_answer, lv_obj_get_user_data(lv_event_get_current_target(e)));
+}
+
+static void card_show(void)
+{
+    card_close();
+    bool dark = !lit();
+    if (!apps_night_now() && phone_privacy() != PHONE_PRIV_OFF) { /* hushed: it waits on the screen, unlit */
+        pip_wake();
+        if (dark || !strcmp(shell_where(), "menu")) shell_home();
+        if (!((pet_t *)pip_pet())->asleep) pip_react(PIP_CURIOUS, 3.0f, "invited");
+        voice_say(VOICE_HM);
+    }
+    lv_obj_t *c = game.card = th_box(lv_layer_top(), 63, 108, 340, 250, 32, th->panel);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE); /* nothing under it is touched through it */
+    lv_obj_t *l = th_text(c, th->body, th->text, fr.k.name);
+    lv_obj_set_width(l, 300), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(l, lv_font_get_line_height(th->body));
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 24);
+    char what[64];
+    snprintf(what, sizeof what, "зовёт играть\n%s", game_title[game.kind]);
+    lv_obj_align(th_text(c, th->small, th->dim, what), LV_ALIGN_TOP_MID, 0, 72);
+    for (int yes = 0; yes < 2; yes++) {
+        lv_obj_t *b = th_button(c, yes ? "Да" : "Нет", yes, card_tap);
+        lv_obj_set_user_data(b, yes ? &game : NULL);
+        lv_obj_set_size(b, 130, 64);
+        lv_obj_align(b, LV_ALIGN_TOP_MID, yes ? 74 : -74, 154);
+    }
+}
+
+static void game_theirs(uint8_t count, uint8_t value)
+{
+    if (count == ((game.theirs + 1) & 15)) game.theirs = count, game.move = value;
+}
+
+static void game_heard(const uint8_t *p)
+{
+    int phase = p[0] >> 4, kind = p[2] >> 4;
+    uint8_t num = p[0] & 15, count = p[1] >> 4, value = p[3];
+    uint32_t now = lv_tick_get();
+    if (kind >= FRIEND_KINDS) return; /* a game from a newer Pip */
+    if (phase == GP_PLAY || phase == GP_OFF) game.their_reply = p[1] & 15, game.their_ack = p[2] & 15;
+    if (phase == GP_INVITE) {
+        if (num == game.done) return;
+        if (game.state == FRIEND_GAME_INVITING) { /* both asked at once: one of the two takes the other's */
+            if (memcmp(fr.self, fr.k.id, 3) > 0) {
+                game.kind = kind, game_begin(num, 1);
+                if (strcmp(shell_where(), game_app[kind])) shell_open(game_app[kind]);
+            }
+            return;
+        }
+        if (game.state == FRIEND_GAME_PLAYING && num == game.num) return;
+        game.heard = now;
+        if (game.state == FRIEND_GAME_ASKED && num == game.num) return;
+        game.state = FRIEND_GAME_ASKED, game.num = num, game.kind = kind;
+        card_show();
+    } else if (phase == GP_PLAY) {
+        if (num != game.num) return;
+        if (game.state == FRIEND_GAME_INVITING) game_begin(num, 0);
+        if (game.state == FRIEND_GAME_PLAYING) game.heard = now, game_theirs(count, value);
+    } else if (phase == GP_OFF && num == game.num) {
+        if (game.state == FRIEND_GAME_PLAYING) game_theirs(count, value), game_gone("вышел из игры");
+        else if (game.state == FRIEND_GAME_INVITING) game_gone("не хочет");
+        else if (game.state == FRIEND_GAME_ASKED) card_close(), game.state = FRIEND_GAME_NONE, game.done = num;
+    }
+}
+
+static bool game_marker(uint8_t *o) /* fills [4..7]; false: the ordinary marker */
+{
+    int phase = game.state == FRIEND_GAME_INVITING ? GP_INVITE : game.state == FRIEND_GAME_PLAYING ? GP_PLAY : game.off ? GP_OFF : 0;
+    if (!phase) return false;
+    o[0] = GAME_MAGIC;
+    o[4] = (uint8_t)(phase << 4 | (phase == GP_OFF ? game.off_num : game.num));
+    o[5] = (uint8_t)(game.mine << 4 | game.reply);
+    o[6] = (uint8_t)(game.kind << 4 | game.ack);
+    o[7] = game.value;
+    return true;
+}
+
+static void game_tick(uint32_t now)
+{
+    if (game.off && now - game.off_at > 5000) game.off = false;
+    if (!pip_feature_on(PIP_F_FRIEND) && game.state != FRIEND_GAME_NONE) friend_game_leave();
+    if (game.state == FRIEND_GAME_INVITING && now - game.since > GAME_ASK_MS) game_off(game.num), game_gone("не отвечает");
+    if (game.state == FRIEND_GAME_ASKED && now - game.heard > (game.far ? GAME_LOST_MS : 25000)) card_close(), game.state = FRIEND_GAME_NONE;
+    if (game.state == FRIEND_GAME_PLAYING && now - game.heard > (game.far ? GAME_FAR_MS : GAME_LOST_MS))
+        game_off(game.num), game_gone(game.far ? "пропал из сети" : "далеко");
+}
+
+static void said(const uint8_t *m);
+
 void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
 {
-    if (len < FRIEND_MARKER || m[0] != MAGIC || !memcmp(m + 1, fr.self, 3) || !pip_feature_on(PIP_F_FRIEND)) return;
-    if (fr.meeting && (m[5] & FRIEND_F_MEETING) && rssi >= pet_tune.near_close) { /* held near, looking too */
+    if (len < FRIEND_MARKER || (m[0] != MAGIC && m[0] != GAME_MAGIC) || !memcmp(m + 1, fr.self, 3) || !pip_feature_on(PIP_F_FRIEND))
+        return;
+    if (fr.meeting && m[0] == MAGIC && (m[5] & FRIEND_F_MEETING) && rssi >= pet_tune.near_close) { /* held near, looking too */
         bool same = fr.cand_ok && !memcmp(m + 1, fr.cand, 3);
         if (!fr.cand_ok || same || rssi > fr.cand_rssi + 6) {
             bool news = !same;
@@ -174,13 +401,56 @@ void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
     }
     uint32_t now = lv_tick_get();
     fr.rssi = fr.heard && now - fr.heard_at < 30000 ? fr.rssi + (rssi - fr.rssi) * 0.4f : (float)rssi;
-    fr.heard = true, fr.heard_at = now, fr.mood = m[4], fr.flags = m[5];
+    fr.heard = true, fr.heard_at = now;
+    game.far = false;
+    if (m[0] == MAGIC) fr.mood = m[4], fr.flags = m[5];
+    said(m);
+}
+
+static void said(const uint8_t *m) /* what the friend's marker says, by radio or through the phones */
+{
+    uint32_t now = lv_tick_get();
+    if (m[0] == GAME_MAGIC) { game_heard(m + 4); return; }
+    game.done = game.state == FRIEND_GAME_NONE ? 0 : game.done; /* back to its ordinary self: a new invitation is new */
     int f = m[6] & 15, seq = m[6] >> 4;
     if (f && f <= FRIEND_FEELINGS && seq && seq != fr.k.got_seq) fr.k.got_seq = (uint8_t)seq, keep(), arrived(f);
     if (fr.out && (m[7] >> 4) == fr.k.sent_seq) { /* ours got there */
         fr.out = 0, fr.delivered = true, fr.done_at = now;
         if (fr.scr) paint();
     }
+}
+
+void friend_far_heard(const uint8_t *m)
+{
+    if ((m[0] != MAGIC && m[0] != GAME_MAGIC) || !pip_feature_on(PIP_F_FRIEND) || !fr.paired || memcmp(m + 1, fr.k.id, 3)) return;
+    if (heard_now()) return; /* the radio has it newer */
+    game.far = true;
+    if (m[0] == MAGIC && (m[6] & 15) && m[6] >> 4 == fr.k.got_seq && lv_tick_get() - fr.far_sent_at > 5000)
+        fr.far_sent[0] = 0; /* a feeling we have, said again: our answer got lost, give it again */
+    said(m);
+}
+
+void friend_far(bool up, bool peer)
+{
+    bool was = far_online();
+    if (up && (!far_up() || (peer && !was))) fr.far_sent[0] = 0; /* just back, or the friend just came: say where we are */
+    fr.far_up = up, fr.far_peer = up && peer, fr.far_at = lv_tick_get();
+    if (was != far_online() && fr.scr) paint();
+}
+
+static void far_tick(uint32_t now) /* what a far friend should know: a feeling, the ack, a game; the mood now and then */
+{
+    uint8_t m[FRIEND_MARKER];
+    if (!fr.far_send || !far_up() || !fr.paired || friend_marker(m) != FRIEND_MARKER) return;
+    bool playing = m[0] == GAME_MAGIC;
+    int from = playing ? 4 : 6;
+    bool news = m[0] != fr.far_sent[0] || memcmp(m + from, fr.far_sent + from, (size_t)(FRIEND_MARKER - from));
+    uint32_t since = now - fr.far_sent_at;
+    bool due = playing ? since >= FAR_BEAT_MS
+                       : (fr.out && since >= FAR_AGAIN_MS) || (m[4] != fr.far_sent[4] && since >= FAR_MOOD_MS);
+    if (!news && !due) return;
+    memcpy(fr.far_sent, m, sizeof m), fr.far_sent_at = now;
+    fr.far_send(m);
 }
 
 int friend_marker(uint8_t o[FRIEND_MARKER])
@@ -190,6 +460,7 @@ int friend_marker(uint8_t o[FRIEND_MARKER])
     pip_get_info(&in);
     o[0] = MAGIC;
     memcpy(o + 1, fr.self, 3);
+    if (game_marker(o)) return FRIEND_MARKER;
     o[4] = (uint8_t)in.mood_id;
     o[5] = (uint8_t)((in.petting ? FRIEND_F_PETTED : 0) | (fr.meeting ? FRIEND_F_MEETING : 0) | (lit() ? 0 : FRIEND_F_ASLEEP));
     o[6] = fr.out ? (uint8_t)(fr.k.sent_seq << 4 | fr.out) : 0;
@@ -202,6 +473,11 @@ void friend_listen(int *every, int *window)
     *every = *window = 0;
     if (!pip_feature_on(PIP_F_FRIEND) || (!fr.paired && !fr.meeting)) return;
     if (fr.meeting) *every = 400, *window = 300;               /* being introduced: all ears, for a minute at most */
+    else if (game.state == FRIEND_GAME_INVITING || game.state == FRIEND_GAME_PLAYING || game.off) {
+        if (far_online() && !heard_now()) *every = 2000, *window = 200; /* carried by the phones: only watch for it */
+        else *every = 500, *window = 300;
+    }
+    else if (game.state == FRIEND_GAME_ASKED) *every = 1000, *window = 200;
     else if (fr.scr) *every = 1000, *window = 150;             /* the app is open */
     else if (!lit()) *every = 20000, *window = 120;            /* the screen sleeps */
     else *every = fr.near >= PET_NEAR_ROOM ? 2000 : 4000, *window = 120;
@@ -304,12 +580,15 @@ static void tick(lv_timer_t *tm)
         fr.delivered = false;
         if (fr.scr) paint();
     }
+    game_tick(now);
     behave(TICK_MS / 1000.0f, now);
+    far_tick(now);
     /* on the air: a feeling, a flag or the ack at once, a new mood at most once a second */
     uint8_t m[FRIEND_MARKER];
     int n = friend_marker(m);
     bool changed = n != fr.aired_n || memcmp(m, fr.aired, (size_t)n);
-    bool urgent = n != fr.aired_n || memcmp(m + 5, fr.aired + 5, FRIEND_MARKER - 5);
+    bool urgent = n != fr.aired_n || memcmp(m + 5, fr.aired + 5, FRIEND_MARKER - 5) || m[0] != fr.aired[0] ||
+                  (m[0] == GAME_MAGIC && m[4] != fr.aired[4]);
     if (changed && (urgent || now - fr.aired_at >= 1000)) {
         memcpy(fr.aired, m, sizeof fr.aired), fr.aired_n = n, fr.aired_at = now;
         if (fr.changed) fr.changed();
@@ -320,6 +599,7 @@ static void tick(lv_timer_t *tm)
 void friend_self(const uint8_t id[3]) { memcpy(fr.self, id, 3); }
 void friend_on_marker(void (*changed)(void)) { fr.changed = changed; }
 void friend_on_save(void (*save)(const void *, size_t)) { fr.save = save; }
+void friend_on_far(void (*send)(const uint8_t *)) { fr.far_send = send; }
 
 void friend_restore(const void *data, size_t size)
 {
@@ -337,7 +617,9 @@ void friend_forget(void)
 {
     memset(&fr.k, 0, sizeof fr.k);
     fr.paired = fr.heard = fr.together = false, fr.out = 0, fr.near = PET_NEAR_NONE, fr.pending = -1, fr.pending_feeling = 0;
-    fr.delivered = false, fr.got = fr.last_sent = 0;
+    fr.delivered = false, fr.got = fr.last_sent = 0, fr.far_sent[0] = 0;
+    friend_game_leave();
+    game.off = false, game.done = 0;
     pip_friend(PET_NEAR_NONE);
     keep();
     named();
@@ -391,14 +673,15 @@ void friend_pair(const uint8_t id[3], const char *name)
 
 const char *friend_report(void)
 {
-    static char r[112];
+    static char r[128];
     char name[sizeof fr.k.name];
     strcpy(name, fr.paired ? fr.k.name : "-");
     for (char *c = name; *c; c++)
         if (*c == ' ') *c = '_';
-    snprintf(r, sizeof r, "friend=%s near=%d rssi=%d fsent=%d%c fgot=%d meeting=%d fview=%d", name, fr.near,
+    snprintf(r, sizeof r, "friend=%s near=%d rssi=%d fsent=%d%c fgot=%d meeting=%d fview=%d game=%d far=%d", name, fr.near,
              fr.near ? (int)fr.rssi : 0, fr.out ? fr.out : fr.last_sent,
-             fr.out ? '~' : fr.delivered ? '+' : '-', fr.got, fr.meeting, fr.scr ? fr.view : 0);
+             fr.out ? '~' : fr.delivered ? '+' : '-', fr.got, fr.meeting, fr.scr ? fr.view : 0, game.state,
+             far_online() ? 2 : far_up() ? 1 : 0);
     return r;
 }
 
@@ -444,9 +727,9 @@ static void cancel_tap(lv_event_t *e)
 static void status_text(char *t, size_t size)
 {
     if (!pip_feature_on(PIP_F_FRIEND)) snprintf(t, size, "выключено");
-    else if (fr.out) snprintf(t, size, fr.near ? "летит…" : "ждёт встречи");
+    else if (fr.out) snprintf(t, size, fr.near || far_online() ? "летит…" : "ждёт встречи");
     else if (fr.delivered) snprintf(t, size, "доставлено");
-    else snprintf(t, size, fr.near >= PET_NEAR_ROOM ? "рядом" : fr.near ? "где-то рядом" : "нет рядом");
+    else snprintf(t, size, fr.near >= PET_NEAR_ROOM ? "рядом" : fr.near ? "где-то рядом" : far_online() ? "в сети" : "нет рядом");
 }
 
 static void paint(void)

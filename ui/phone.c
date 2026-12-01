@@ -1157,9 +1157,12 @@ bool phone_camera_button(int id)
 }
 
 /* ================= the remote: slides, a pointer and scrolling for a computer ================= */
-/* The side buttons turn the slides (page keys); holding the bottom one scrolls: raise Pip and the page goes down, lower
-   it and it comes back, as a touchpad does. A finger held on the screen lets the pointer follow the hand (the
-   gyroscope), a tap clicks. Swipe down to leave, as from any app. */
+/* Two ways, picked at the top of the screen (and kept):
+   touchpad: the finger moves the pointer (faster the quicker it goes), a finger sliding round the rim scrolls, a tap
+     clicks; the top button turns the slide, the bottom one is the right click, held it leaves.
+   pointer (a presenter's): the side buttons turn the slides (page keys); holding the bottom one scrolls: raise Pip and
+     the page goes down; a finger held on the screen lets the pointer follow the hand (the gyroscope). Swipe down leaves.
+   In both: a tap clicks, two taps double-click, a tap then a held touch drags (the button stays down). */
 
 #define RM_GAIN 16.0f   /* pointer px per degree the hand turns */
 #define RM_SCROLL 0.6f  /* wheel notches per degree the hand tips while the bottom key is held */
@@ -1167,7 +1170,12 @@ bool phone_camera_button(int id)
 #define RM_TAP_MS 250   /* a touch shorter than this is a click */
 #define RM_DOUBLE_MS 300 /* a second touch this soon after a tap: a double click, or held, a drag */
 #define RM_HOLD_MS 300  /* the bottom key held longer scrolls instead of turning back */
+#define RM_PAD_GAIN 1.4f /* touchpad: pointer px per finger px, slowly; up to 4x more for a quick stroke */
+#define RM_RIM 150       /* touchpad: a touch starting outside the circle drawn (140) scrolls */
+#define RM_NOTCH 0.21f   /* touchpad: rad round the rim for one wheel notch */
+#define RM_LEAVE_MS 600  /* touchpad: the bottom key held this long leaves */
 enum { RM_IDLE, RM_POINTER, RM_SCROLLING };
+static bool rm_touchpad = true; /* the way picked last (kept while Pip is on) */
 static struct {
     lv_obj_t *scr, *pad, *pad_text, *flash, *grid;
     th_cell_t ring[40];
@@ -1176,6 +1184,10 @@ static struct {
     bool has_up, down, key, scrolling; /* a finger on the glass, the bottom key down, and held long enough to scroll */
     bool second, dragging;             /* this touch came right after a tap; the button is held for it */
     uint32_t down_at, key_at;
+    lv_obj_t *ways[2];                 /* the two ways, touchpad and pointer */
+    float px, py, travel, angle, notch; /* touchpad: the finger's last point, how far it went; on the rim, its angle */
+    bool rim;
+    uint32_t last_at;
 } rm;
 
 void phone_on_host(void (*cb)(int, int, int)) { ph.host_cb = cb; }
@@ -1211,13 +1223,14 @@ static void rm_flash(const char *text) /* what the last press did, for a moment 
 
 static void rm_pad(int mode) /* RM_*: the pad lights while the hand leads the pointer or the page */
 {
-    bool on = mode != RM_IDLE;
+    bool on = mode != RM_IDLE && !rm_touchpad; /* the touchpad's big circle stays as it is: redrawing it costs */
     if (TH_TERMINAL) {
         for (int i = 0; i < 40; i++) th_cell_set(rm.grid, &rm.ring[i], on ? th->text : th_mute());
     } else {
         lv_obj_set_style_border_color(rm.pad, lv_color_hex(on ? th->accent : th->faint), 0);
     }
-    lv_label_set_text(rm.pad_text, th_label(mode == RM_POINTER ? "указка" : mode == RM_SCROLLING ? "скролл" : "держи палец:\nуказка"));
+    lv_label_set_text(rm.pad_text, th_label(rm_touchpad ? (mode == RM_SCROLLING ? "прокрутка" : "тачпад")
+                                            : mode == RM_POINTER ? "указка" : mode == RM_SCROLLING ? "скролл" : "держи палец:\nуказка"));
 }
 
 static void rm_click_now(lv_timer_t *t) /* no second touch came: it was a plain click */
@@ -1232,7 +1245,51 @@ static void rm_drag(bool on)
     if (rm.dragging == on) return;
     rm.dragging = on;
     host_send(on ? HOST_DOWN : HOST_UP, 0, 0);
-    lv_label_set_text(rm.pad_text, th_label(on ? "тяну" : rm.down ? "указка" : "держи палец:\nуказка"));
+    lv_label_set_text(rm.pad_text, th_label(on ? "тяну" : rm_touchpad ? "тачпад" : rm.down ? "указка" : "держи палец:\nуказка"));
+}
+
+/* touchpad: the finger leads the pointer, or round the rim the page */
+static void rm_stroke(void)
+{
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    float dx = p.x - rm.px, dy = p.y - rm.py;
+    uint32_t ms = lv_tick_elaps(rm.last_at);
+    rm.px = (float)p.x, rm.py = (float)p.y, rm.last_at = lv_tick_get();
+    rm.travel += fabsf(dx) + fabsf(dy);
+    if (rm.rim) { /* round the rim: clockwise, the page goes down */
+        float a = atan2f(p.y - SCR / 2.0f, p.x - SCR / 2.0f), da = a - rm.angle;
+        if (da > 3.14159f) da -= 6.28318f;
+        if (da < -3.14159f) da += 6.28318f;
+        rm.angle = a, rm.notch += da / RM_NOTCH;
+        int n = (int)rm.notch;
+        if (n) host_send(HOST_SCROLL, 0, n), rm.notch -= n;
+        return;
+    }
+    if (rm.second && !rm.dragging && rm.travel > 6) rm_drag(true); /* tapped, then touched and moved: a drag */
+    float speed = (fabsf(dx) + fabsf(dy)) / (ms ? ms : 1); /* px per ms */
+    float gain = RM_PAD_GAIN * (1 + 3 * fminf(1, speed / 1.5f));
+    rm.fx += dx * gain, rm.fy += dy * gain;
+    int mx = (int)rm.fx, my = (int)rm.fy;
+    if (mx || my) host_send(HOST_MOVE, mx, my), rm.fx -= mx, rm.fy -= my;
+}
+
+static void rm_touch(lv_event_t *e);
+static void rm_rebuild(void *p) /* in place, at once: no screen sliding in */
+{
+    (void)p;
+    lv_obj_t *scr = rm.scr;
+    if (!scr) return;
+    phone_remote_close();
+    while (lv_obj_remove_event_cb(scr, rm_touch)) {}
+    lv_obj_clean(scr);
+    phone_remote_open(scr);
+}
+
+static void rm_way(lv_event_t *e) /* the touchpad, or the presenter's pointer */
+{
+    rm_touchpad = lv_event_get_user_data(e) != NULL;
+    lv_async_call(rm_rebuild, NULL); /* not from inside the switch being deleted */
 }
 
 /* tap: a click (a moment late: a second touch may follow); tap twice: a double click; tap, then touch and hold:
@@ -1240,16 +1297,29 @@ static void rm_drag(bool on)
 static void rm_touch(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSING) {
+        if (rm_touchpad && rm.down) rm_stroke();
+        return;
+    }
     if (code == LV_EVENT_PRESSED) {
         rm.down = true, rm.down_at = lv_tick_get(), rm.fx = rm.fy = 0;
         rm.second = rm.click_t != NULL;
         if (rm.click_t) lv_timer_delete(rm.click_t), rm.click_t = NULL;
-        if (!rm.scrolling) rm_pad(RM_POINTER);
+        if (rm_touchpad) {
+            lv_point_t p;
+            lv_indev_get_point(lv_indev_active(), &p);
+            rm.px = (float)p.x, rm.py = (float)p.y, rm.last_at = lv_tick_get(), rm.travel = rm.notch = 0;
+            rm.rim = hypotf(p.x - SCR / 2.0f, p.y - SCR / 2.0f) > RM_RIM;
+            rm.angle = atan2f(p.y - SCR / 2.0f, p.x - SCR / 2.0f);
+            rm_pad(rm.rim ? RM_SCROLLING : RM_POINTER);
+        } else if (!rm.scrolling) rm_pad(RM_POINTER);
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-        bool tap = code == LV_EVENT_RELEASED && lv_tick_elaps(rm.down_at) < RM_TAP_MS;
+        bool tap = code == LV_EVENT_RELEASED && lv_tick_elaps(rm.down_at) < RM_TAP_MS && (!rm_touchpad || rm.travel < 12);
+        if (rm_touchpad && rm.rim) tap = false; /* that was the wheel */
         rm.down = false;
         if (!rm.scrolling) rm_pad(RM_IDLE);
         if (rm.dragging) rm_drag(false), rm_flash("отпустил");
+        else if (rm_touchpad && rm.second && !tap) rm.second = false; /* a touch that moved: just the pointer */
         else if (rm.second && tap) host_send(HOST_CLICK, 0, 0), host_send(HOST_CLICK, 0, 0), rm_flash("двойной клик");
         else if (tap) rm.click_t = lv_timer_create(rm_click_now, RM_DOUBLE_MS, NULL), lv_timer_set_repeat_count(rm.click_t, 1);
         rm.second = false;
@@ -1266,6 +1336,7 @@ void phone_remote_imu(float ax, float ay, float az, float dt) /* gravity, low-pa
 void phone_remote_gyro(float gx, float gy, float gz, float dt)
 {
     float w[3] = {gx - rm.bias[0], gy - rm.bias[1], gz - rm.bias[2]};
+    if (rm_touchpad) return; /* the finger leads, not the hand */
     if (rm.key && !rm.scrolling && lv_tick_elaps(rm.key_at) >= RM_HOLD_MS) rm.scrolling = true, rm.sy = 0, rm_pad(RM_SCROLLING);
     if (!rm.down && !rm.scrolling) { /* nothing leads: learn the drift, from the quiet moments only */
         if (fabsf(w[0]) < 8 && fabsf(w[1]) < 8 && fabsf(w[2]) < 8) {
@@ -1303,8 +1374,8 @@ void phone_remote_open(lv_obj_t *scr)
     memset(&rm, 0, sizeof rm);
     memcpy(rm.bias, bias, sizeof bias);
     rm.scr = scr;
-    th_header(scr, "пип-01 // пульт", 40);
     if (ph.host != HOST_ON) { /* how to get a computer here */
+        th_header(scr, "пип-01 // пульт", 40);
         if (!TH_TERMINAL) {
             lv_obj_t *img = lv_image_create(scr);
             lv_image_set_src(img, shell_icon(ICON_REMOTE));
@@ -1320,25 +1391,62 @@ void phone_remote_open(lv_obj_t *scr)
         footer(scr, TH_DOWN " назад", 404);
         return;
     }
+    int pad_r = rm_touchpad ? 140 : 104; /* the touchpad: inside moves the pointer, outside it scrolls */
     if (TH_TERMINAL) { /* the pad: a ring of cells */
-        th_ring(rm.ring, 40, 104, 9);
+        th_ring(rm.ring, 40, (float)pad_r, 9);
         rm.grid = th_cells(scr, rm.ring, 40);
     } else {
-        rm.pad = th_box(scr, SCR / 2 - 104, SCR / 2 - 104, 208, 208, LV_RADIUS_CIRCLE, th->bg);
+        rm.pad = th_box(scr, SCR / 2 - pad_r, SCR / 2 - pad_r, 2 * pad_r, 2 * pad_r, LV_RADIUS_CIRCLE, th->bg);
         lv_obj_set_style_bg_opa(rm.pad, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(rm.pad, 6, 0);
         lv_obj_remove_flag(rm.pad, LV_OBJ_FLAG_CLICKABLE);
+    }
+    /* the two ways, side by side under the header */
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 36);
+    static const char *const ways[2] = {"указка", "тачпад"};
+    for (int i = 0; i < 2; i++) {
+        bool on = (i == 1) == rm_touchpad;
+        lv_obj_t *c = rm.ways[i] = lv_obj_create(row);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_hor(c, 14, 0);
+        lv_obj_set_style_pad_ver(c, 8, 0);
+        lv_obj_set_style_radius(c, th->radius, 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(TH_TERMINAL ? th->text : th->accent), 0);
+        lv_obj_set_style_bg_opa(c, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(c, on ? 0 : 2, 0);
+        lv_obj_set_style_border_color(c, lv_color_hex(th->faint), 0);
+        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(c, rm_way, LV_EVENT_CLICKED, i ? (void *)1 : NULL);
+        th_text(c, th->tiny_bold, on ? th->bg : th->dim, ways[i]);
     }
     rm.pad_text = th_text_at(scr, th->small, th->dim, "", -1, SCR / 2 - 30);
     lv_obj_set_style_text_align(rm.pad_text, LV_TEXT_ALIGN_CENTER, 0);
     rm.flash = th_text_at(scr, th->body, th->text, "", -1, SCR / 2 + 30);
     rm_pad(RM_IDLE);
-    if (TH_TERMINAL) footer(scr, TH_UP " дальше   " TH_DOWN " назад", 404), th_text_at(scr, th->tiny, th->dim, "держи нижнюю: скролл", -1, 372);
+    if (rm_touchpad) {
+        if (TH_TERMINAL) footer(scr, TH_UP " дальше " TH_DOWN " пр. клик", 412), th_text_at(scr, th->tiny, th->dim, "по краю: прокрутка", -1, 384);
+        else lv_obj_set_style_text_line_space(th_text_at(scr, th->tiny, th->dim, "по краю: прокрутка\nнижняя: правый клик", -1, 382), 4, 0);
+    } else if (TH_TERMINAL) footer(scr, TH_UP " дальше   " TH_DOWN " назад", 404), th_text_at(scr, th->tiny, th->dim, "держи нижнюю: скролл", -1, 372);
     else lv_obj_set_style_text_line_space(th_text_at(scr, th->tiny, th->dim, "кнопки: дальше / назад\nдержи нижнюю: скролл", -1, 366), 4, 0);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(scr, LV_OBJ_FLAG_PRESS_LOCK); /* a stroke round the rim crosses the switch: it stays the pad's */
     lv_obj_add_event_cb(scr, rm_touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(scr, rm_touch, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(scr, rm_touch, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(scr, rm_touch, LV_EVENT_PRESS_LOST, NULL);
+}
+
+bool phone_remote_gesture(int dir) /* the touchpad keeps every stroke: the bottom key, held, leaves */
+{
+    (void)dir;
+    return rm_touchpad && ph.host == HOST_ON && rm.scr;
 }
 
 void phone_remote_close(void)
@@ -1358,9 +1466,17 @@ bool phone_remote_button(int id) /* top: the next slide; bottom: wait to see if 
     return true;
 }
 
+static void rm_leave(void *p) { (void)p; shell_back(); } /* after the key's own handling */
+
 void phone_remote_button_up(int id) /* the bottom key let go: quick, the slide before; held, the scrolling ends */
 {
     if (id != PIP_BTN_BOOT || !rm.key || !rm.scr) return;
+    if (rm_touchpad) { /* a press is the right click; held, out */
+        rm.key = false;
+        if (lv_tick_elaps(rm.key_at) >= RM_LEAVE_MS) lv_async_call(rm_leave, NULL);
+        else host_send(HOST_RIGHT, 0, 0), rm_flash("правый клик");
+        return;
+    }
     bool tap = !rm.scrolling && lv_tick_elaps(rm.key_at) < RM_HOLD_MS;
     rm.key = rm.scrolling = false;
     rm_pad(rm.down ? RM_POINTER : RM_IDLE);

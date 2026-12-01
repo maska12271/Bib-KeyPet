@@ -235,6 +235,7 @@ static void ams_update(const uint8_t *d, int len) /* entity, attribute, flags, v
 /* ---------- commands from the UI (called in the LVGL task) ---------- */
 static bool app_phone; /* the Pip app (Android) on the debug link stands in for the iPhone */
 void ble_app_phone(bool on) { app_phone = on; }
+bool ble_app_here(void) { return app_phone && ble_debug_on(); }
 
 static void command(int cmd, uint32_t uid)
 {
@@ -673,6 +674,7 @@ static void host_cmd(int what, int dx, int dy) /* from the UI: the remote and th
     case HOST_NEXT: press_key(0x4E); break; /* Page Down: the next slide in Keynote, PowerPoint, Google Slides, a PDF, a page */
     case HOST_PREV: press_key(0x4B); break; /* Page Up */
     case HOST_CLICK: mouse(1, 0, 0, 0), mouse(0, 0, 0, 0); break;
+    case HOST_RIGHT: mouse(2, 0, 0, 0), mouse(0, 0, 0, 0); break;
     case HOST_DOWN: held = 1, mouse(held, 0, 0, 0); break; /* a drag: every move below carries the button */
     case HOST_UP: held = 0, mouse(held, 0, 0, 0); break;
     case HOST_SCROLL:

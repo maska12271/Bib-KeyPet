@@ -106,9 +106,10 @@ advertising as a HID keyboard "Pip"; ANCS notifications/calls, AMS music, CTS ti
 Three connections: the phone, the debug page (whoever writes the debug service within 4 s is the page) and a computer
 (it bonds without ANCS/AMS; known computers' addresses are kept in NVS). The computer gets a second HID service,
 appended last so the iPhone's cached handles stay valid: mouse + keyboard + media keys, but its report map holds the
-keyboard only for the computer's connection (iOS hides its on-screen keyboard if it sees one). Remote app: top =
-Page Down, bottom tap = Page Up, bottom held + tilt = wheel (`WHEEL_SIGN` assumes macOS natural scrolling), a finger
-held + the gyroscope = pointer, a tap = click. The music app sends media keys to the computer when one is connected
+keyboard only for the computer's connection (iOS hides its on-screen keyboard if it sees one). Remote app, two ways picked at its top:
+touchpad (default): the finger moves the pointer, a stroke round the rim = wheel, bottom = right click (`HOST_RIGHT`),
+held = leave; «указка»: top = Page Down, bottom tap = Page Up, bottom held + tilt = wheel (`WHEEL_SIGN` assumes macOS
+natural scrolling), a finger held + the gyroscope = pointer. A tap = click in both. The music app sends media keys to the computer when one is connected
 (a tap switches to the iPhone). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
 In the sim the computer is `fakephone.c` too (event `X0/1/2`, `B<s>` holds the bottom key; the status ends with
 `host=… nexts=… prevs=… clicks=… mx=… my=… scroll=… media=…`).
@@ -144,11 +145,22 @@ the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the
 
 **Finding** (`shell_find`, «Где телефон» in phone.c, `PipRing.kt`): app -> `find` / `find stop`; Pip -> `@A found`,
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
-volume and night. The app's per-app filter is its own (prefs `muted`), Android only.
+volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-app filter is its own (prefs `muted`), Android only.
 
 **Lists** (`ui/todo.c`, `PipList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
 `list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Pip -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
 or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
+
+**Boba and Biba** (`ui/friend.c`, protocol in friend.h): two Pips introduced once hear each other's 8-byte marker in
+the scan response (ble.c: short listens as `friend_listen` says, no connection). Magic `p` = presence (mood, a feeling,
+its ack); `g` = a game (invite/play/off, which game, the newest move, an answer to the other's): noughts and
+crosses (`xo`), rock paper scissors and sea battle (`ui/games.c`, with the tower and the rim runner for one). State is repeated, never sent once. In pipsim the other one is `fakephone.c` (events `b e i j c z q`; `qi<k> qa qd qm<v> qr<r>` for games).
+
+**A far friend** (`friend_far*` in friend.h; app `PipFar.kt` + `PipFarWire.kt`, panel `docs/far.js`: the same wire, keep them
+alike): the phones carry the same 8-byte markers through a public MQTT broker (broker.hivemq.com, retained, AES-GCM, topic
+and key from a 16-letter code both people type). Pip -> phone `@A far <hex>`, phone -> Pip `far on <friend there 0|1>` (again
+at least every 150 s), `far off`, `far <hex>`; `far=0|1|2` in the status. A marker heard by radio wins; the reactions to being
+near never come from the relay. The iPhone side works only while the panel is open. pipsim events `y0|1|2`.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`;
@@ -163,7 +175,8 @@ out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Pip (dismis
 
 ## Board constraints that bite
 
-- Internal RAM is the scarce one (~80 KB free); allocations ≥ 2 KB go to PSRAM automatically
+- Internal RAM is the scarce one (~47 KB free on Pip, 2026-12); allocations ≥ 2 KB go to PSRAM automatically,
+  so many small ones (an LVGL object, a draw buffer's header) add up there: group them into one block
   (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048`). Never use `__thread` for buffers (it broke boot).
 - No FPU divide/sqrt on the ESP32-S3: avoid them in per-pixel loops (see face.c, the dice rasterizer in apps.c).
 - App icons (`doodle_icon`, SDF) take ~175 ms each on the board: `shell_icon()` draws only the one asked for.

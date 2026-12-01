@@ -46,7 +46,24 @@ int main(int argc, char **argv)
     }
     CHECK(pitch[VOICE_HAPPY] > pitch[VOICE_SAD] * 1.4f, "happy should sit well above sad");
     CHECK(pitch[VOICE_GROWL] < pitch[VOICE_HAPPY] * 0.7f, "a growl is low");
+    /* to be found: quiet at first, much louder after a while, even with the volume at 0 */
     voice_set_volume(0);
+    voice_shout(true);
+    double early = 0, late = 0;
+    for (int i = 0, said = 0; i < (VOICE_SHOUT_S + 5) * 10; i++) { /* tenths of a second */
+        static int16_t part[RATE / 10];
+        if (!voice_busy()) voice_say(VOICE_FIND), said++;
+        voice_render(part, RATE / 10);
+        for (int k = 0; k < RATE / 10; k++) {
+            if (i < 20) early += (double)part[k] * part[k];
+            if (i >= (VOICE_SHOUT_S + 3) * 10) late += (double)part[k] * part[k];
+        }
+    }
+    voice_shout(false);
+    early = sqrt(early / (2 * RATE)), late = sqrt(late / (2 * RATE));
+    printf("find: first 2 s rms %.0f, after %d s %.0f\n", early, VOICE_SHOUT_S, late);
+    CHECK(early > 500 && late > early * 3, "calling to be found should start soft and grow");
+    while (voice_busy()) { static int16_t rest[1600]; voice_render(rest, 1600); }
     int16_t quiet[1600];
     voice_say(VOICE_HAPPY);
     bool any = false;

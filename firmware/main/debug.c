@@ -27,6 +27,9 @@
 #include "weather.h"
 #include "todo.h"
 #include "friend.h"
+#include "ask.h"
+#include "mbedtls/base64.h"
+#include "esp_log.h"
 #include "nvs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -222,7 +225,7 @@ static void config(void) /* @C: everything the settings page shows */
                      esp_app_get_description()->version, ble_name(), pip_power_after(), settings_brightness(), pip_eco_on(),
                      phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
-    snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"mtu\":%d}\n", other, ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
+    snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"far\":1,\"mtu\":%d}\n", other, ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
     put(b);
 }
 
@@ -255,7 +258,17 @@ static void list_keep(const char *key, const void *data, size_t size)
     if (size ? nvs_set_blob(h, key, data, size) == ESP_OK : nvs_erase_key(h, key) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
+static bool voice_send(const uint8_t *adpcm, int bytes, int samples);
 static void friend_keep(const void *data, size_t size) { list_keep("friend", data, size); } /* who the other Pip is */
+
+static void far_send(const uint8_t *m) /* a far friend: the phone carries our marker (friend.h) */
+{
+    char t[16 + 2 * FRIEND_MARKER];
+    int n = snprintf(t, sizeof t, "@A far ");
+    for (int i = 0; i < FRIEND_MARKER; i++) n += snprintf(t + n, sizeof t - n, "%02x", m[i]);
+    snprintf(t + n, sizeof t - n, "\n");
+    put(t);
+}
 
 void weather_load(void)
 {
@@ -263,6 +276,8 @@ void weather_load(void)
     static char s[400];
     todo_on_save(list_keep);
     friend_on_save(friend_keep);
+    friend_on_far(far_send);
+    ask_on_send(voice_send);
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     for (int i = 0; i < WEATHER_TOWNS; i++) {
         size_t n = sizeof s;
@@ -277,6 +292,40 @@ void weather_load(void)
         free(data);
     }
     nvs_close(h);
+}
+
+/* «Спросить»: a recording for the phone. The app hands it over (LVGL task); this task sends it as lines:
+   "@V begin <samples> <rate> <bytes>", "@V d <base64>" (90 bytes each), "@V end". The phone answers
+   "ask heard <text>" or "ask error <why>". */
+static const uint8_t *volatile voice_data;
+static volatile int voice_bytes, voice_samples;
+
+static bool voice_send(const uint8_t *adpcm, int bytes, int samples)
+{
+    if (!ble_app_here() && !usb_serial_jtag_is_connected()) return false; /* on a cable: a computer can listen too */
+    voice_bytes = bytes, voice_samples = samples, voice_data = adpcm;
+    return true;
+}
+
+static void voice_pump(void) /* the debug task: the whole recording, waiting when the link is full */
+{
+    const uint8_t *d = voice_data;
+    if (!d) return;
+    voice_data = NULL;
+    char t[160];
+    int64_t t0 = esp_timer_get_time();
+    snprintf(t, sizeof t, "@V begin %d %d %d\n", voice_samples, ASK_RATE, voice_bytes);
+    put(t);
+    for (int at = 0; at < voice_bytes; at += 90) {
+        size_t out = 0;
+        int k = voice_bytes - at < 90 ? voice_bytes - at : 90;
+        memcpy(t, "@V d ", 5);
+        mbedtls_base64_encode((unsigned char *)t + 5, sizeof t - 7, &out, d + at, (size_t)k);
+        t[5 + out] = '\n', t[6 + out] = 0;
+        put(t);
+    }
+    put("@V end\n");
+    ESP_LOGI("ask", "recording sent: %d bytes in %lld ms", voice_bytes, (long long)(esp_timer_get_time() - t0) / 1000);
 }
 
 static void list_tell(uint32_t id, bool done)
@@ -312,6 +361,23 @@ static bool app_line(char *line)
         int n = atoi(line + 8);
         ui_lock(), weather_count(n), ui_unlock();
         for (int i = n < 0 ? 0 : n; i < WEATHER_TOWNS; i++) weather_keep(i, NULL);
+        return true;
+    }
+    if (!strncmp(line, "ask heard ", 10) || !strncmp(line, "ask error ", 10)) { /* «Спросить»: the phone's answer */
+        ui_lock(), line[4] == 'h' ? ask_heard(line + 10) : ask_error(line + 10), ui_unlock();
+        return true;
+    }
+    if (!strncmp(line, "far ", 4)) { /* the friend far away: "far on <it is there 0|1>", "far off", "far <marker, hex>" */
+        const char *c = line + 4;
+        uint8_t m[FRIEND_MARKER];
+        unsigned byte;
+        int i = 0;
+        while (strlen(c) == 2 * FRIEND_MARKER && i < FRIEND_MARKER && sscanf(c + 2 * i, "%2x", &byte) == 1) m[i++] = (uint8_t)byte;
+        ui_lock();
+        if (!strncmp(c, "on ", 3)) friend_far(true, c[3] == '1');
+        else if (!strcmp(c, "off")) friend_far(false, false);
+        else if (i == FRIEND_MARKER) friend_far_heard(m);
+        ui_unlock();
         return true;
     }
     if (!strncmp(line, "list ", 5)) { /* «Список»: the phone's list whole, or what it asks about ticks */
@@ -464,6 +530,7 @@ static void debug_task(void *arg)
             else if (len < (int)sizeof line - 1) line[len++] = (char)buf[i];
         }
         while (xQueueReceive(ble_lines, bl, 0)) command(bl);
+        voice_pump();
         int64_t now = esp_timer_get_time();
         if (now >= next_status) next_status = now + 1000000, ota_active() ? (void)0 : report(); /* quiet while updating */
         if (now >= next_hist && time(NULL) > 1735689600) { next_hist = now + 60000000; ui_lock(), hist_add(), ui_unlock(); }

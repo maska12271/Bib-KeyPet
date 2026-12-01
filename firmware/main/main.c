@@ -443,7 +443,7 @@ static void mic_task(void *arg)
             ui_lock();
             /* only while he is looked at: an open microphone keeps the I2S running, and with it the chip never
                light-sleeps (the speaker's side is shut then too, audio_task). The noise meter holds the screen on */
-            bool want = (pip_mic_wanted() && panel_want > 0) || !strcmp(shell_where(), "noise");
+            bool want = (pip_mic_wanted() && panel_want > 0) || !strcmp(shell_where(), "noise") || !strcmp(shell_where(), "ask");
             ui_unlock();
             if (want != open) {
                 if (want) open = esp_codec_dev_open(mic, &fs) == ESP_CODEC_DEV_OK, esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);

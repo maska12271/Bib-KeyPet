@@ -5,7 +5,9 @@
      [7] high 4 bits: the number of the last feeling it got from its friend (the sender sees it arrived)
    The signal strength says how near. They are introduced once (both open the app, held together, «Познакомить»): after
    that each listens only for the other and ignores every other Pip. The host does the radio (firmware: ble.c; the
-   simulator: a pretend second Pip). A feeling waits in the marker until the friend has it, an hour at most. */
+   simulator: a pretend second Pip). A feeling waits in the marker until the friend has it, an hour at most.
+   Far apart, both phones carry the same markers over the internet (friend_far*): feelings and games work as when
+   near, the reactions to being near do not happen. Heard by radio, the friend's carried markers are ignored. */
 #pragma once
 #include "lvgl.h"
 #include <stdbool.h>
@@ -23,6 +25,11 @@ void friend_on_marker(void (*changed)(void));                              /* it
 void friend_heard(const uint8_t *m, int len, int rssi, const char *name);  /* a marker heard; name: its Bluetooth name or NULL */
 void friend_listen(int *every_ms, int *window_ms);                         /* how to listen now; every 0: not at all */
 
+/* ---------- far apart: the phones carry the markers (the host: lines over the debug link) ---------- */
+void friend_on_far(void (*send)(const uint8_t m[FRIEND_MARKER])); /* give this marker to the phone */
+void friend_far(bool up, bool peer);     /* the phone: relaying (said again at least every 150 s), the friend there too */
+void friend_far_heard(const uint8_t *m); /* the friend's marker (FRIEND_MARKER bytes), through the phones */
+
 /* ---------- kept across restarts (the host's "friend") ---------- */
 void friend_on_save(void (*save)(const void *data, size_t size));
 void friend_restore(const void *data, size_t size);
@@ -35,7 +42,26 @@ void friend_init(void);
 void friend_open(lv_obj_t *scr);
 void friend_close(void);
 bool friend_button(int id);
+
+/* ---------- games with the friend: the invitation and the moves; the apps draw the boards ---------- */
+enum { FRIEND_GAME_NONE, FRIEND_GAME_INVITING, FRIEND_GAME_ASKED, FRIEND_GAME_PLAYING, FRIEND_GAME_GONE };
+enum { FRIEND_KIND_XO, FRIEND_KIND_RPS, FRIEND_KIND_SEA, FRIEND_KINDS };
+int friend_game(void);              /* FRIEND_GAME_* */
+int friend_game_kind(void);         /* FRIEND_KIND_* of the game asked about or played */
+bool friend_game_on(int kind);      /* that one is being played */
+void friend_game_invite(int kind);  /* he is asked on his screen */
+void friend_game_answer(bool yes);  /* to the friend's invitation; yes opens the board */
+void friend_game_leave(void);
+int friend_game_side(void);         /* 0: crosses, who asked and starts; 1: noughts */
+int friend_game_round(void);        /* grows with each game begun */
+const char *friend_game_why(void);  /* GONE: what happened */
+void friend_game_moved(int value);  /* my move (0..255): only once friend_game_seen() */
+bool friend_game_seen(void);        /* the friend has taken my last move */
+int friend_game_take(void);         /* the friend's new move, -1 none; taking it tells him so */
+void friend_game_reply(int r);      /* an answer (1..15) to the move just taken: a shot's result */
+int friend_game_answer_for_me(void); /* his answer to my last move, -1 not yet */
+bool friend_card_button(int id);    /* the invitation card takes the side buttons first */
 void friend_send(int feeling);   /* 1..FRIEND_FEELINGS */
 void friend_meet(bool on);       /* looking for a Pip to be introduced to */
 void friend_pair(const uint8_t id[3], const char *name); /* introduced without looking (the simulator, the debug link) */
-const char *friend_report(void); /* "friend=<name|-> near=<0..4> rssi=<dBm, 0 away> fsent=<feeling><+ delivered|~ waiting|-> fgot=<feeling|0> meeting=<0|1>" */
+const char *friend_report(void); /* "friend=<name|-> near=<0..4> rssi=<dBm, 0 away> fsent=<feeling><+ delivered|~ waiting|-> fgot=<feeling|0> meeting=<0|1> fview= game= far=<0 no|1 relaying|2 the friend too>" */

@@ -17,13 +17,21 @@ static struct {
     int n, block;
     float power, db;         /* smoothed */
     float blow_t, calm_t;
+    int16_t *rec;            /* recording into, NULL: not */
+    volatile int rec_n;
+    int rec_max;
 } m = {.db = 0};
+
+void mic_record(int16_t *buf, int max) { m.rec_n = 0, m.rec_max = max, m.rec = buf; }
+int mic_recorded(void) { return m.rec_n; }
 
 void mic_feed(const int16_t *s, int n, int rate)
 {
     float a_dc = 1 - expf(-2 * 3.14159f * 20 / rate), a_hp = 1 - expf(-2 * 3.14159f * HP_HZ / rate), a_low = 1 - expf(-2 * 3.14159f * LOW_HZ / rate);
     m.block = rate / 40;
     m.on = true;
+    int16_t *rec = m.rec;
+    for (int i = 0; rec && i < n && m.rec_n < m.rec_max; i++) rec[m.rec_n++] = s[i];
     for (int i = 0; i < n; i++) {
         float x = s[i] / 32768.0f;
         m.dc += (x - m.dc) * a_dc;

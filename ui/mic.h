@@ -9,3 +9,6 @@ bool mic_on(void);       /* samples are coming */
 void mic_stop(void);     /* the host switched the microphone off: no level, no breath until samples come again */
 float mic_db(void);      /* about dB SPL, fast (125 ms) */
 bool mic_blowing(void);  /* loud, low and steady: breath on the mic */
+/* recording: the samples fed from now on are kept here (as fed: the host's rate), up to max; NULL stops */
+void mic_record(int16_t *buf, int max);
+int mic_recorded(void);  /* how many so far */

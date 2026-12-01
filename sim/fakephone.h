@@ -13,6 +13,9 @@ const char *fake_host_report(void); /* "host=on clicks=.. prevs=.. mx=.. my=..":
 /* A pretend second Pip ("Biba"), heard only when Pip listens (friend_listen), as the radio would. kind:
    'b' it is here at this signal (dBm, e.g. "-55"; "" gone), 'e' it sends a feeling (1..8), 'i' someone strokes it (0/1),
    'j' its mood (a name), 'c' it looks for a Pip to be introduced to, 'z' the two were introduced before */
-void fake_friend(char kind, const char *arg);
+void fake_friend(char kind, const char *arg); /* 'y' <0|1|2>: the phones' relay (none, up, it is on it too) */
 void fake_friend_tick(float dt);
-const char *fake_friend_report(void); /* "peer=<the feeling it got, 0 none>" */
+const char *fake_friend_report(void);
+void fake_voice_init(void);           /* «Спросить»: the phone takes the recording and answers a second later */
+void fake_voice_phone(bool on);       /* false: no phone app to send it to */
+const char *fake_voice_report(void);  /* "vsent=<bytes>/<samples>" of the last one sent */ /* "peer=<the feeling it got, 0 none>" */

@@ -1,5 +1,6 @@
 #include "shell.h"
 #include "friend.h"
+#define APPS_MAX 32 /* apps[] may hold this many */
 #include "doodle.h"
 #include "phone.h"
 #include "pip.h"
@@ -23,7 +24,7 @@
 
 static struct {
     lv_obj_t *pip_scr, *menu_scr, *app_scr, *name;
-    lv_obj_t *icons[24], *rows[24], *marker;
+    lv_obj_t *icons[APPS_MAX], *rows[APPS_MAX], *marker;
     lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
     lv_obj_t *upd, *upd_pct, *upd_track, *upd_fill;
@@ -33,8 +34,8 @@ static struct {
     lv_obj_t *find;           /* shell_find(): over everything */
     lv_timer_t *find_timer;
     int find_ticks;
-    lv_obj_t *lens, *lens_rows[24], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
-    th_cell_t scroll_cells[24];
+    lv_obj_t *lens, *lens_rows[APPS_MAX], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
+    th_cell_t scroll_cells[APPS_MAX];
     int tick_row; /* tick_row: the wheel clicks each time a new row reaches the middle */
     lv_draw_buf_t *sprites[ICON_COUNT];
     int open;  /* app index, -1 = none */
@@ -43,7 +44,7 @@ static struct {
     /* carousel */
     float pos, drag_from, anim_from, anim_to;
     /* honeycomb */
-    float hx[24], hy[24], pan_x, pan_y, vx, vy, min_x, max_x, min_y, max_y;
+    float hx[APPS_MAX], hy[APPS_MAX], pan_x, pan_y, vx, vy, min_x, max_x, min_y, max_y;
     lv_timer_t *glide;
     uint32_t last_empty_tap;
     /* input */
@@ -401,11 +402,14 @@ static void shrink(const uint8_t *src, int sstride, int w, int h, uint8_t *dst, 
 
 /* Each row is drawn once, as an alpha mask in the big font, and shrunk ahead of time to every size from 20 to 36 px:
    scrolling then only picks a mask and tints it. (Scaling text live made LVGL render every row into a layer and
-   transform it each frame: ~45 ms a menu frame on the board.) */
+   transform it each frame: ~45 ms a menu frame on the board.)
+   Kept in two big blocks, not one draw buffer each: ~400 small headers went to the board's scarce internal RAM (~16 KB);
+   one block of headers and one of pixels per row are large enough to go to PSRAM. */
 #define ROW_PX_MIN 20
 #define ROW_PX_MAX 36
 #define ROW_SIZES (ROW_PX_MAX - ROW_PX_MIN + 1)
-static lv_draw_buf_t *row_mask[24][ROW_SIZES];
+static lv_draw_buf_t (*row_mask)[ROW_SIZES]; /* APPS_MAX rows of masks */
+static uint8_t *row_px[APPS_MAX];             /* each row's masks' pixels, one block */
 
 static void rows_build(void)
 {
@@ -418,6 +422,8 @@ static void rows_build(void)
     if (!base) base = lv_draw_buf_create(SCR, h, LV_COLOR_FORMAT_A8, 0);
     LV_ASSERT_MALLOC(base);
     if (!pen) pen = lv_canvas_create(sh.menu_scr), lv_obj_add_flag(pen, LV_OBJ_FLAG_HIDDEN);
+    if (!row_mask) row_mask = lv_malloc_zeroed(APPS_MAX * sizeof *row_mask);
+    LV_ASSERT_MALLOC(row_mask);
     lv_canvas_set_draw_buf(pen, base);
     for (int i = 0; i < app_total; i++) {
         if (i >= app_count && !apps[i].group) continue; /* settings, notifications...: never a row (0.6 MB saved) */
@@ -439,14 +445,24 @@ static void rows_build(void)
         lv_draw_label(&layer, &dsc, &a);
         lv_canvas_finish_layer(pen, &layer);
         if (isz) doodle_icon_mask(apps[i].icon, base->data + (h - isz) / 2 * base->header.stride, (int)base->header.stride, isz);
-        for (int k = 0; k < ROW_SIZES; k++) { /* area-averaged down to each size */
-            if (row_mask[i][k]) lv_draw_buf_destroy(row_mask[i][k]);
+        int mw[ROW_SIZES], mh[ROW_SIZES];
+        uint32_t stride[ROW_SIZES], total = 0;
+        for (int k = 0; k < ROW_SIZES; k++) { /* the sizes first: one block holds them all */
             float f = (float)(ROW_PX_MIN + k) / big;
-            int mw = (int)lroundf(w * f), mh = (int)lroundf(h * f);
-            mw = mw < 1 ? 1 : mw, mh = mh < 1 ? 1 : mh;
-            lv_draw_buf_t *m = row_mask[i][k] = lv_draw_buf_create(mw, mh, LV_COLOR_FORMAT_A8, 0);
-            LV_ASSERT_MALLOC(m);
-            shrink(base->data, base->header.stride, w, h, m->data, m->header.stride, mw, mh, f);
+            mw[k] = (int)lroundf(w * f), mh[k] = (int)lroundf(h * f);
+            mw[k] = mw[k] < 1 ? 1 : mw[k], mh[k] = mh[k] < 1 ? 1 : mh[k];
+            stride[k] = lv_draw_buf_width_to_stride((uint32_t)mw[k], LV_COLOR_FORMAT_A8);
+            total += (stride[k] * (uint32_t)mh[k] + 3) & ~3u;
+        }
+        lv_free(row_px[i]);
+        row_px[i] = lv_malloc(total);
+        LV_ASSERT_MALLOC(row_px[i]);
+        for (int k = 0, at = 0; k < ROW_SIZES; k++) { /* area-averaged down to each size */
+            uint32_t size = stride[k] * (uint32_t)mh[k];
+            lv_draw_buf_t *m = &row_mask[i][k];
+            lv_draw_buf_init(m, (uint32_t)mw[k], (uint32_t)mh[k], LV_COLOR_FORMAT_A8, stride[k], row_px[i] + at, size);
+            shrink(base->data, base->header.stride, w, h, m->data, m->header.stride, mw[k], mh[k], (float)(ROW_PX_MIN + k) / big);
+            at += (int)((size + 3) & ~3u);
         }
     }
 }
@@ -460,7 +476,8 @@ void shell_names_changed(void)
 static lv_draw_buf_t *row_at(int i, float ad)
 {
     int k = (int)lroundf(row_scale(ad) * ROW_PX_MAX) - ROW_PX_MIN;
-    return row_mask[i][k < 0 ? 0 : k >= ROW_SIZES ? ROW_SIZES - 1 : k];
+    if (!row_px[i]) return NULL; /* never a row */
+    return &row_mask[i][k < 0 ? 0 : k >= ROW_SIZES ? ROW_SIZES - 1 : k];
 }
 
 static void list_layout(void)
@@ -757,6 +774,8 @@ static void back_to_menu(void)
     go(sh.menu_scr, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 250, true); /* the app's screen goes when the slide is done */
 }
 
+void shell_back(void) { back_to_menu(); }
+
 /* ---------- navigation ---------- */
 
 bool shell_open(const char *id)
@@ -801,12 +820,18 @@ static void find_stop(bool found)
     if (found) phone_found();
 }
 
+/* the screen breathes slowly between two warm colours (a hard orange-white flashing was too much) */
+#define FIND_LOW 0xD9764C
+#define FIND_HIGH 0xFFD0AC
+#define FIND_TICK_MS 100
+#define FIND_BREATH 24 /* ticks: one slow in and out */
 static void find_tick(lv_timer_t *t)
 {
     (void)t;
-    if (++sh.find_ticks > 150) { find_stop(true); return; } /* a minute is enough */
-    lv_obj_set_style_bg_color(sh.find, lv_color_hex(sh.find_ticks & 1 ? 0xFFFFFF : th->accent), 0);
-    if (!voice_busy()) voice_say(VOICE_ALARM);
+    if (++sh.find_ticks > 60000 / FIND_TICK_MS) { find_stop(true); return; } /* a minute is enough */
+    float k = 0.5f - 0.5f * cosf(sh.find_ticks * 6.2831853f / FIND_BREATH);
+    lv_obj_set_style_bg_color(sh.find, lv_color_mix(lv_color_hex(FIND_HIGH), lv_color_hex(FIND_LOW), (uint8_t)(255 * k)), 0);
+    if (!voice_busy()) voice_say(VOICE_FIND);
 }
 
 static void find_tapped(lv_event_t *e) { (void)e; find_stop(true); }
@@ -823,14 +848,14 @@ void shell_find(bool on)
     lv_obj_t *o = sh.find = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, SCR, SCR);
-    lv_obj_set_style_bg_color(o, lv_color_hex(th->accent), 0);
+    lv_obj_set_style_bg_color(o, lv_color_hex(FIND_LOW), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(o, find_tapped, LV_EVENT_PRESSED, NULL);
     th_text_at(o, th->title ? th->title : th->body, 0x000000, th_label("Я здесь!"), -1, 190);
     th_text_at(o, th->small, 0x000000, th_label("нажми меня"), -1, 266);
-    sh.find_timer = lv_timer_create(find_tick, 400, NULL);
-    voice_say(VOICE_ALARM);
+    sh.find_timer = lv_timer_create(find_tick, FIND_TICK_MS, NULL);
+    voice_say(VOICE_FIND);
 }
 
 bool shell_finding(void) { return sh.find != NULL; }
@@ -984,6 +1009,7 @@ void shell_button(int id)
     if (sh.lock) { lock_show(); return; }     /* in a pocket the buttons do nothing but ask */
     if (dark) return; /* the press that wakes the screen does nothing else */
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
+    if (friend_card_button(id)) return; /* then the friend's invitation to play */
     lv_obj_t *now = lv_screen_active();
     if (now == sh.pip_scr) {
         if (id == PIP_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
@@ -1027,7 +1053,8 @@ void shell_gyro(float gx, float gy, float gz, float dt)
 void shell_imu(float ax, float ay, float az, float dt)
 {
     bool awake = sh.open >= 0 && apps[sh.open].awake;
-    pip_hold_awake(awake || sh.updating || sh.find);
+    bool playing = friend_game() == FRIEND_GAME_INVITING || friend_game() == FRIEND_GAME_PLAYING; /* waiting for the other one */
+    pip_hold_awake(awake || playing || sh.updating || sh.find);
     pip_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
     if (!pip_display_on() && lv_screen_active() != sh.pip_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
     pip_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
@@ -1037,6 +1064,7 @@ void shell_imu(float ax, float ay, float az, float dt)
 
 void shell_create(void)
 {
+    LV_ASSERT_MSG(app_total <= APPS_MAX, "more apps than the menu holds: raise APPS_MAX");
     sh.pip_scr = lv_screen_active();
     pip_create(sh.pip_scr);
     pip_on_swipe(from_pip);

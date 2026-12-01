@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- the weather and new versions -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- «Спросить»: Android's speech recognizer asks for it; the sound itself comes from Pip's microphone -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- the link kept with the app closed, and again after a restart -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>

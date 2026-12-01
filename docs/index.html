@@ -233,6 +233,12 @@ details p{margin:8px 0 0}
           <p id="friendName" style="margin:0"></p>
           <div class="row" id="friendTools"><button id="friendForget">Забыть друга</button></div>
           <p class="muted" id="friendNote"></p>
+          <div id="farBox" hidden>
+            <label for="farCode">Друг далеко: общий код</label>
+            <input type="text" id="farCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <div class="row"><button id="farSave">Соединить</button><button id="farNew">Новый код</button><button id="farOff">Отключить</button></div>
+            <p class="muted" id="farNote"></p>
+          </div>
         </div>
 
         <div class="card">
@@ -321,6 +327,7 @@ details p{margin:8px 0 0}
 </div>
 
 <script src="firmware/firmware.js"></script>
+<script src="far.js"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const FEATS = [
@@ -381,6 +388,7 @@ function onLine(l) {
     const s = JSON.parse(l.slice(3));
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
+  else if (l.startsWith('@A far ')) PipFar.marker(l.slice(7).trim());
   else if (l.startsWith('@A ')) answer(l.slice(3).trim().split(' '));
   else if (l.startsWith('@B ') && batRows) {
     if (l === '@B end') { batShow(batRows); batRows = null; }
@@ -391,7 +399,7 @@ function onLine(l) {
 function ready(on) {
   document.body.classList.toggle('ready', on);
   if (on) document.body.classList.remove('fresh');
-  else cfg = null;
+  else { cfg = null; PipFar.stop(); }
 }
 async function readLoop() {
   const dec = new TextDecoder();
@@ -481,7 +489,8 @@ async function connectBle(all) {
 }
 setInterval(() => { if ((port || ble) && Date.now() - alive > (port ? 4000 : 70000) && alive && !ota) state('Пип не отвечает — переподключи', false); }, 1000);
 /* a page on the iPhone's own link: Pip cannot see it close, so it says it is still here */
-setInterval(() => { if (ble && !ota) send('ping'); }, 20000);
+/* the far friend's line says that as well, and Pip must hear it to keep sending him things */
+setInterval(() => { if ((ble || port) && !ota) { const far = PipFar.line(); if (far || ble) send(far || 'ping'); } }, 20000);
 
 /* ---------- settings ---------- */
 for (const [f, name, note] of FEATS) $('feats').insertAdjacentHTML('beforeend',
@@ -497,6 +506,8 @@ function fill() {
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
   friendShow();
+  farStart();
+  farShow();
   ready(true);
   otaInfo();
   if (!greeted) { greeted = true; listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
@@ -763,6 +774,41 @@ function friendShow() {
     : 'Открой в меню «Друг» на обоих брелоках, положи их рядом, нажми «Познакомить», потом «Да».';
 }
 sure($('friendForget'), 'Точно забыть?', async () => { await send('friend forget'); await send('config'); });
+
+/* ---------- the friend far away (far.js): while Pip is connected here and a code is set ---------- */
+const farCode = () => PipFar.clean(localStorage.getItem('pip.far'));
+function farWho() {
+  let who = localStorage.getItem('pip.farWho');
+  if (!who) localStorage.setItem('pip.farWho', who = PipFar.newCode().slice(0, 8).toLowerCase());
+  return who;
+}
+function farStart() {
+  if (cfg && cfg.far && farCode()) PipFar.start({code: farCode(), who: farWho(), toPip: l => { if (l && !ota) send(l); }, changed: farShow});
+}
+function farShow() {
+  $('farBox').hidden = !(cfg && cfg.far);
+  const code = farCode();
+  if (document.activeElement !== $('farCode')) $('farCode').value = PipFar.shown(code);
+  $('farOff').hidden = !code;
+  $('farNote').textContent = !code
+    ? 'Чувства и игры через интернет, когда друг не рядом. Сначала один раз познакомьте брелоки вблизи, потом один из вас создаёт код и отправляет другому.'
+    : {peer: 'Друг в сети.', on: 'На связи с сервером, друга пока нет.', connecting: 'Подключаюсь к серверу…', off: 'Не подключено.'}[PipFar.state()]
+      + ' Работает, пока эта страница открыта и брелок подключён к ней.';
+}
+function farSet(code) {
+  PipFar.stop(true);
+  if (code) localStorage.setItem('pip.far', code);
+  else localStorage.removeItem('pip.far');
+  farStart();
+  farShow();
+}
+$('farSave').onclick = () => {
+  const code = PipFar.clean($('farCode').value);
+  if (code) farSet(code);
+  else $('farNote').textContent = 'Это не код: в нём 16 букв и цифр.';
+};
+$('farNew').onclick = () => farSet(PipFar.newCode());
+$('farOff').onclick = () => farSet('');
 
 /* ---------- «Список» (ui/todo.h): up to three named lists, sent whole; Pip's ticks come back ----------
    Kept in this browser for each keychain (by its name). Nothing is sent for a keychain with no lists made here, so the

@@ -22,6 +22,7 @@ enum {
     VOICE_ALARM,   /* the timer's little song */
     VOICE_HMPH,    /* doesn't like you */
     VOICE_TICK,    /* a detent click: the menu wheel passing a row */
+    VOICE_FIND,    /* a soft chime, over and over while he calls to be found */
     VOICE_COUNT
 };
 
@@ -30,7 +31,9 @@ void voice_say(int sound);       /* replaces whatever is playing */
 void voice_set_volume(float v);  /* 0 = mute .. 1 */
 float voice_volume(void);
 void voice_mute(bool m);        /* night: silent, the volume kept as it is */
-void voice_shout(bool on);      /* as loud as the speaker goes, whatever the volume or the night: to be found */
+void voice_shout(bool on);      /* to be found, whatever the volume or the night: quiet at first, as loud as the
+                                   speaker goes after VOICE_SHOUT_S of it */
+#define VOICE_SHOUT_S 15
 bool voice_shouting(void);
 bool voice_busy(void);
 /* Fill n mono 16-bit samples (silence when idle); returns true if anything was audible. */

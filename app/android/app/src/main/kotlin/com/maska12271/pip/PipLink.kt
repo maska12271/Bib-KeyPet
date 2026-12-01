@@ -124,7 +124,15 @@ object PipLink {
         d(rows)
     }
 
+    /** Whether Pip's firmware can have a far friend ("far" in its config); null until it says. */
+    @Volatile var farCapable: Boolean? = null
+        private set
+
+    /** Something else the screen shows has changed. */
+    fun changed() = set(state)
+
     private fun set(s: String) {
+        if (s != "on") { farCapable = null; PipFar.link(app, false) }
         if (s != "on" && logDone != null) main.post { logFinish(null) }
         if (s != "on") pipFinding = false
         if (s != "on") { pipBattery = -1; pipCharging = false }
@@ -243,8 +251,10 @@ object PipLink {
     }
 
     private fun line(l: String) {
+        if (l.startsWith("@V ")) { app?.let { PipVoice.onLine(it, l) }; return } // «Спросить»: a recording
         if (l.startsWith("@B ")) { main.post { logLine(l) }; return }
         if (l.startsWith("@S ")) {
+            PipFar.tick()
             app?.let { PipWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
             val m = bat.find(l) ?: return
             val pct = m.groupValues[1].toInt()
@@ -254,7 +264,9 @@ object PipLink {
         }
         if (l.startsWith("@C ")) {
             try {
-                val n = JSONObject(l.substring(3)).optJSONArray("night")
+                val c = JSONObject(l.substring(3))
+                farCapable = c.has("far")
+                val n = c.optJSONArray("night")
                 night = n?.let { listOf(it.getInt(0), it.getInt(1), it.getInt(2)) }
                 set(state)
             } catch (_: JSONException) {}
@@ -265,6 +277,7 @@ object PipLink {
         if (p.size < 2 || p[0] != "@A") return
         val ctx = app ?: return
         when (p[1]) {
+            "far" -> p.getOrNull(2)?.let { PipFar.marker(it) }
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { PipList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> PipList.send(ctx) // its ticks are in: now the list
             "find_phone" -> { PipRing.start(ctx); send("findack") }
@@ -425,6 +438,7 @@ object PipLink {
         send("ota info")
         set("on")
         send("config")
+        PipFar.link(app, true)
         app?.let { PipWeather.send(it); PipWeather.refresh(it, false) }
         main.postDelayed({ PipNotifications.sendAll() }, 500)
         PipMedia.sendNow() // what plays, for Pip's music screen

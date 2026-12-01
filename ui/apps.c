@@ -11,6 +11,8 @@
 #include "weather.h"
 #include "todo.h"
 #include "friend.h"
+#include "games.h"
+#include "ask.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1593,14 +1595,14 @@ static void games_open(lv_obj_t *scr)
     th_header(scr, "пип-01 // игры", 40);
     int n = 0;
     for (int i = app_count; i < app_total; i++) n += apps[i].group && !strcmp(apps[i].group, "games");
-    int pitch = n > 6 ? 46 : n > 5 ? 52 : 60, y = SCR / 2 - n * pitch / 2 + 8, k = 0;
+    int pitch = n > 8 ? 30 : n > 6 ? 46 : n > 5 ? 52 : 60, y = SCR / 2 - n * pitch / 2 + 8, k = 0;
     for (int i = app_count; i < app_total; i++) {
         if (!apps[i].group || strcmp(apps[i].group, "games")) continue;
         lv_obj_t *r = th_box(scr, 40, y + k * pitch, SCR - 80, pitch - 4, th->radius, th->bg);
         lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
         lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(r, games_pick, LV_EVENT_CLICKED, (void *)apps[i].id);
-        lv_obj_center(th_text(r, th->body, th->text, apps[i].name));
+        lv_obj_center(th_text(r, n > 8 ? th->small : th->body, th->text, apps[i].name));
         k++;
     }
 }
@@ -1622,10 +1624,12 @@ typedef struct { uint8_t b[9]; int8_t q[2][3]; uint8_t n[2]; } xo_t;
 
 static struct {
     xo_t st;
-    lv_obj_t *x[9][2], *o[9], *status, *chips[2];
-    lv_timer_t *think;
-    int turn, won, line, mode, wins[2][2]; /* mode 0: with Pip, 1: with a friend; wins per mode */
+    lv_obj_t *x[9][2], *o[9], *status, *chips[3];
+    lv_timer_t *think, *poll;
+    int turn, won, line, mode, wins[3][2]; /* mode 0: with Pip, 1: two on one keychain, 2: with the friend's Pip */
+    int round, said;                       /* mode 2: the game being shown, its state last drawn */
 } xo;
+#define XO_FRIEND 2
 
 static const uint8_t xo_lines[8][3] = {{0, 1, 2}, {3, 4, 5}, {6, 7, 8}, {0, 3, 6}, {1, 4, 7}, {2, 5, 8}, {0, 4, 8}, {2, 4, 6}};
 
@@ -1687,10 +1691,20 @@ static void xo_draw(void)
     }
     static const char *const say[2][4] = {{"ты выиграл", "пип выиграл", "твой ход", "пип думает"},
                                           {"крестики выиграли", "нолики выиграли", "ход крестиков", "ход ноликов"}};
-    char s[64];
-    snprintf(s, sizeof s, "%s   %d:%d", say[xo.mode][xo.won >= 0 ? xo.won : 2 + xo.turn], xo.wins[xo.mode][0], xo.wins[xo.mode][1]);
+    char s[96];
+    if (xo.mode == XO_FRIEND) {
+        int state = friend_game_kind() == FRIEND_KIND_XO ? friend_game() : FRIEND_GAME_NONE, me = friend_game_side();
+        const char *name = friend_name();
+        if (xo.won >= 0) snprintf(s, sizeof s, "%s   %d:%d", xo.won == me ? "ты выиграл" : "проигрыш", xo.wins[2][0], xo.wins[2][1]);
+        else if (state == FRIEND_GAME_PLAYING) snprintf(s, sizeof s, "%s", xo.turn == me ? (me ? "твой ход: нолик" : "твой ход: крестик") : "ход друга");
+        else if (state == FRIEND_GAME_GONE) snprintf(s, sizeof s, "%s %s", name, friend_game_why());
+        else if (state == FRIEND_GAME_INVITING) snprintf(s, sizeof s, "ждём %s…", name);
+        else snprintf(s, sizeof s, "нажми: позвать");
+    } else
+        snprintf(s, sizeof s, "%s   %d:%d", say[xo.mode][xo.won >= 0 ? xo.won : 2 + xo.turn], xo.wins[xo.mode][0], xo.wins[xo.mode][1]);
     lv_label_set_text(xo.status, th_label(s));
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
+        if (!xo.chips[i]) continue;
         bool on = i == xo.mode;
         lv_obj_set_style_bg_opa(xo.chips[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(xo.chips[i], on ? 0 : 2, 0);
@@ -1700,7 +1714,14 @@ static void xo_draw(void)
 
 static void xo_end(int p)
 {
-    xo.won = p, xo.line = xo_line(&xo.st, p), xo.wins[xo.mode][p]++;
+    xo.won = p, xo.line = xo_line(&xo.st, p);
+    if (xo.mode == XO_FRIEND) { /* the score is mine : the friend's */
+        bool mine = p == friend_game_side();
+        xo.wins[2][!mine]++;
+        pip_react(mine ? PIP_HAPPY : PIP_SAD, 2.5f, mine ? "won" : "lost");
+        return;
+    }
+    xo.wins[xo.mode][p]++;
     if (xo.mode) { voice_say(VOICE_HAPPY); return; }
     pip_game(p ? PIP_GAME_WON : PIP_GAME_LOST); /* smug for a while, or pouting: either way it was playing with you */
 }
@@ -1726,6 +1747,14 @@ static void xo_new(void)
 static void xo_tap(lv_event_t *e)
 {
     (void)e;
+    if (xo.mode == XO_FRIEND) {
+        int state = friend_game_kind() == FRIEND_KIND_XO ? friend_game() : FRIEND_GAME_NONE;
+        if (state != FRIEND_GAME_PLAYING || xo.won >= 0) { /* over, or he left: a tap asks for another */
+            if (state != FRIEND_GAME_INVITING) friend_game_invite(FRIEND_KIND_XO), xo_new();
+            return;
+        }
+        if (xo.turn != friend_game_side()) return;
+    }
     if (xo.won >= 0) { xo_new(); return; }
     if (xo.turn && !xo.mode) return; /* Pip's move */
     lv_point_t p;
@@ -1736,6 +1765,7 @@ static void xo_tap(lv_event_t *e)
     if (xo.st.b[c]) return;
     int me = xo.mode ? xo.turn : 0;
     xo_place(&xo.st, me, c);
+    if (xo.mode == XO_FRIEND) friend_game_moved(c);
     voice_say(VOICE_TICK);
     if (xo_line(&xo.st, me) >= 0) xo_end(me);
     else if (xo.mode) xo.turn = !xo.turn; /* hand it over */
@@ -1743,15 +1773,61 @@ static void xo_tap(lv_event_t *e)
     xo_draw();
 }
 
-static void xo_close(void)
+static void xo_stop_think(void);
+/* with the friend: his marks come in, games begin and end */
+static void xo_poll(lv_timer_t *t)
+{
+    (void)t;
+    if (xo.mode != XO_FRIEND && friend_game_on(FRIEND_KIND_XO)) { /* his invitation taken while this was open */
+        xo_stop_think();
+        xo.mode = XO_FRIEND, xo.said = -1, xo.round = -1;
+    }
+    if (xo.mode != XO_FRIEND) return;
+    int state = friend_game_kind() == FRIEND_KIND_XO ? friend_game() : FRIEND_GAME_NONE, c = friend_game_take();
+    bool draw = state != xo.said;
+    xo.said = state;
+    if (friend_game_round() != xo.round) {
+        xo.round = friend_game_round();
+        xo_new();
+    }
+    if (c >= 0 && c < 9 && xo.won < 0 && !xo.st.b[c]) {
+        int other = !friend_game_side();
+        xo_place(&xo.st, other, c);
+        voice_say(VOICE_TICK);
+        if (xo_line(&xo.st, other) >= 0) xo_end(other);
+        else xo.turn = !other;
+        draw = true;
+    }
+    if (draw) xo_draw();
+}
+
+static void xo_stop_think(void)
 {
     if (xo.think) lv_timer_delete(xo.think), xo.think = NULL;
 }
 
+static void xo_close(void)
+{
+    xo_stop_think();
+    if (xo.poll) lv_timer_delete(xo.poll), xo.poll = NULL;
+    if (xo.mode == XO_FRIEND && friend_game_kind() == FRIEND_KIND_XO) friend_game_leave();
+}
+
+const char *apps_xo_report(void) /* the board row by row: . X O, then whose turn */
+{
+    static char r[12];
+    for (int c = 0; c < 9; c++) r[c] = ".XO"[xo.st.b[c]];
+    r[9] = (char)('0' + xo.turn), r[10] = 0;
+    return r;
+}
+
 static void xo_mode(lv_event_t *e)
 {
-    xo_close();
-    xo.mode = (int)(intptr_t)lv_event_get_user_data(e);
+    int mode = (int)(intptr_t)lv_event_get_user_data(e);
+    xo_stop_think();
+    if (xo.mode == XO_FRIEND && mode != XO_FRIEND) friend_game_leave();
+    xo.mode = mode;
+    if (mode == XO_FRIEND && !friend_game_on(FRIEND_KIND_XO)) friend_game_invite(FRIEND_KIND_XO);
     xo_new();
 }
 
@@ -1785,10 +1861,15 @@ static void xo_open(lv_obj_t *scr)
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 10, 0);
+    lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 392);
-    static const char *const names[2] = {"с пипом", "с другом"};
-    for (int i = 0; i < 2; i++) {
+    /* a third choice once a friend's Pip is known: it asks him to play (shorter words then: the screen is round) */
+    bool known = *friend_name();
+    const char *names[3] = {known ? "пип" : "с пипом", known ? "вдвоём" : "с другом", friend_name()};
+    xo.chips[2] = NULL;
+    if (friend_game_on(FRIEND_KIND_XO)) xo.mode = XO_FRIEND; /* the invitation was taken */
+    else if (xo.mode == XO_FRIEND) xo.mode = 0;
+    for (int i = 0; i < (known ? 3 : 2); i++) {
         lv_obj_t *c = xo.chips[i] = lv_obj_create(row);
         lv_obj_remove_style_all(c);
         lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1799,10 +1880,15 @@ static void xo_open(lv_obj_t *scr)
         lv_obj_set_style_border_color(c, lv_color_hex(th->faint), 0);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, xo_mode, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        th_text(c, th->tiny_bold, th->dim, names[i]);
+        lv_obj_t *name = th_text(c, th->tiny_bold, th->dim, names[i]);
+        lv_obj_set_style_max_width(name, 80, 0);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(name, lv_font_get_line_height(th->tiny_bold));
     }
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, xo_tap, LV_EVENT_CLICKED, NULL);
+    xo.round = friend_game_round(), xo.said = -1;
+    xo.poll = lv_timer_create(xo_poll, 100, NULL);
     xo_new();
 }
 
@@ -2905,6 +2991,8 @@ const app_t apps[] = {
      .button = todo_button, .vertical = true, .gesture = todo_gesture},
     {.id = "friend", .name = friend_label, .icon = ICON_FRIEND, .color = 0xFF4479, .open = friend_open, .close = friend_close,
      .button = friend_button, .awake = true},
+    {.id = "ask", .name = "Спросить", .icon = ICON_ASK, .color = 0x5E5CE6, .open = ask_open, .close = ask_close,
+     .button = ask_button, .awake = true, .vertical = true},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "timer", .name = "Таймер", .icon = ICON_TIMER, .color = 0xFF9230, .open = timer_open, .close = timer_close,
      .button = timer_button, .awake = true, .horizontal = true},
@@ -2918,7 +3006,8 @@ const app_t apps[] = {
     {.id = "bt", .name = "Bluetooth", .icon = ICON_BT, .color = 0x0A84FF, .open = phone_bt_open, .close = phone_bt_close},
     {.id = "remote", .name = "Пульт", .icon = ICON_REMOTE, .color = 0x5E5CE6, .open = phone_remote_open, .close = phone_remote_close,
      .button = phone_remote_button,
-     .button_up = phone_remote_button_up, .imu = phone_remote_imu, .gyro = phone_remote_gyro, .awake = true},
+     .button_up = phone_remote_button_up, .imu = phone_remote_imu, .gyro = phone_remote_gyro, .awake = true,
+     .gesture = phone_remote_gesture},
     /* the games, listed by "games" and not in the menu */
     {.id = "ball", .name = "Шарик", .icon = ICON_GAME, .color = 0xDB34F2, .open = game_open, .close = game_close, .imu = game_imu,
      .button = game_button, .group = "games"},
@@ -2933,6 +3022,12 @@ const app_t apps[] = {
      .group = "games"},
     {.id = "reaction", .name = "Реакция", .icon = GLYPH_BOLT, .open = rt_open, .close = rt_close, .button = rt_button,
      .vertical = true, .awake = true, .group = "games"},
+    {.id = "rps", .name = "Камень-ножницы", .icon = ICON_RPS, .open = rps_open, .close = rps_close, .group = "games"},
+    {.id = "sea", .name = "Морской бой", .icon = ICON_SEA, .open = sea_open, .close = sea_close, .group = "games"},
+    {.id = "tower", .name = "Башня", .icon = ICON_TOWER, .open = tower_open, .close = tower_close, .button = tower_button,
+     .awake = true, .group = "games"},
+    {.id = "runner", .name = "Бегун", .icon = ICON_RUNNER, .open = runner_open, .close = runner_close, .button = runner_button,
+     .awake = true, .group = "games"},
     /* the settings: pulled down from Pip's face, not in the menu */
     {.id = "settings", .name = "Настройки", .icon = GLYPH_SETTINGS, .color = 0x8E8E93, .open = qs_open, .close = qs_close,
      .button = qs_button, .panel = true},
@@ -2948,7 +3043,7 @@ const app_t apps[] = {
      .awake = true, .vertical = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 12; /* not in the menu: the games (7), settings, notifications, find, care, torch */
+const int app_count = app_total - 16; /* not in the menu: the games (11), settings, notifications, find, care, torch */
 
 void apps_init(void)
 {

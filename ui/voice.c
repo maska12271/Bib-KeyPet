@@ -112,6 +112,13 @@ static void compose(phrase_t *p, int sound)
     case VOICE_TICK: /* not Pip: a short dry click, like a picker wheel's detent */
         add(p, (syl_t){.f0 = 2600, .f1 = 1800, .dur = .014f, .bright = 2, .open = 1, .noise = .6f, .wave = 2, .amp = .5f});
         break;
+    case VOICE_FIND: { /* three soft rising notes, then a breath; the same every time */
+        static const float notes[] = {0, 4, 7};
+        for (int i = 0; i < 3; i++)
+            add(p, (syl_t){.f0 = 784 * semi(notes[i]), .f1 = 784 * semi(notes[i]), .dur = i == 2 ? .45f : .22f, .gap = i == 2 ? .55f : .05f,
+                           .bright = 3, .open = 1.2f});
+        break;
+    }
     case VOICE_HMPH:
         add(p, (syl_t){.f0 = base * .5f, .f1 = base * .35f, .dur = .22f, .rough = .5f, .bright = 3, .open = 1.2f, .noise = .25f, .wave = 1});
         break;
@@ -125,14 +132,21 @@ float voice_volume(void) { return v.volume; }
 static bool muted;
 void voice_mute(bool m) { muted = m; }
 static bool shout;
-void voice_shout(bool on) { shout = on; }
+static int shouted; /* samples rendered since he began to call */
+#define SHOUT_FROM 0.04f /* softer than his usual sounds, even with the speaker turned up for the call */
+#define SHOUT_TO 3.0f
+void voice_shout(bool on)
+{
+    if (on && !shout) shouted = 0;
+    shout = on;
+}
 bool voice_shouting(void) { return shout; }
 bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
 
 const char *voice_name(int sound)
 {
     static const char *const names[VOICE_COUNT] = {"poke", "happy", "sad", "growl", "oh", "love", "purr", "nom",
-                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick"};
+                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "find"};
     return sound >= 0 && sound < VOICE_COUNT ? names[sound] : "";
 }
 
@@ -142,6 +156,11 @@ bool voice_render(int16_t *out, int n)
     if (sound >= 0) { v.pending = -1; compose(&v.cur, sound); v.i = 0; v.t = 0; }
     bool loud = false;
     const float dt = 1.0f / v.rate;
+    float up = 0; /* the shout's gain: rising evenly to the ear (by the same factor each second) */
+    if (shout) {
+        up = SHOUT_FROM * powf(SHOUT_TO / SHOUT_FROM, fminf(1, shouted / (float)(VOICE_SHOUT_S * v.rate)));
+        if (shouted < VOICE_SHOUT_S * v.rate) shouted += n;
+    }
     for (int k = 0; k < n; k++) {
         float y = 0;
         if (v.i < v.cur.n) {
@@ -168,7 +187,7 @@ bool voice_render(int16_t *out, int n)
             }
             v.t += dt;
         }
-        y *= shout ? 3.0f : muted ? 0 : v.volume * 0.6f;
+        y *= shout ? up : muted ? 0 : v.volume * 0.6f;
         y = y / (1 + fabsf(y)); /* soft clip */
         out[k] = (int16_t)(y * 32000);
         if (fabsf(y) > 0.01f) loud = true;

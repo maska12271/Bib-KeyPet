@@ -25,6 +25,8 @@ import java.util.concurrent.Executors
  * Pip's firmware is taken out of the panel's own firmware.js and sent like a picked file (PipUpdate). The app's APK
  * comes from a GitHub release and goes to Android's installer, which asks before installing and takes it only if it
  * is signed like the app already here.
+ * Never both at once: installing the app closes it, which would break Pip's update half-way. With both new, the app
+ * goes first ("pipAfterApp" remembers to carry on with Pip once the new app is open).
  */
 object PipReleases {
     private const val SITE = "https://maska12271.github.io/Pip-KeyPet/"
@@ -51,6 +53,8 @@ object PipReleases {
     private var appStage = "none" // none | loading | installing
     private var appPercent = 0
     private var appNote = ""
+    private var forget: (() -> Unit)? = null // drops "pipAfterApp" if the app's update fails
+    private const val THEN_PIP_MS = 30 * 60 * 1000L // longer ago than this, Pip's update asks again as usual
     var onChange: (() -> Unit)? = null
 
     private fun changed() = main.post { onChange?.invoke() }
@@ -69,6 +73,8 @@ object PipReleases {
             "type" to "releases", "appVersion" to name, "appNew" to newer?.optString("version"),
             "firmwareNew" to firmware, "firmwareNotes" to firmwareNotes, "appNotes" to notes(app), "checking" to checking, "error" to error, "firmwareLoading" to fwLoading,
             "appStage" to appStage, "appPercent" to appPercent, "appNote" to appNote,
+            // the app was updated for this too: now Pip, by itself
+            "pipNow" to (newer == null && System.currentTimeMillis() - PipLink.prefs(ctx).getLong("pipAfterApp", 0) < THEN_PIP_MS),
         )
     }
 
@@ -99,9 +105,13 @@ object PipReleases {
         }
     }
 
+    /** The app is on its way to being replaced: nothing may start for Pip now. */
+    fun appUpdating() = appStage != "none"
+
     /** The newest firmware from the panel, then on to Pip. */
-    fun updatePip() {
-        if (fwLoading || PipUpdate.busy()) return
+    fun updatePip(ctx: Context) {
+        if (fwLoading || PipUpdate.busy() || appUpdating()) return
+        PipLink.prefs(ctx).edit().remove("pipAfterApp").apply()
         fwLoading = true
         error = ""
         changed()
@@ -127,11 +137,19 @@ object PipReleases {
         }
     }
 
-    /** The newest APK: downloaded, checked, handed to Android's installer. */
-    fun updateApp(ctx: Context) {
+    /** The newest APK: downloaded, checked, handed to Android's installer. thenPip: Pip's update is to follow. */
+    fun updateApp(ctx: Context, thenPip: Boolean) {
         val a = app ?: return
         val c = ctx.applicationContext
         if (appStage == "loading") return
+        if (fwLoading || PipUpdate.busy()) {
+            appNote = "Сначала дождись конца обновления Пипа"
+            changed()
+            return
+        }
+        val prefs = PipLink.prefs(c)
+        prefs.edit().apply { if (thenPip) putLong("pipAfterApp", System.currentTimeMillis()) else remove("pipAfterApp") }.apply()
+        forget = { prefs.edit().remove("pipAfterApp").apply() }
         if (!c.packageManager.canRequestPackageInstalls()) {
             appNote = "Разреши «Пипу» устанавливать приложения, потом вернись и нажми «Обновить» ещё раз"
             changed()
@@ -158,6 +176,7 @@ object PipReleases {
     }
 
     fun installFailed(why: String) {
+        forget?.invoke() // no new app: nothing to carry on with
         appStage = "none"
         appNote = why
         changed()

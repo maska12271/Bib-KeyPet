@@ -80,7 +80,32 @@ Boba and Biba
 - [x] Send a feeling from one to the other: the app named after the friend, 8 feelings; waits up to an hour until they
   meet. Introduced once in that app; «Друг рядом» on the web panel switches it off (not on a device yet)
 
+- [x] A far friend: feelings and games through both phones and the internet when not near (app «Друг далеко», the panel's
+  «Друг»; one shared code). On Boba + the S25 a feeling from a pretend Biba on a PC arrived and was answered; games and a real Biba not tried. Battery baseline first:
+  an overnight run to compare with
 - [x] Battery log in the app and the web panel: a chart and the drain per start (app 1.5.0)
+- [x] «Спросить», step 1 (speech): hold a finger and speak to Pip; Pip records (16 kHz, 4-bit ADPCM, up to 8 s), sends it
+  to the Android app, Android's own recognizer (segmented session: without it, it hears nothing) turns it into Russian
+  text, Pip shows it. Works on Boba + the S25 (Android 17). Not on the iPhone.
+- [ ] Before the next release: updates over Bluetooth are about to stop fitting. Boba has 2.0 MB PSRAM free (idle) and
+  the image is 1.89 MB (held whole there). Write it to flash as it arrives, or free PSRAM first (the menu rows) (M)
+- Wi-Fi straight from Pip: tried on Boba (2026-12-01), does not fit as it is. A build with Wi-Fi has 23 KB internal RAM
+  free instead of 47, esp_wifi_init fails with ESP_ERR_NO_MEM, and the image (2.55 MB) outgrows the PSRAM an update over
+  Bluetooth needs. So «Спросить» goes through a phone
+- [ ] «Спросить», step 2: an AI answers the text (pick the provider: see the session notes), the answer on Pip (M)
+- [x] Internal RAM: the menu's ~390 pre-drawn row images each had a small header in internal RAM (~16 KB); now in two
+  PSRAM blocks. Boba: 47 KB free on Pip (was 33), 39 KB in noughts and crosses (was 11), back to 47 on Pip (was 19)
+- [x] Games with the friend too: rock paper scissors and sea battle (5x5, ships 3+2+2), also with Pip; for one: the
+  tower (tap to drop the swinging block) and the rim runner (Pip runs round the edge, tap to jump). Simulator only
+- [x] Remote as a touchpad (the default; «указка» keeps the presenter's way): the finger moves the pointer, faster for a
+  quick stroke; round the rim scrolls; tap / double tap / tap-and-move = click / double click / drag; bottom = right
+  click, held = leave. Not tried with a computer yet
+- [x] Noughts and crosses between Boba and Biba: «пип / вдвоём / <друг>» under the board asks the other one; they see a
+  card on their screen and answer «Да» (top button) or «Нет» (bottom). Simulator only, not tried on two keychains
+- [x] App and Pip both new: the app updates first, then Pip by itself when the new app is opened (works from the update
+  after the one that brings it; not tried on the phone)
+- [x] Calling Pip: a soft three-note chime that starts quiet and grows over 15 s, the screen breathing between two warm
+  colours (not heard on a keychain yet)
 - [x] App: the notification picker shows each app's icon and groups them by category (not tried on the phone; check
   where real apps land and add words to PipNotifications.category)
 - [x] Forget the friend: a «забыть» button in the «Друг» app, and on the web page
@@ -137,7 +162,6 @@ Two Pips
   - Room: the advertising packet is full (flags, HID, appearance, name); the scan response has ~13 bytes free for
     manufacturer data, or use extended advertising
   - ESP-NOW is faster and reaches further: worth trying only if a two-Pip game needs it
-- [ ] Noughts and crosses between two Pips, each on its own screen (L)
 - [ ] Each Pip its own eye colour, so Boba and Biba look different (S–M)
 
 Everyday

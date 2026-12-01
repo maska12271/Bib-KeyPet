@@ -58,6 +58,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "status" -> result.success(status())
                 "permissions" -> { askPermissions(); result.success(null) }
+                "micPermission" -> { askMic(); result.success(null) }
                 "notificationAccess" -> { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
                 "battery" -> { askBattery(); result.success(null) }
                 "scan" -> { scan(); result.success(null) }
@@ -103,6 +104,11 @@ class MainActivity : FlutterActivity() {
                     PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
                     result.success(status())
                 }
+                "farNew" -> { PipFar.setCode(this, FarWire.newCode()); main.post { result.success(status()) } }
+                "farSet" -> {
+                    val ok = PipFar.setCode(this, call.argument<String>("code") ?: "")
+                    main.post { result.success(status() + ("farBad" to !ok)) }
+                }
                 "batteryLog" -> PipLink.batteryLog { result.success(it) }
                 "findPip" -> { PipLink.findPip(call.argument<Boolean>("on") ?: true); result.success(status()) }
                 "apps" -> Thread {
@@ -114,8 +120,8 @@ class MainActivity : FlutterActivity() {
                     result.success(status())
                 }
                 "checkReleases" -> { PipReleases.check(true); result.success(null) }
-                "updatePip" -> { PipReleases.updatePip(); result.success(null) }
-                "updateApp" -> { PipReleases.updateApp(this); result.success(null) }
+                "updatePip" -> { PipReleases.updatePip(this); result.success(null) }
+                "updateApp" -> { PipReleases.updateApp(this, call.argument<Boolean>("thenPip") ?: false); result.success(null) }
                 "startUpdate" -> { PipUpdate.start(); result.success(null) }
                 "cancelUpdate" -> { PipUpdate.cancel(); result.success(null) }
                 "send" -> { PipLink.send(call.argument<String>("line") ?: ""); result.success(null) }
@@ -183,8 +189,12 @@ class MainActivity : FlutterActivity() {
         "notify" to (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)),
         "access" to notificationAccess(),
         "battery" to batteryFree(),
+        "mic" to granted(Manifest.permission.RECORD_AUDIO),
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
         "night" to PipLink.night,
+        "farCode" to PipFar.code(this),
+        "farState" to PipFar.state(),
+        "farCapable" to PipLink.farCapable,
         "pipFinding" to PipLink.pipFinding,
         "muted" to PipNotifications.muted(this).size,
         "pipBattery" to PipLink.pipBattery,
@@ -197,6 +207,10 @@ class MainActivity : FlutterActivity() {
         val want = btPermissions().toMutableList()
         if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
         requestPermissions(want.filter { !granted(it) }.toTypedArray(), 1)
+    }
+
+    private fun askMic() { // «Спросить»: Android's recognizer wants it, though the sound comes from Pip
+        if (!granted(Manifest.permission.RECORD_AUDIO)) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {

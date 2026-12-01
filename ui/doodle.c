@@ -179,6 +179,19 @@ static float glyph(int icon, float x, float y)
         float u = (x - (y - 6)) * 0.7071f, v = (x + (y - 6)) * 0.7071f;
         return fminf(fminf(circle(x, y, -12, -7, 17), circle(x, y, 12, -7, 17)), box(u, v, 17, 17, 3));
     }
+    case ICON_RPS: { /* scissors: two blades crossing, two rings for the fingers */
+        float blades = fminf(segment(x, y, -10, 12, 18, -32, 4.5f), segment(x, y, 10, 12, -18, -32, 4.5f));
+        return fminf(blades, fminf(fabsf(circle(x, y, -15, 24, 10)) - 4, fabsf(circle(x, y, 15, 24, 10)) - 4));
+    }
+    case ICON_SEA: { /* a sailing boat: a hull, a mast, a sail */
+        float hull = fmaxf(box(x, y - 18, 32, 9, 7), y - 27 - 0.0f);
+        float sail = fmaxf(fmaxf(2 - x, y - 6), ((x - 2) * 34 - (y + 30) * 26) / 42.8f);
+        return fminf(fminf(hull, segment(x, y, -2, -34, -2, 10, 3.5f)), sail);
+    }
+    case ICON_TOWER: /* three blocks, stacked a little askew */
+        return fminf(fminf(box(x - 6, y + 22, 18, 8, 3), box(x + 4, y + 2, 22, 8, 3)), box(x, y - 18, 30, 8, 3));
+    case ICON_RUNNER: /* the round screen's rim and Pip running on it */
+        return fminf(fabsf(hypotf(x, y) - 28) - 3.5f, circle(x, y, 0, -28, 10));
     case ICON_FIND: { /* a phone, ringing */
         float body = fminf(fabsf(box(x + 9, y, 16, 29, 7)) - 4, circle(x, y, -9, 18, 4));
         float wave1 = fmaxf(ring(x - 6, y + 4, 17, 3.5f), -(x - 15));
@@ -245,6 +258,7 @@ static float glyph(int icon, float x, float y)
         float leaf = fmaxf(hypotf(u, v - 14) - 36, hypotf(u, v + 14) - 36);
         return fminf(fmaxf(leaf, -(fabsf(v) - 2.0f)), segment(x, y, -22, 22, -34, 34, 4));
     }
+    case ICON_ASK: /* «Спросить»: the same bubble */
     case GLYPH_CHAT: { /* a speech bubble with three dots: Pip's voice */
         float bubble = fminf(box(x, y + 6, 36, 24, 12), segment(x, y, -14, 14, -24, 34, 5));
         float dots = fminf(fminf(circle(x, y, -15, -6, 5), circle(x, y, 0, -6, 5)), circle(x, y, 15, -6, 5));

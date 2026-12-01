@@ -128,6 +128,7 @@ class _HomePageState extends State<HomePage> {
     final loading = rel['firmwareLoading'] == true;
     final offer = newest != null && onPip != null && _newer(newest, onPip);
     final error = rel['error'] as String? ?? '';
+    final waits = _appBusy; // installing the app closes it: Pip's update would break half-way
     return [
       Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: const TextStyle(color: Colors.white70)),
       if (newest != null)
@@ -136,11 +137,12 @@ class _HomePageState extends State<HomePage> {
       if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onPip)),
       if (loading) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Скачиваю прошивку…')),
       if (error.isNotEmpty) Text(error, style: const TextStyle(color: _accent)),
+      if (waits && !busy) const Text('Сначала обновится приложение.', style: TextStyle(color: Colors.white54)),
       if (offer && !busy && !loading)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: FilledButton(
-              onPressed: state == 'on' ? () => _call('updatePip') : null, child: Text('Обновить Пипа до $newest')),
+              onPressed: state == 'on' && !waits ? () => _call('updatePip') : null, child: Text('Обновить Пипа до $newest')),
         ),
       if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: const TextStyle(color: Colors.white38)),
       if (busy || stage == 'done') ...[
@@ -162,8 +164,62 @@ class _HomePageState extends State<HomePage> {
         const Spacer(),
         if (busy && stage != 'installing') TextButton(onPressed: () => _call('cancelUpdate'), child: const Text('Отменить')),
         if (!busy && file != null && stage != 'done')
-          FilledButton(onPressed: state == 'on' ? () => _call('startUpdate') : null, child: const Text('Обновить')),
+          FilledButton(onPressed: state == 'on' && !waits ? () => _call('startUpdate') : null, child: const Text('Обновить')),
       ]),
+    ];
+  }
+
+  Future<void> _farSet(String method, [Map<String, dynamic>? args]) async {
+    final s = await _call(method, args);
+    if (s is! Map || !mounted) return;
+    setState(() => st = Map<String, dynamic>.from(s));
+    if (s['farBad'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Это не код: в нём 16 букв и цифр.')));
+    }
+  }
+
+  // the friend far away (PipFar): one code both people type; the phones carry the Pips' messages over the internet
+  List<Widget> _farRows(String state) {
+    final code = st['farCode'] as String? ?? '';
+    const dim = TextStyle(color: Colors.white54);
+    if (st['farCapable'] == false) return [const Text('Нужна новая прошивка брелока.', style: dim)];
+    if (code.isEmpty) {
+      return [
+        const Text('Чувства и игры, когда друг не рядом: через интернет. Брелоки сначала нужно один раз познакомить '
+            'вблизи. Потом один из вас создаёт код и отправляет другому.', style: TextStyle(color: Colors.white70)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          FilledButton(onPressed: () => _farSet('farNew'), child: const Text('Создать код')),
+          TextButton(
+            onPressed: () async {
+              final text = await showDialog<String>(context: context, builder: (_) => const _CodeDialog());
+              if (text != null) await _farSet('farSet', {'code': text});
+            },
+            child: const Text('Ввести код друга'),
+          ),
+        ]),
+      ];
+    }
+    final shown = [for (var i = 0; i < code.length; i += 4) code.substring(i, min(i + 4, code.length))].join('-');
+    final (text, color) = switch (st['farState'] as String? ?? 'off') {
+      'peer' => ('друг в сети', _good),
+      'on' => ('на связи с сервером, друга пока нет', Colors.white54),
+      'connecting' => ('подключаюсь к серверу…', _accent),
+      _ => (state == 'on' ? 'не подключено' : 'заработает, когда брелок на связи', Colors.white54),
+    };
+    return [
+      Row(children: [
+        Expanded(child: SelectableText(shown, style: const TextStyle(fontSize: 18, letterSpacing: 1.2))),
+        IconButton(
+          tooltip: 'Скопировать код',
+          icon: const Icon(Icons.copy),
+          onPressed: () => Clipboard.setData(ClipboardData(text: shown)),
+        ),
+      ]),
+      Text(text, style: TextStyle(color: color)),
+      const SizedBox(height: 6),
+      const Text('Этот же код должен быть у друга. Кто знает код, тот может писать вашим брелокам.', style: dim),
+      Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => _farSet('farSet', {'code': ''}), child: const Text('Отключить'))),
     ];
   }
 
@@ -213,6 +269,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   String? get _onPip => (up['pip'] as String?)?.split(' ').first;
+  bool get _appBusy => (rel['appStage'] as String? ?? 'none') != 'none';
+  bool get _pipHasNew {
+    final newest = rel['firmwareNew'] as String?, have = _onPip;
+    return newest != null && have != null && _newer(newest, have);
+  }
   bool get _pipBusy => const ['starting', 'sending', 'installing'].contains(up['stage']) || rel['firmwareLoading'] == true;
   bool get _pipUpdateOnTop => _pipBusy || (up['stage'] == 'done' && up['pip'] == null); // until it is back
 
@@ -226,18 +287,30 @@ class _HomePageState extends State<HomePage> {
 
   void _offerLater() => WidgetsBinding.instance.addPostFrameCallback((_) => _offer());
 
-  /// A new version of the app, or of Pip's firmware: a window as soon as it is known, once; "Позже" skips it.
+  /// A new version of the app, or of Pip's firmware: a window as soon as it is known, once; "Позже" skips it. With
+  /// both, the app goes first and Pip follows by itself when the new app is open.
   Future<void> _offer() async {
     if (asking || !mounted) return;
     final app = rel['appNew'] as String?;
-    if (app != null && offeredApp != app && rel['appStage'] == 'none') {
+    if (app != null && offeredApp != app && !_appBusy && !_pipBusy) {
       offeredApp = app;
-      final go = await _ask('Новая версия приложения $app', _newerNotes(rel['appNotes'], rel['appVersion'] as String?));
+      final then = _pipHasNew;
+      final go = await _ask('Новая версия приложения $app', [
+        ..._newerNotes(rel['appNotes'], rel['appVersion'] as String?),
+        if (then) 'Потом обновится и ${st['name'] ?? 'Пип'}: открой приложение снова, дальше само.',
+      ]);
       if (go) {
-        _call('updateApp'); // the app restarts: nothing else to offer now
+        _call('updateApp', {'thenPip': then}); // the app restarts: nothing else to offer now
       } else {
         _offerLater();
       }
+      return;
+    }
+    if (_appBusy) return; // Pip waits for the app
+    if (rel['pipNow'] == true && st['state'] == 'on' && _pipHasNew && !_pipBusy) {
+      rel['pipNow'] = false;
+      offeredPip = '${st['name'] ?? 'Пипа'} ${rel['firmwareNew']}';
+      _call('updatePip'); // agreed to before the app was updated
       return;
     }
     final newest = rel['firmwareNew'] as String?;
@@ -303,7 +376,9 @@ class _HomePageState extends State<HomePage> {
       if (stage != 'loading')
         Align(
           alignment: Alignment.centerRight,
-          child: FilledButton(onPressed: () => _call('updateApp'), child: const Text('Обновить приложение')),
+          child: FilledButton(
+              onPressed: _pipBusy ? null : () => _call('updateApp', {'thenPip': _pipHasNew}),
+              child: Text(_pipBusy ? 'Сначала закончится обновление Пипа' : 'Обновить приложение')),
         ),
     ]);
   }
@@ -526,6 +601,13 @@ class _HomePageState extends State<HomePage> {
               onTap: () => _call('notificationAccess'),
             ),
             _Need(
+              done: st['mic'] == true,
+              title: 'Распознавание речи',
+              note: 'Чтобы понимать, что ты говоришь Пипу в «Спросить». Записывает сам Пип, не телефон',
+              action: 'Разрешить',
+              onTap: () => _call('micPermission'),
+            ),
+            _Need(
               done: st['battery'] == true,
               title: 'Работа в фоне',
               note: 'Чтобы Android не отключал связь, когда приложение закрыто',
@@ -587,6 +669,7 @@ class _HomePageState extends State<HomePage> {
           ]),
           _Section(title: 'Погода', children: _weatherRows()),
           _Section(title: 'Ночной режим', children: _nightRows(state)),
+          if (name != null) _Section(title: 'Друг далеко', children: _farRows(state)),
           if (!_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
           if (rel['appVersion'] != null)
             Padding(
@@ -876,6 +959,40 @@ class _ListPageState extends State<_ListPage> {
             ]),
           );
         },
+      );
+}
+
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog();
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final field = TextEditingController();
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('Код друга'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'XXXX-XXXX-XXXX-XXXX'),
+          onSubmitted: (_) => Navigator.pop(context, field.text),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(context, field.text), child: const Text('Готово')),
+        ],
       );
 }
 

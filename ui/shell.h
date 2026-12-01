@@ -57,12 +57,14 @@ bool apps_night_on(void);
 int apps_night_from(void);
 int apps_night_to(void);
 bool apps_night_now(void);                  /* it is night now: dim, silent, no pop-ups */
+const char *apps_xo_report(void);       /* noughts and crosses: the board and the turn, for the checks */
 void apps_dice_roll(int sides);           /* open the dice and throw this one (debug: dice 20) */
 const char *apps_dice_tally(void);        /* this die's throws and their sum: "3:27" */
 const char *apps_dice_timing(void);    /* the last roll: frames and the time spent drawing the dice (debug: dicet) */
 const char *apps_dice_report(void);
 const char *apps_reaction_report(void); /* the last try: "243" (ms), "early"; "" none yet */    /* the last roll, e.g. "2d6:3+5=8", "d20adv:7,15=15"; "" while rolling or before */
 void shell_home(void);                 /* back to Pip */
+void shell_back(void);                 /* out of the open app, the way the bottom button would */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel or the app is flashing */
 void shell_update_progress(int step, int percent); /* step 1: receiving it, 2: installing it */
 void shell_updating_end(void);         /* it did not work out: back to what was there */
