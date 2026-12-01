@@ -3,7 +3,6 @@
 #include "lvgl.h"
 #include "pip.h"
 #include "shell.h"
-#include "theme.h"
 #include "voice.h"
 #include <emscripten.h>
 #include <stdio.h>
@@ -43,7 +42,6 @@ EMSCRIPTEN_KEEPALIVE uint16_t *sim_fb(void) { return fb; }
 EMSCRIPTEN_KEEPALIVE void sim_frame(int ms) { lv_tick_inc(ms); lv_timer_handler(); }
 EMSCRIPTEN_KEEPALIVE void sim_touch(int x, int y, int down) { ptr.x = x; ptr.y = y; ptr.down = down; }
 EMSCRIPTEN_KEEPALIVE void sim_imu(float ax, float ay, float az, float dt) { shell_imu(ax, ay, az, dt); }
-EMSCRIPTEN_KEEPALIVE void sim_gyro(float gx, float gy, float gz, float dt) { shell_gyro(gx, gy, gz, dt); }
 EMSCRIPTEN_KEEPALIVE int sim_display_on(void) { return pip_display_on(); }
 EMSCRIPTEN_KEEPALIVE void sim_button(int id) { shell_button(id); }
 EMSCRIPTEN_KEEPALIVE void sim_button_up(int id) { shell_button_up(id); }
@@ -71,10 +69,6 @@ EMSCRIPTEN_KEEPALIVE int sim_voice_count(void) { return VOICE_COUNT; }
 EMSCRIPTEN_KEEPALIVE const char *sim_voice_name(int i) { return voice_name(i); }
 EMSCRIPTEN_KEEPALIVE void sim_volume(float v) { voice_set_volume(v); }
 EMSCRIPTEN_KEEPALIVE float sim_get_volume(void) { return voice_volume(); }
-EMSCRIPTEN_KEEPALIVE void sim_set_menu_style(int style) { shell_set_menu_style(style); }
-EMSCRIPTEN_KEEPALIVE int sim_menu_style(void) { return shell_menu_style(); }
-EMSCRIPTEN_KEEPALIVE void sim_set_theme(int t) { shell_set_theme(t); }
-EMSCRIPTEN_KEEPALIVE int sim_theme(void) { return theme_index(); }
 EMSCRIPTEN_KEEPALIVE int sim_mood_count(void) { return PIP_MOOD_COUNT; }
 EMSCRIPTEN_KEEPALIVE void sim_set_mood(int i) { pip_set_mood(i); }
 EMSCRIPTEN_KEEPALIVE const char *sim_mood_name(int i) { return i >= 0 && i < PIP_MOOD_COUNT ? pip_mood_name(i) : ""; }

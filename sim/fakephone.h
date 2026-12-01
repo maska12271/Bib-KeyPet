@@ -2,13 +2,13 @@
 #pragma once
 
 void fake_phone_init(void);
-/* kind: 'L' link (0 off, 1 pairing, 2 on), 'N' the next sample notification, 'C' call (1 rings, 0 hangs up),
+/* kind: 'L' link (0 off, 1 pairing, 2 an iPhone, 3 the Android app), 'N' the next sample notification, 'C' call (1 rings, 0 hangs up),
    'M' music (1 plays the sample album, 0 stops) */
 void fake_phone(char kind, int arg);
 const char *fake_phone_last(void); /* the last command the keychain sent, "" if none */
 int fake_phone_shots(void);        /* photos taken with the shutter */
 void fake_host(int arg);              /* the fake computer: 0 gone, 1 asks to pair, 2 paired and back */
-const char *fake_host_report(void); /* "host=on clicks=.. prevs=.. mx=.. my=..": what the remote sent it */
+const char *fake_host_report(void); /* "host=on clicks=.. mx=.. my=..": what the remote sent it */
 
 /* A pretend second Pip ("Biba"), heard only when Pip listens (friend_listen), as the radio would. kind:
    'b' it is here at this signal (dBm, e.g. "-55"; "" gone), 'e' it sends a feeling (1..8), 'i' someone strokes it (0/1),
@@ -17,5 +17,5 @@ void fake_friend(char kind, const char *arg); /* 'y' <0|1|2>: the phones' relay 
 void fake_friend_tick(float dt);
 const char *fake_friend_report(void);
 void fake_voice_init(void);           /* «Спросить»: the phone takes the recording and answers a second later */
-void fake_voice_phone(bool on);       /* false: no phone app to send it to */
+void fake_voice_phone(int mode);      /* 0 no phone app to send it to; 1.. how it answers (main.c, v) */
 const char *fake_voice_report(void);  /* "vsent=<bytes>/<samples>" of the last one sent */ /* "peer=<the feeling it got, 0 none>" */

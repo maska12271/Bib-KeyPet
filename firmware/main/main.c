@@ -100,6 +100,7 @@ void settings_save(void)
     nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
     nvs_set_u8(h, "night", apps_night_on()), nvs_set_u8(h, "nfrom", (uint8_t)apps_night_from()), nvs_set_u8(h, "nto", (uint8_t)apps_night_to());
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
+    nvs_set_u8(h, "bt", phone_bt_on());
     nvs_commit(h);
     nvs_close(h);
 }
@@ -116,6 +117,8 @@ static void settings_load(void)
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
         if (nvs_get_u8(h, "eco", &eco) == ESP_OK) pip_eco(eco);
         if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);
+        uint8_t bt;
+        if (nvs_get_u8(h, "bt", &bt) == ESP_OK) phone_set_bt(bt); /* before ble_start(), which reads it */
         uint8_t nt, nf, nto;
         if (nvs_get_u8(h, "night", &nt) == ESP_OK && nvs_get_u8(h, "nfrom", &nf) == ESP_OK && nvs_get_u8(h, "nto", &nto) == ESP_OK)
             apps_night(nt, nf, nto);
@@ -137,11 +140,9 @@ static void pet_save(void)
 #define QMI_WHO_AM_I 0x00 /* reads 0x05 */
 #define QMI_CTRL1 0x02    /* 0x40: register auto-increment, little endian */
 #define QMI_CTRL2 0x03    /* accel: bits 6..4 range (001 = ±4 g), bits 3..0 rate (0110 = ~117 Hz) */
-#define QMI_CTRL3 0x04    /* gyro: bits 6..4 range (101 = ±512 deg/s), bits 3..0 rate, as the accel's */
-#define QMI_CTRL7 0x08    /* bit 0: accel enable, bit 1: gyro enable */
-#define QMI_AX_L 0x35     /* accel x, y, z, then gyro x, y, z (0x3B): 12 bytes, little endian */
+#define QMI_CTRL7 0x08    /* bit 0: accel enable, bit 1: gyro enable (left off: nothing reads it, and it draws power) */
+#define QMI_AX_L 0x35     /* accel x, y, z: 6 bytes, little endian */
 #define QMI_LSB_PER_G 8192.0f
-#define QMI_LSB_PER_DPS 64.0f /* at ±512 deg/s */
 /* Calibration knob: board axes -> device axes (x right, y toward the top of the screen, z out of the glass).
    Check on the real board: hold it upright facing you, the log must show about (0, +1, 0). */
 static const struct { int src; float sign; } AXIS[3] = {{1, -1}, {0, 1}, {2, 1}}; /* sensor turned 90 deg on the board */
@@ -181,19 +182,19 @@ static bool qmi_init(i2c_master_bus_handle_t bus)
         i2c_master_transmit_receive(qmi, &reg, 1, &id, 1, 50);
         ESP_LOGI(TAG, "QMI8658 at 0x%02X, WHO_AM_I=0x%02X (expect 0x05)", addr, id);
         return qmi_write(QMI_CTRL1, 0x40) == ESP_OK && qmi_write(QMI_CTRL2, 0x16) == ESP_OK &&
-               qmi_write(QMI_CTRL3, 0x56) == ESP_OK && qmi_write(QMI_CTRL7, 0x03) == ESP_OK;
+               qmi_write(QMI_CTRL7, 0x01) == ESP_OK;
     }
     ESP_LOGW(TAG, "QMI8658 not found at 0x6A/0x6B, running without motion");
     return false;
 }
 
-static bool qmi_read(float a[3], float g[3]) /* accel in g, gyro in deg/s, both in device axes (the gyro turns with the chip too) */
+static bool qmi_read(float a[3]) /* accel in g, device axes */
 {
-    uint8_t reg = QMI_AX_L, raw[12];
-    if (i2c_master_transmit_receive(qmi, &reg, 1, raw, 12, 50) != ESP_OK) return false;
-    float v[6];
-    for (int i = 0; i < 6; i++) v[i] = (int16_t)(raw[2 * i] | raw[2 * i + 1] << 8) / (i < 3 ? QMI_LSB_PER_G : QMI_LSB_PER_DPS);
-    for (int i = 0; i < 3; i++) a[i] = AXIS[i].sign * v[AXIS[i].src], g[i] = AXIS[i].sign * v[3 + AXIS[i].src];
+    uint8_t reg = QMI_AX_L, raw[6];
+    if (i2c_master_transmit_receive(qmi, &reg, 1, raw, 6, 50) != ESP_OK) return false;
+    float v[3];
+    for (int i = 0; i < 3; i++) v[i] = (int16_t)(raw[2 * i] | raw[2 * i + 1] << 8) / QMI_LSB_PER_G;
+    for (int i = 0; i < 3; i++) a[i] = AXIS[i].sign * v[AXIS[i].src];
     return true;
 }
 
@@ -357,10 +358,10 @@ static void sensors_task(void *arg)
         int64_t now = esp_timer_get_time();
         static bool kept; /* up and running a while: an update over Bluetooth is good, no going back */
         if (!kept && now > 15000000) kept = true, esp_ota_mark_app_valid_cancel_rollback();
-        float dt = (now - last) / 1e6f, a[3], g[3];
+        float dt = (now - last) / 1e6f, a[3];
         last = now;
         int boot = gpio_get_level(BOOT_GPIO);
-        bool have_a = imu && qmi_read(a, g), pwr = power && pmu_pwr_pressed();
+        bool have_a = imu && qmi_read(a), pwr = power && pmu_pwr_pressed();
 
         ui_lock();
         static bool real_time;
@@ -370,14 +371,14 @@ static void sensors_task(void *arg)
             const pet_t *pet = pip_pet_state(&n);
             if (pet->last < 1735689600) pip_pet_rebase(time(NULL)); /* he lived on a made-up clock: no jump in age */
         }
-        if (have_a) shell_imu(a[0], a[1], a[2], dt), shell_gyro(g[0], g[1], g[2], dt);
+        if (have_a) shell_imu(a[0], a[1], a[2], dt);
         if (mic_db() > mic_peak) mic_peak = mic_db();
         shell_time(pet_clock(), tz_min);
         if (now - last_save > SAVE_EVERY_S * 1000000LL) last_save = now, pet_save();
         /* the bottom key is GPIO 0; the top one reaches us as the AXP2101's short-press interrupt
            (a long press is the PMU's own power off) */
         if (boot_prev && !boot) shell_button(PIP_BTN_BOOT);
-        if (!boot_prev && boot) shell_button_up(PIP_BTN_BOOT); /* let go: the remote scrolls while it is held */
+        if (!boot_prev && boot) shell_button_up(PIP_BTN_BOOT); /* let go: for an app that tells a press from a hold */
         if (pwr) shell_button(PIP_BTN_PWR);
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
         pip_info_t in;

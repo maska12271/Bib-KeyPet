@@ -1,4 +1,4 @@
-/* The iPhone as the UI sees it: what the phone told us and what we ask it to do.
+/* The phone (an iPhone, or the Android app) as the UI sees it: what the phone told us and what we ask it to do.
    The host fills it in (firmware: BLE with ANCS, AMS and a HID key; simulator: a fake phone) and carries out the commands.
    Nothing here needs an app on the phone. */
 #pragma once
@@ -63,13 +63,11 @@ void phone_camera_open(lv_obj_t *scr);
 void phone_camera_close(void);
 bool phone_camera_button(int id);
 
-/* ---------- a computer: Pip as a slide clicker and a pointer ----------
-   The firmware is a BLE mouse to it (a second HID service; no keyboard, or an iPhone would hide its own): next slide =
-   a click (Keynote, PowerPoint, Google Slides), previous = the wheel a notch up (PowerPoint, Google Slides), and the
-   pointer follows the gyroscope while a finger is on the screen. */
+/* ---------- a computer: Pip as a touchpad ----------
+   The firmware is a second HID service to it (mouse, keys, media keys): a finger moves the pointer and scrolls, the top
+   button is the right click. */
 enum { HOST_OFF, HOST_PAIRING, HOST_ON };
-enum { HOST_NEXT, HOST_PREV, /* the page keys: the next slide, the one before */
-       HOST_CLICK, HOST_MOVE,  /* the mouse: HOST_MOVE carries dx, dy in px */
+enum { HOST_CLICK, HOST_MOVE,  /* the mouse: HOST_MOVE carries dx, dy in px */
        HOST_DOWN, HOST_UP,     /* the left button held (a drag: windows, files, a selection) and let go */
        HOST_SCROLL,            /* dy wheel notches, > 0: the page goes down */
        HOST_PLAY_PAUSE, HOST_TRACK_NEXT, HOST_TRACK_PREV, HOST_VOL_UP, HOST_VOL_DOWN, /* media keys */
@@ -83,26 +81,33 @@ void phone_on_host(void (*cb)(int what, int dx, int dy));  /* UI -> host */
    Codes, passwords and banks are never kept, in any mode. */
 enum { PHONE_PRIV_OPEN, PHONE_PRIV_HIDE, PHONE_PRIV_OFF, PHONE_PRIV_COUNT };
 
-/* The Bluetooth page: what the host knows about each link, and what it can do about them */
-enum { PEER_PHONE, PEER_COMPUTER, PEER_DEBUG, PEER_UNKNOWN };
+/* Bluetooth: the switch on the settings panel (the host keeps it and takes the radio off the air), and the page that
+   holding it opens: who is connected, forgetting everyone */
+enum { PEER_PHONE, PEER_APP, PEER_COMPUTER, PEER_UNKNOWN }; /* PHONE: an iPhone; APP: the Android app */
 typedef struct {
-    int role, rssi, secs;               /* rssi in dBm (0: unknown), how long it has been connected */
-    bool encrypted, bonded, ready, ancs, ams, cts; /* ready..cts: the phone's services */
+    int role;
+    bool encrypted, ready, ancs; /* ready, ancs: the iPhone's services looked up, and it lets notifications through */
 } phone_peer_t;
-typedef struct { int n, bonds; bool advertising; phone_peer_t peer[5]; } phone_bt_t;
-enum { BT_RECONNECT_PHONE, BT_FORGET_ALL };
+typedef struct { int n; char name[20]; phone_peer_t peer[5]; } phone_bt_t; /* name: what Pip is listed as */
+enum { BT_FORGET_ALL, BT_ON, BT_OFF };
 void phone_on_bt(void (*query)(phone_bt_t *out), void (*act)(int what));
+void phone_set_bt(bool on); /* the host is told through act(); keeping it is the caller's (apps_save) */
+bool phone_bt_on(void);
 void phone_bt_open(lv_obj_t *scr);
 void phone_bt_close(void);
+
+/* A page that cannot work says what is missing instead: true, and the page builds nothing else. The notice opens the
+   page `id` anew by itself once that is no longer so. */
+enum { NEED_BT,     /* Bluetooth on */
+       NEED_PHONE,  /* an iPhone or the Android app */
+       NEED_APP };  /* the Android app */
+bool phone_missing(lv_obj_t *scr, int need, int icon, const char *id);
 void phone_set_privacy(int mode);
 void phone_hush(bool hush);   /* night: notifications are kept, but no banner and no waking him */
 int phone_privacy(void);
 int phone_note_count(void); /* notifications kept */
+int phone_secret_count(void); /* of them, those whose words were not kept */
 void phone_on_privacy(void (*cb)(int mode)); /* the host keeps the choice */
 void phone_remote_open(lv_obj_t *scr);
 void phone_remote_close(void);
 bool phone_remote_button(int id);
-bool phone_remote_gesture(int dir); /* the touchpad takes every stroke itself */
-void phone_remote_button_up(int id); /* the bottom key let go: a short press turns back, a long one was scrolling */
-void phone_remote_imu(float ax, float ay, float az, float dt);   /* g: which way is up, for the pointer */
-void phone_remote_gyro(float gx, float gy, float gz, float dt); /* deg/s, device axes (see imu.h) */

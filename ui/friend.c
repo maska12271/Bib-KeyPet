@@ -1,6 +1,7 @@
 /* Boba and Biba: see friend.h for the marker. Here: how near the friend is, what Pip makes of it, the feelings sent
    and got, being introduced, and the app (named after the friend) to pick a feeling. */
 #include "friend.h"
+#include "doodle.h"
 #include "pet.h"
 #include "phone.h"
 #include "pip.h"
@@ -242,7 +243,7 @@ static void game_gone(const char *why)
 
 void friend_game_invite(int kind)
 {
-    if (!fr.paired || !pip_feature_on(PIP_F_FRIEND) || (game.state == FRIEND_GAME_INVITING && game.kind == kind)) return;
+    if (!fr.paired || friend_off() || (game.state == FRIEND_GAME_INVITING && game.kind == kind)) return;
     card_close();
     game.kind = kind;
     game.num = (uint8_t)(game.num % 15 + 1);
@@ -694,6 +695,17 @@ void friend_restore(const void *data, size_t size)
 }
 
 const char *friend_name(void) { return fr.paired ? fr.k.name : ""; }
+const char *friend_off(void)
+{
+    return !phone_bt_on() ? "Bluetooth выключен" : !pip_feature_on(PIP_F_FRIEND) ? "«Друг рядом» выключен" : NULL;
+}
+bool friend_line(char *t, size_t size)
+{
+    if (!fr.paired) { snprintf(t, size, "не познакомлен"); return false; }
+    bool on = pip_feature_on(PIP_F_FRIEND), radio = on && phone_bt_on(), near = radio && fr.near, far = on && far_online();
+    snprintf(t, size, "%s · %s", fr.k.name, !on ? "выключен" : near ? "рядом" : far ? "в сети" : radio ? "не рядом" : "не слышно");
+    return near || far;
+}
 
 void friend_forget(void)
 {
@@ -798,6 +810,7 @@ static void meet_tap(lv_event_t *e)
 {
     (void)e;
     if (fr.view == 3) { friend_forget(); build(1); return; }
+    if (!pip_feature_on(PIP_F_FRIEND)) return; /* nothing would be heard: the screen says why */
     if (!fr.meeting) friend_meet(true);
     else if (cand_ready()) introduce(true), build(2);
     else friend_meet(false);
@@ -833,8 +846,10 @@ static void paint(void)
         status_text(t, sizeof t);
         lv_label_set_text(fr.status, th_label(t));
     } else if (fr.view == 1) {
-        bool ready = fr.ready_shown = cand_ready();
-        const char *hint = !fr.meeting ? "Открой это и на втором Пипе, сложи их и нажми"
+        bool off = !pip_feature_on(PIP_F_FRIEND), ready = fr.ready_shown = !off && cand_ready();
+        lv_obj_set_flag(fr.btn, LV_OBJ_FLAG_HIDDEN, off);
+        const char *hint = off ? "«Друг рядом» выключен. Включи его в панели брелока."
+                           : !fr.meeting ? "Открой это и на втором Пипе, сложи их и нажми"
                            : !ready ? "Ищу второго Пипа…" : NULL;
         if (!hint) snprintf(t, sizeof t, "Это %s?", fr.cand_name);
         lv_label_set_text(fr.hint, hint ? hint : t);
@@ -907,6 +922,7 @@ static void build(int view)
 
 void friend_open(lv_obj_t *scr)
 {
+    if (phone_missing(scr, NEED_BT, ICON_FRIEND, "friend")) return;
     fr.scr = scr;
     build(fr.paired ? 2 : 1);
 }
@@ -923,6 +939,7 @@ void friend_close(void)
 bool friend_button(int id)
 {
     if (id != PIP_BTN_PWR) return false; /* the bottom one: back */
+    if (!fr.scr) return true; /* the notice is up */
     if (fr.view == 2) friend_send(fr.pick);
     else if (fr.view == 1) meet_tap(NULL);
     return true;

@@ -85,14 +85,11 @@
   </div>
   <div class="note">Точка — куда опущен край брелока. Глаза «скатываются» под наклон и через пару секунд привыкают к новому положению руки.</div>
 
-  <h2>Стиль</h2>
-  <div class="grid two" id="themes"></div>
-  <div class="note">Меняет меню и приложения (Пип остаётся прежним). На брелоке — приложение «Стиль» в меню.</div>
-
-  <h2>iPhone (поддельный)</h2>
+  <h2>Телефон (поддельный)</h2>
   <div class="grid" id="phone">
     <button data-k="L" data-a="1">Сопряжение</button>
-    <button data-k="L" data-a="2">Подключить</button>
+    <button data-k="L" data-a="2">Подключить iPhone</button>
+    <button data-k="L" data-a="3">Приложение Android</button>
     <button data-k="L" data-a="0">Отключить</button>
     <button data-k="N" data-a="0">Уведомление</button>
     <button data-k="C" data-a="1">Звонок</button>
@@ -100,7 +97,7 @@
     <button data-k="M" data-a="1">Играет трек</button>
     <button data-k="M" data-a="0">Музыка стоп</button>
   </div>
-  <div class="mono" id="phonelog">брелок → iPhone: —</div>
+  <div class="mono" id="phonelog">брелок → телефон: —</div>
   <h2>Компьютер (поддельный)</h2>
   <div class="grid" id="host">
     <button data-k="X" data-a="1">Сопряжение</button>
@@ -108,7 +105,7 @@
     <button data-k="X" data-a="0">Отключить</button>
   </div>
   <div class="mono" id="hostlog">брелок → компьютер: —</div>
-  <div class="note">Приложение «Пульт»: кнопки листают слайды (Page Down / Page Up), зажатая нижняя + наклон — скролл, палец на экране + поворот брелока — указка. «Музыка» с подключённым компьютером управляет его медиа. С зажатым Shift нажмите на экран и тяните: палец остаётся на месте, а брелок поворачивается (указка). Так же с нижней кнопкой — скролл.</div>
+  <div class="note">Приложение «Пульт» — тачпад: тяните по экрану (указатель), по краю (прокрутка), тап — клик. Верхняя кнопка листает слайды, нижняя — правый клик, а удержанная — выход. «Музыка» с подключённым компьютером управляет его медиа.</div>
   <div class="note">Так будет вести себя настоящий iPhone по Bluetooth: уведомления и звонки (ANCS), музыка (AMS), затвор камеры (клавиша «громкость +»). Приложение на телефоне не нужно.</div>
 
   <h2>Тамагочи</h2>
@@ -145,7 +142,6 @@
   <div class="grid two">
     <button id="pwr">Верхняя · меню / открыть</button>
     <button id="boot">Нижняя · назад / знакомство</button>
-    <button id="menustyle">Меню: соты</button>
   </div>
 
   <h2>Настроение</h2>
@@ -373,10 +369,8 @@ canvas.addEventListener('pointerdown', e => {
   if (h && h.object === screen) {
     touch = screenPoint(h);
     M._sim_touch(touch[0], touch[1], 1);
-    if (e.shiftKey) drag = { x: e.clientX, y: e.clientY }; /* Shift: the finger stays put and the hand turns (the remote's pointer) */
   } else if (h && buttons.includes(h.object)) {
     pressButton(h.object, true);
-    if (e.shiftKey) drag = { x: e.clientX, y: e.clientY }; /* Shift: the key stays down and the hand turns */
   } else {
     drag = { x: e.clientX, y: e.clientY };
     canvas.style.cursor = 'grabbing';
@@ -421,23 +415,6 @@ document.getElementById('pet').onclick = () => {
 };
 document.getElementById('pwr').onclick = () => pressButton(buttons[0]);
 document.getElementById('boot').onclick = () => pressButton(buttons[1]);
-const styleBtn = document.getElementById('menustyle');
-const MENU_STYLES = ['Меню: соты', 'Меню: карусель', 'Меню: список'];
-const showStyle = () => { styleBtn.textContent = MENU_STYLES[M._sim_menu_style()]; };
-styleBtn.onclick = () => { M._sim_set_menu_style((M._sim_menu_style() + 1) % 3); showStyle(); };
-showStyle();
-const THEMES = [[1, 'Приборка'], [3, 'Диагностика']]; /* Тишина (0) and Apple (2) are hidden for now: they lag on the board */
-const themesEl = document.getElementById('themes');
-const showTheme = () => { [...themesEl.children].forEach((b, k) => b.classList.toggle('on', THEMES[k][0] === M._sim_theme())); showStyle(); };
-THEMES.forEach(([i, name]) => {
-  const b = document.createElement('button');
-  b.textContent = name;
-  b.onclick = () => { M._sim_set_theme(i); store.set('keypet.theme', String(i)); showTheme(); };
-  themesEl.append(b);
-});
-const savedTheme = +(store.get('keypet.theme') || 1);
-M._sim_set_theme(THEMES.some(([i]) => i === savedTheme) ? savedTheme : 1); /* Приборка by default */
-showTheme();
 
 document.querySelectorAll('#phone button, #host button').forEach((b) => (b.onclick = () => M._sim_phone(b.dataset.k.charCodeAt(0), +b.dataset.a)));
 const phoneLog = document.getElementById('phonelog');
@@ -446,10 +423,10 @@ const hostLog = document.getElementById('hostlog');
 let hostLast = '';
 setInterval(() => { /* what the keychain asked the phone to do */
   const last = M.UTF8ToString(M._sim_phone_last()), shots = M._sim_phone_shots();
-  const text = `брелок → iPhone: ${last || '—'}   снимков: ${shots}`;
+  const text = `брелок → телефон: ${last || '—'}   снимков: ${shots}`;
   if (text !== phoneLast) phoneLog.textContent = phoneLast = text;
   const h = Object.fromEntries(M.UTF8ToString(M._sim_host_report()).split(' ').map(kv => kv.split('=')));
-  const htext = `брелок → компьютер: ${{ on: 'подключён', pairing: 'сопряжение', off: 'нет' }[h.host]}   дальше: ${h.nexts}   назад: ${h.prevs}   кликов: ${h.clicks}   указка: ${h.mx}, ${h.my}   скролл: ${h.scroll}   медиа: ${h.media}`;
+  const htext = `брелок → компьютер: ${{ on: 'подключён', pairing: 'сопряжение', off: 'нет' }[h.host]}   кликов: ${h.clicks}   указатель: ${h.mx}, ${h.my}   скролл: ${h.scroll}   медиа: ${h.media}`;
   if (htext !== hostLast) hostLog.textContent = hostLast = htext;
 }, 200);
 
@@ -521,7 +498,7 @@ muteBtn.onclick = () => M._sim_volume(M._sim_get_volume() > 0 ? 0 : 0.8);
 
 /* ---------- main loop ---------- */
 const readout = document.getElementById('readout'), moodEl = document.getElementById('mood'), reactEl = document.getElementById('reaction');
-const accel = new THREE.Vector3(), qInv = new THREE.Quaternion(), qPrev = new THREE.Quaternion(), dq = new THREE.Quaternion();
+const accel = new THREE.Vector3(), qInv = new THREE.Quaternion();
 let last = performance.now(), msCarry = 0, wasmMs = 0, fps = 60, statusAt = 0;
 
 function tick(now) {
@@ -544,12 +521,6 @@ function tick(now) {
   accel.set(0, 1 + 0.35 * wb, 0).applyQuaternion(qInv.copy(dev.quaternion).invert());
   accel.x += 2.5 * sh;
   M._sim_imu(accel.x, accel.y, accel.z, dt);
-  // gyroscope: the turn since the last frame in device axes, deg/s (small angle: the angle times the axis = 2 xyz)
-  dq.copy(qPrev).invert().multiply(dev.quaternion);
-  qPrev.copy(dev.quaternion);
-  const gk = (dq.w < 0 ? -2 : 2) * 180 / Math.PI / Math.max(dt, 1e-3);
-  M._sim_gyro(dq.x * gk, dq.y * gk, dq.z * gk, dt);
-
   msCarry += dt * 1000;
   const ms = Math.floor(msCarry);
   msCarry -= ms;

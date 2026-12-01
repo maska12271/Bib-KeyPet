@@ -1117,7 +1117,9 @@ void pip_create(lv_obj_t *parent)
     lv_timer_create(tick_cb, face_start ? 4 : 16, NULL); /* in the background mode a finished frame is picked up quickly */
 }
 
-void pip_portrait(int mood, uint16_t *buf, int size)
+void pip_portrait(int mood, uint16_t *buf, int size) { pip_portrait_look(mood, buf, size, 0, 0); }
+
+void pip_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy)
 {
     const mood_def_t *m = &moods[mood];
     shape_t sh = mood_shape(m);
@@ -1143,8 +1145,8 @@ void pip_portrait(int mood, uint16_t *buf, int size)
         e->lid = fminf(1, sh.lid + (i ? m->lid_asym : 0));
         e->tilt = -side * sh.tilt;
         e->smile = sh.smile;
-        e->look_x = fmaxf(-0.85f, fminf(0.85f, m->gx * 0.3f - e->yaw - side * m->cross));
-        e->look_y = fmaxf(-0.7f, fminf(0.7f, m->gy * 0.3f));
+        e->look_x = fmaxf(-0.85f, fminf(0.85f, m->gx * 0.3f + dx - e->yaw - side * m->cross));
+        e->look_y = fmaxf(-0.7f, fminf(0.7f, m->gy * 0.3f + dy));
         e->pw = sh.pw, e->ph = sh.ph, e->square = sh.square, e->heart = sh.heart, e->glint = sh.glint;
         e->spiral = sh.spiral, e->veins = sh.veins, e->wet = sh.wet;
     }

@@ -14,6 +14,8 @@
     <!-- the link kept with the app closed, and again after a restart -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <!-- «Спросить» with the app closed: see PipService -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
@@ -44,7 +46,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <service android:name=".PipService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+        <service android:name=".PipService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone"/>
         <service android:name=".PipNotifications" android:exported="true" android:label="Пип"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

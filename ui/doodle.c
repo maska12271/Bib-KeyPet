@@ -278,43 +278,25 @@ static float glyph(int icon, float x, float y)
     return 1e9f;
 }
 
+/* thin lines: the ring, and the symbol's outline in ink */
+void doodle_icon(int icon, uint32_t ink, uint32_t line, uint32_t *px, int w, int h)
+{
+    memset(px, 0, (size_t)w * h * 4);
+    float r = fminf(w, h) * 0.5f - 1, k = 100.0f / (2 * r * 0.78f); /* symbol spans ~78% of the disc */
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float dx = x + 0.5f - w * 0.5f, dy = y + 0.5f - h * 0.5f;
+            uint32_t *p = &px[y * w + x];
+            float disc = hypotf(dx, dy) - r;
+            over(p, 0xFF000000u | line, clamp01(1.0f - fabsf(disc + 1.5f)));
+            over(p, 0xFF000000u | ink, clamp01(1.4f - fabsf(glyph(icon, dx * k, dy * k) / k)));
+        }
+}
+
 void doodle_icon_mask(int icon, uint8_t *a8, int stride, int size)
 {
     float k = 100.0f / size;
     for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
             a8[y * stride + x] = (uint8_t)(255 * clamp01(0.5f - glyph(icon, (x + 0.5f - size * 0.5f) * k, (y + 0.5f - size * 0.5f) * k) / k));
-}
-
-/* color: the disc (glass) or the cell panel (blocks); ink: the symbol (outline, blocks); line: the outline ring */
-void doodle_icon(int icon, int style, uint32_t color, uint32_t ink, uint32_t line, uint32_t *px, int w, int h)
-{
-    memset(px, 0, (size_t)w * h * 4);
-    float r = fminf(w, h) * 0.5f - 1, k = 100.0f / (2 * r * 0.78f); /* symbol spans ~78% of the disc */
-    uint32_t dark = 0xFF000000u | (((color >> 16 & 255) * 3 / 4) << 16) | (((color >> 8 & 255) * 3 / 4) << 8) | ((color & 255) * 3 / 4);
-    const float cell = 10; /* blocks: mosaic pitch, px */
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            float dx = x + 0.5f - w * 0.5f, dy = y + 0.5f - h * 0.5f;
-            uint32_t *p = &px[y * w + x];
-            float disc = hypotf(dx, dy) - r;
-            if (style == ICON_STYLE_GLASS) {
-                over(p, dark, clamp01(0.5f - disc));
-                over(p, 0xFF000000u | color, clamp01(0.5f - disc) * clamp01((-dy + r * 0.2f) / (r * 0.9f) + 0.5f)); /* lit from the top */
-                float gloss = ellipse(dx, dy + r * 0.6f, r * 0.5f, r * 0.22f);                                /* soft specular sheen */
-                over(p, 0xFFFFFFFF, 0.10f * clamp01(0.5f - gloss / 10) * clamp01(0.5f - disc));
-                over(p, 0xFFFFFFFF, 0.30f * clamp01(1.2f - fabsf(disc + 1.5f)) * clamp01(-dy / r + 0.1f));      /* thin bright rim on top */
-                over(p, 0xFFFFFFFF, clamp01(0.5f - glyph(icon, dx * k, dy * k) / k));
-            } else if (style == ICON_STYLE_OUTLINE) { /* thin lines: the ring and the symbol's outline */
-                over(p, 0xFF000000u | line, clamp01(1.0f - fabsf(disc + 1.5f)));
-                over(p, 0xFF000000u | ink, clamp01(1.4f - fabsf(glyph(icon, dx * k, dy * k) / k)));
-            } else { /* blocks: a square panel, the symbol sampled on a grid of cells */
-                float half = r * 0.86f;
-                if (fabsf(dx) > half || fabsf(dy) > half) continue;
-                over(p, 0xFF000000u | color, 1);
-                float gx = (floorf(dx / cell) + 0.5f) * cell, gy = (floorf(dy / cell) + 0.5f) * cell;
-                bool inside = fabsf(dx - gx) < cell * 0.4f && fabsf(dy - gy) < cell * 0.4f;
-                if (inside && glyph(icon, gx * k, gy * k) < 0) over(p, 0xFF000000u | ink, 1);
-            }
-        }
 }

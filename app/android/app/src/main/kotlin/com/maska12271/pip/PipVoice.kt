@@ -25,8 +25,8 @@ import java.nio.ByteOrder
  * «Спросить» on Pip (ui/ask.c): a recording made on Pip comes as "@V begin <samples> <rate> <bytes>", "@V d <base64>"...,
  * "@V end" (IMA ADPCM, 4 bits a sample, low nibble first). It is unpacked, kept as files/pip-voice.wav (to listen to
  * with adb pull), and given to Android's speech recognizer as its audio (Android 13+, EXTRA_AUDIO_SOURCE, in a segmented
- * session: Google's recognizer hears nothing in supplied audio without it, tried on Android 17). The text goes
- * back to Pip as "ask heard <text>", or "ask error <why>".
+ * session: Google's recognizer hears nothing in supplied audio without it, tried on Android 17). The text goes on to
+ * PipAsk (the AI's answer, and Pip is told); if there is none, "ask error <why>" goes back to Pip.
  */
 object PipVoice {
     private const val TAG = "PipVoice"
@@ -38,6 +38,7 @@ object PipVoice {
     private var recognizer: SpeechRecognizer? = null
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var answered = true
+    private var app: Context? = null
     private val pieces = mutableListOf<String>()
     @Volatile var last = "" // what was understood last, for the screen
 
@@ -48,6 +49,7 @@ object PipVoice {
                 samples = p.getOrNull(2)?.toIntOrNull() ?: 0
                 rate = p.getOrNull(3)?.toIntOrNull() ?: 16000
                 data = ByteArrayOutputStream()
+                main.post { PipAsk.forget() }
                 PipLink.fast(true)
             }
             l.startsWith("@V d ") -> try {
@@ -112,8 +114,11 @@ object PipVoice {
         val one = text.replace('\n', ' ').replace('\r', ' ').trim()
         val cut = if (one.toByteArray().size > 300) one.take(140) else one
         Log.i(TAG, "ask $kind $cut")
-        if (kind == "heard") last = cut
-        PipLink.send("ask $kind $cut")
+        val ctx = app
+        if (kind == "heard" && ctx != null) {
+            last = cut
+            main.post { PipAsk.heard(ctx, one, cut) }
+        } else PipLink.send("ask $kind $cut")
         main.removeCallbacks(giveUp)
         main.post { finish() }
     }
@@ -130,7 +135,8 @@ object PipVoice {
     private fun why(e: Int): String = when (e) {
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "не расслышал, скажи ещё раз"
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "нет интернета на телефоне"
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "разреши приложению «Пип» микрофон"
+        // the permission was checked before: this is Android refusing an app it has only in the background
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "открой на телефоне приложение «Пип»"
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "русский тут не поддерживается"
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "русский язык распознавания не скачан"
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "распознавание занято, попробуй ещё раз"
@@ -144,6 +150,7 @@ object PipVoice {
     private fun heard(ctx: Context, pcm: ShortArray) {
         finish()
         answered = false
+        app = ctx
         keepWav(ctx, pcm)
         if (Build.VERSION.SDK_INT < 33) return reply("error", "нужен Android 13 или новее")
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)

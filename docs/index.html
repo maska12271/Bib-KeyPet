@@ -191,7 +191,7 @@ details p{margin:8px 0 0}
               <option value="300">через 5 минут</option>
               <option value="0">никогда (батарея сядет быстро)</option>
             </select></div>
-          <p class="muted">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Таймер, секундомер и фонарик не дают уснуть, пока открыты.</p>
+          <p class="muted">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Пока открыты, например, таймер, фонарик, пульт, «Друг» или «Спросить», Пип не засыпает.</p>
           <div><label for="bright">Яркость</label>
             <div class="range"><input type="range" id="bright" min="10" max="100" step="5" value="80"><output id="brightOut">80%</output></div></div>
         </div>
@@ -241,8 +241,8 @@ details p{margin:8px 0 0}
           <div><label for="btname">Так брелок увидят телефоны и компьютеры</label>
             <input type="text" id="btname" maxlength="18" placeholder="Pip" autocomplete="off"></div>
           <div class="row"><button class="main" id="saveBt">Сохранить имя</button><span class="saved" id="savedBt">Сохранено</span></div>
-          <p class="muted" id="btNote">До 18 латинских букв или 9 русских. Уже подключённый iPhone может показывать старое имя, пока его
-            не забудут в Настройки → Bluetooth и не подключат заново.</p>
+          <p class="muted" id="btNote">До 18 латинских букв или 9 русских. Уже подключённый телефон или компьютер может показывать старое имя,
+            пока брелок не забудут в настройках Bluetooth и не подключат заново.</p>
         </div>
 
         <div class="card">
@@ -251,11 +251,11 @@ details p{margin:8px 0 0}
             <label class="switch"><input type="checkbox" id="night" aria-label="Ночной режим"><span></span></label></div>
           <div class="row"><div style="flex:1"><label for="nfrom">С</label><select id="nfrom"></select></div>
             <div style="flex:1"><label for="nto">До</label><select id="nto"></select></div></div>
-          <p class="muted">Время берётся с подключённого iPhone: без него брелок не знает, который час. Включить и выключить можно и на самом брелоке: свайп вниз по Пипу, луна.</p>
+          <p class="muted">Время брелок берёт с iPhone, из приложения «Пип» или с этой страницы при подключении. Включить и выключить можно и на самом брелоке: свайп вниз по Пипу, луна.</p>
         </div>
 
         <div class="card">
-          <h3>Уведомления с iPhone</h3>
+          <h3>Уведомления</h3>
           <div><label for="privacy">Что видно на экране брелока</label>
             <select id="privacy">
               <option value="1">Скрыто: приложение и время, текст — когда откроешь</option>
@@ -263,7 +263,7 @@ details p{margin:8px 0 0}
               <option value="2">Выключены: текст не приходит вообще</option>
             </select></div>
           <p class="muted">Коды, пароли и банки брелок не сохраняет ни в каком режиме.</p>
-          <p class="muted"><b style="color:var(--text)">Подключить iPhone:</b> Настройки → Bluetooth → <span class="btShown">Pip</span>, затем подтверди код на брелоке верхней кнопкой.</p>
+          <p class="muted"><b style="color:var(--text)">Подключить телефон:</b> iPhone — Настройки → Bluetooth → <span class="btShown">Pip</span>; Android — в приложении «Пип». Затем подтверди код на брелоке верхней кнопкой.</p>
         </div>
 
         <div class="card wide">
@@ -307,7 +307,7 @@ details p{margin:8px 0 0}
           <h3>По кабелю</h3>
           <div class="flashbox">
             <button class="main" id="flash">Прошить</button>
-            <div><div class="bar"><i id="prog"></i></div><p id="flashState" class="muted" style="margin-top:8px">Питомец, настройки и подключённый iPhone при обновлении сохраняются.</p></div>
+            <div><div class="bar"><i id="prog"></i></div><p id="flashState" class="muted" style="margin-top:8px">Питомец, настройки и подключённые устройства при обновлении сохраняются.</p></div>
           </div>
           <details class="muted"><summary>Не получается?</summary>
             <p>Брелок не появляется в списке: попробуй другой кабель или другой USB-порт. На Linux один раз выполни
@@ -506,8 +506,10 @@ function fill() {
   farShow();
   ready(true);
   otaInfo();
-  if (!greeted) { greeted = true; listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
+  if (!greeted) { greeted = true; sendTime(); listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
 }
+/* the clock: an iPhone and the app set it themselves, a computer's page is the only one to tell it otherwise */
+const sendTime = () => send(`time ${Math.floor(Date.now() / 1000)} ${-new Date().getTimezoneOffset()}`);
 function showBtName(name) {
   $('btname').value = name;
   document.querySelectorAll('.btShown').forEach(el => el.textContent = name);
@@ -837,6 +839,7 @@ function answer(p) { /* "@A <what> [id]" from Pip */
     if (item) { item.done = p[0] === 'list_done'; localStorage.setItem(listKey(), JSON.stringify(b)); listShow(); }
     send('list seen ' + p[1]);
   } else if (p[0] === 'list_ticks_end') sendLists();
+  else if (p[0] === 'privacy') $('privacy').value = p[1]; /* changed on Pip */
 }
 function change(act) { const b = book(); act(b, b.lists[listShown]); keepBook(b); }
 function listShow() {

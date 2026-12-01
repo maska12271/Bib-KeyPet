@@ -68,6 +68,7 @@ void pip_note(void);                              /* a new notification: a pile 
 void pip_friend(int near);                        /* the other Pip's distance, PET_NEAR_* (pet.h): his mood tree reads it */
 /* a still portrait of a mood: both eyes, looking ahead, into a size*size RGB565 buffer (the display's byte order) */
 void pip_portrait(int mood, uint16_t *buf, int size);
+void pip_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy); /* looking aside: radians, + right, down */
 void pip_get_info(pip_info_t *out);
 const char *pip_mood_name(int mood);
 void pip_react(int mood, float secs, const char *name); /* show a mood for a while, e.g. when the timer rings */

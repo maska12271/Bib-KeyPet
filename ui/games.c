@@ -33,7 +33,7 @@ static void who_build(lv_obj_t *scr, lv_obj_t **chips, int y, lv_event_cb_t cb)
         lv_obj_set_style_pad_hor(c, 12, 0);
         lv_obj_set_style_pad_ver(c, 6, 0);
         lv_obj_set_style_radius(c, th->radius, 0);
-        lv_obj_set_style_bg_color(c, lv_color_hex(TH_TERMINAL ? th->text : th->accent), 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(th->accent), 0);
         lv_obj_set_style_border_color(c, lv_color_hex(th->faint), 0);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -61,7 +61,7 @@ static void duo_waiting(char *s, size_t n, int kind)
     int state = friend_game_kind() == kind ? friend_game() : FRIEND_GAME_NONE;
     if (state == FRIEND_GAME_INVITING) snprintf(s, n, "ждём %s…", friend_name());
     else if (state == FRIEND_GAME_GONE) snprintf(s, n, "%s %s", friend_name(), friend_game_why());
-    else snprintf(s, n, "нажми: позвать");
+    else snprintf(s, n, "%s", friend_off() ? friend_off() : "нажми: позвать");
 }
 
 static void duo_leave(int kind) /* leaving the app: the game with the friend ends (another kind is not ours) */
@@ -116,7 +116,7 @@ static void hand(lv_obj_t *box, int slot, int kind, int s, uint32_t ink)
             lv_obj_set_style_border_color(ring, lv_color_hex(ink), 0);
         }
     } else {
-        lv_obj_center(th_text(box, th->title ? th->title : th->body, th->dim, kind == -2 ? "…" : "?"));
+        lv_obj_center(th_text(box, th->title, th->dim, kind == -2 ? "…" : "?"));
     }
 }
 
@@ -136,7 +136,7 @@ static void rps_paint(void)
     bool duo = rps.mode == 1, on = duo && friend_game_on(FRIEND_KIND_RPS);
     hand(rps.big[0], 0, rps.mine ? rps.mine : -1, RPS_BIG, th->text);
     int shown = rps.theirs ? rps.theirs : rps.waiting || (duo && on && rps.my_n > rps.their_n) ? -2 : -1;
-    hand(rps.big[1], 1, shown, RPS_BIG, TH_TERMINAL ? th->dim : th->accent);
+    hand(rps.big[1], 1, shown, RPS_BIG, th->accent);
     lv_label_set_text(rps.names[1], th_label(duo ? friend_name() : "пип"));
     if (duo && !on) duo_waiting(s, sizeof s, FRIEND_KIND_RPS);
     else if (rps.result && !rps.waiting && (!duo || rps.shown_n == rps.my_n)) snprintf(s, sizeof s, "%s", rps.result);
@@ -399,8 +399,8 @@ static void sea_paint(void)
     for (int c = 0; c < 25; c++) {
         int mark = theirs ? sea.on_them[c] : sea.on_me[c];
         uint32_t col = th->panel;
-        if (mark == SH_HIT) col = TH_TERMINAL ? th->text : th->accent;
-        else if (mark == SH_SUNK) col = TH_TERMINAL ? th->dim : 0x8A3A1E;
+        if (mark == SH_HIT) col = th->accent;
+        else if (mark == SH_SUNK) col = 0x8A3A1E;
         else if (!theirs && sea.fleet[c]) col = 0x58585E;
         if (mark == SH_MISS) col = th->bg;
         lv_obj_set_style_bg_color(sea.cell[c], lv_color_hex(col), 0);
@@ -545,7 +545,7 @@ void sea_open(lv_obj_t *scr)
     sea.round = friend_game_round(), sea.said = -1;
     sea_new();
     sea.status = th_text_at(scr, th->small, th->dim, "", -1, 40);
-    sea.view = th_text_at(scr, th->tiny, th_mute(), "", -1, 78);
+    sea.view = th_text_at(scr, th->tiny, th->dim, "", -1, 78);
     for (int c = 0; c < 25; c++) {
         lv_obj_t *o = sea.cell[c] = th_box(scr, SEA_X0 + c % SEA_N * SEA_CELL + 2, SEA_Y0 + c / SEA_N * SEA_CELL + 2, SEA_CELL - 4,
                                            SEA_CELL - 4, th->radius ? 8 : 0, th->panel);
@@ -705,7 +705,7 @@ void tower_open(lv_obj_t *scr)
     tw.moving = th_box(scr, 0, 0, 10, TW_H - 2, th->radius ? 4 : 0, th->accent);
     tw.piece = th_box(scr, 0, 0, 10, TW_H - 2, th->radius ? 4 : 0, th->accent);
     for (int i = 0; i < TW_N; i++) lv_obj_remove_flag(tw.blk[i], LV_OBJ_FLAG_CLICKABLE);
-    tw.score = th_text_at(scr, th->title ? th->title : th->body, th->text, "", -1, 34);
+    tw.score = th_text_at(scr, th->title, th->text, "", -1, 34);
     tw.best_l = th_text_at(scr, th->tiny, th->dim, "", -1, 84);
     tw.hint = th_text_at(scr, th->small, th->dim, "", -1, 112);
     lv_obj_set_style_text_align(tw.hint, LV_TEXT_ALIGN_CENTER, 0);
@@ -834,13 +834,13 @@ void runner_open(lv_obj_t *scr)
 {
     rr.scr = scr;
     for (int k = 0; k < RR_N; k++) {
-        rr.rock[k] = th_box(scr, 0, 0, RR_ROCK, RR_ROCK, LV_RADIUS_CIRCLE, TH_TERMINAL ? th->dim : th->accent);
+        rr.rock[k] = th_box(scr, 0, 0, RR_ROCK, RR_ROCK, LV_RADIUS_CIRCLE, th->accent);
         lv_obj_remove_flag(rr.rock[k], LV_OBJ_FLAG_CLICKABLE);
     }
     rr.pip = th_box(scr, 0, 0, RR_PIP, RR_PIP, LV_RADIUS_CIRCLE, 0xFFFFFF); /* a little Pip: white, two eyes */
     lv_obj_remove_flag(rr.pip, LV_OBJ_FLAG_CLICKABLE);
     for (int i = 0; i < 2; i++) th_box(rr.pip, 7 + i * 10, 10, 6, 9, 3, 0x1C1C1C);
-    rr.score_l = th_text_at(scr, th->title ? th->title : th->body, th->text, "", -1, 176);
+    rr.score_l = th_text_at(scr, th->title, th->text, "", -1, 176);
     rr.best_l = th_text_at(scr, th->tiny, th->dim, "", -1, 228);
     rr.hint = th_text_at(scr, th->small, th->dim, "", -1, 262);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);

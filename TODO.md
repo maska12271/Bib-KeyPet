@@ -63,7 +63,8 @@ Fixes
   (120 ms) catching it
 
 Phone and app
-- [ ] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M)
+- [x] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M); reactions too. Not tried on the phone
+- [ ] Camera shutter with the Android app: Pip now sends the volume key over the app's link; try it on the phone (S)
 - [ ] Calendar: the next event on Pip (M)
 
 Pip
@@ -95,12 +96,18 @@ Boba and Biba
 - Wi-Fi straight from Pip: tried on Boba (2026-12-01), does not fit as it is. A build with Wi-Fi has 23 KB internal RAM
   free instead of 47, esp_wifi_init fails with ESP_ERR_NO_MEM, and the image (2.55 MB) outgrows the PSRAM an update over
   Bluetooth needs. So «Спросить» goes through a phone
-- [ ] «Спросить», step 2: an AI answers the text (pick the provider: see the session notes), the answer on Pip (M)
+- [x] «Спросить», step 2: Claude Haiku 5.5 answers through a Cloudflare Worker (`worker/`: a password per person, 20 a day
+  each, 50 in all); Pip thinks, then shows the question and the answer, scrollable; the last 3 exchanges are remembered
+  for 10 minutes. Works on Boba + the S25 (2026-12-01)
+- [ ] «Спросить»: still to try on the devices: a follow-up («а почему?»), scrolling a long answer, with the phone locked
+  (the call may be held back) (S)
+- [ ] «Спросить» on the iPhone web page: speech to text with Whisper on Workers AI, the page open; Pip sends recordings only
+  to the Android app or the cable today (M)
 - [x] Internal RAM: the menu's ~390 pre-drawn row images each had a small header in internal RAM (~16 KB); now in two
   PSRAM blocks. Boba: 47 KB free on Pip (was 33), 39 KB in noughts and crosses (was 11), back to 47 on Pip (was 19)
 - [x] Games with the friend too: rock paper scissors and sea battle (5x5, ships 3+2+2), also with Pip; for one: the
   tower (tap to drop the swinging block) and the rim runner (Pip runs round the edge, tap to jump). Simulator only
-- [x] Remote as a touchpad (the default; «указка» keeps the presenter's way): the finger moves the pointer, faster for a
+- [x] Remote as a touchpad (the presenter's «указка» way is removed): the finger moves the pointer, faster for a
   quick stroke; round the rim scrolls; tap / double tap / tap-and-move = click / double click / drag; bottom = right
   click, held = leave. Not tried with a computer yet
 - [x] Noughts and crosses between Boba and Biba: «пип / вдвоём / <друг>» under the board asks the other one; they see a
@@ -177,7 +184,7 @@ Fun
 - [ ] Pip's diary: his moods of the last days on the device (the history is already kept) (M)
 
 Bigger
-- [ ] iPhone version of the app (L): Flutter screens reused, Bluetooth in Swift, built on GitHub's Macs; installed
+- [ ] iPhone version of the app (L; the unused `app/ios` scaffold is removed, `flutter create --platforms ios .` brings it back): Flutter screens reused, Bluetooth in Swift, built on GitHub's Macs; installed
   with a free Apple ID (renewed every 7 days) or TestFlight ($99 a year). Later
 - [ ] English / Russian language switch (L)
 - [ ] Wi-Fi features: automatic time, weather that changes Pip's mood (L, costs battery)

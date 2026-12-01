@@ -1,5 +1,6 @@
 #include "weather.h"
 #include "doodle.h"
+#include "phone.h"
 #include "pip.h"
 #include "shell.h"
 #include "theme.h"
@@ -291,9 +292,11 @@ static void paint(void)
     app.rev = rev, app.days = wx.have ? days_old() : 0;
     char t[96];
     if (!wx.have || app.days > 1) {
+        if (phone_missing(app.body, NEED_BT, ICON_WEATHER, "weather")) return; /* no forecast comes then */
         sky_draw(app.body, 2, SCR / 2, 150, 110);
-        lv_obj_t *l = text_at(th->small, th->dim,
-                              wx.have ? "прогноз устарел\nоткрой Пип на телефоне" : "нет прогноза\nоткрой Пип на телефоне\nи выбери город", 244);
+        lv_obj_t *l = th_text_at(app.body, th->small, th->dim, /* not text_at(): its capitals stop at 92 bytes */
+                              wx.have ? "прогноз устарел\nоткрой приложение «Пип»\nили панель брелока"
+                                      : "нет прогноза\nвыбери город в приложении\n«Пип» или в панели", -1, 244);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         return;
     }
@@ -315,7 +318,7 @@ static void paint(void)
         th_text_at(app.body, th->small, th->text, th_label(t), SCR / 2 - 80, 365);
     }
     fetched_line(t, sizeof t);
-    text_at(th->tiny, th_mute(), t, 408);
+    text_at(th->tiny, th->dim, t, 408);
     int n = town_count();
     for (int i = 0; n > 1 && i < n; i++) /* which town of them: swipe sideways */
         th_box(app.body, SCR / 2 - n * 9 + i * 18 + 4, 440, 10, 10, LV_RADIUS_CIRCLE, i == shown ? th->text : th->faint);

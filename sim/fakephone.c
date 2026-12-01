@@ -25,13 +25,14 @@ static const struct { const char *title, *artist; int dur; } tracks[] = {
 
 static struct {
     int link, note, track, shots;
+    bool app; /* the phone is the Android app, not an iPhone */
     uint32_t uid;
     bool playing, music;
     float pos, vol;
     uint32_t at;
     const char *last;
     int host;                          /* the fake computer: HOST_* */
-    int nexts, prevs, clicks, rclicks, mx, my, moves, scroll, drags, held; /* what the remote sent it */
+    int clicks, rclicks, mx, my, moves, scroll, drags, held; /* what the remote sent it */
     const char *media;                 /* the last media key */
 } fp = {.vol = 0.5f, .last = ""};
 
@@ -72,9 +73,7 @@ static void on_command(int cmd, uint32_t uid)
 static void on_host(int what, int dx, int dy)
 {
     static const char *media[] = {"play_pause", "track_next", "track_prev", "vol_up", "vol_down"};
-    if (what == HOST_NEXT) fp.nexts++;
-    else if (what == HOST_PREV) fp.prevs++;
-    else if (what == HOST_CLICK) fp.clicks++;
+    if (what == HOST_CLICK) fp.clicks++;
     else if (what == HOST_RIGHT) fp.rclicks++;
     else if (what == HOST_DOWN) fp.drags++, fp.held = 1;
     else if (what == HOST_UP) fp.held = 0;
@@ -85,16 +84,22 @@ static void on_host(int what, int dx, int dy)
 
 static void bt_query(phone_bt_t *s) /* the Bluetooth page: the pretend phone and computer */
 {
-    s->n = 0, s->bonds = 2, s->advertising = true;
-    if (fp.link == PHONE_ON) s->peer[s->n++] = (phone_peer_t){.role = PEER_PHONE, .rssi = -52, .secs = 754, .encrypted = true, .bonded = true, .ready = true, .ancs = true, .ams = true, .cts = true};
-    if (fp.host == HOST_ON) s->peer[s->n++] = (phone_peer_t){.role = PEER_COMPUTER, .rssi = -61, .secs = 120, .encrypted = true, .bonded = true};
+    s->n = 0;
+    snprintf(s->name, sizeof s->name, "Pip");
+    if (fp.link == PHONE_ON) s->peer[s->n++] = (phone_peer_t){.role = fp.app ? PEER_APP : PEER_PHONE, .encrypted = true, .ready = true, .ancs = true};
+    if (fp.host == HOST_ON) s->peer[s->n++] = (phone_peer_t){.role = PEER_COMPUTER, .encrypted = true};
 }
-static void bt_act(int what) { fp.last = what == BT_RECONNECT_PHONE ? "bt reconnect" : "bt forget"; }
+static void bt_act(int what)
+{
+    if (what == BT_FORGET_ALL) { fp.last = "bt forget"; return; }
+    if (what == BT_OFF) fake_phone('L', 0), fake_host(0); /* the radio off: every link goes */
+}
 
 void fake_phone_init(void) { phone_on_command(on_command), phone_on_host(on_host), phone_on_bt(bt_query, bt_act); }
 
 void fake_host(int arg) /* X0 gone, X1 a computer asks to pair (the code on screen), X2 a paired one is back */
 {
+    if (arg && !phone_bt_on()) return; /* nobody can reach a radio that is off */
     fp.host = arg == 1 ? HOST_PAIRING : arg == 2 ? HOST_ON : HOST_OFF;
     phone_host(fp.host, 135790);
 }
@@ -102,8 +107,8 @@ void fake_host(int arg) /* X0 gone, X1 a computer asks to pair (the code on scre
 const char *fake_host_report(void)
 {
     static char s[200];
-    snprintf(s, sizeof s, "host=%s nexts=%d prevs=%d clicks=%d rclicks=%d mx=%d my=%d scroll=%d media=%s drags=%d held=%d",
-             fp.host == HOST_ON ? "on" : fp.host == HOST_PAIRING ? "pairing" : "off", fp.nexts, fp.prevs, fp.clicks, fp.rclicks, fp.mx, fp.my,
+    snprintf(s, sizeof s, "host=%s clicks=%d rclicks=%d mx=%d my=%d scroll=%d media=%s drags=%d held=%d",
+             fp.host == HOST_ON ? "on" : fp.host == HOST_PAIRING ? "pairing" : "off", fp.clicks, fp.rclicks, fp.mx, fp.my,
              fp.scroll, fp.media ? fp.media : "-", fp.drags, fp.held);
     return s;
 }
@@ -113,7 +118,9 @@ int fake_phone_shots(void) { return fp.shots; }
 void fake_phone(char kind, int arg)
 {
     if (kind == 'L') {
-        fp.link = arg == 1 ? PHONE_PAIRING : arg == 2 ? PHONE_ON : PHONE_OFF;
+        if (arg && !phone_bt_on()) return;
+        fp.app = arg == 3;
+        fp.link = arg == 1 ? PHONE_PAIRING : arg >= 2 ? PHONE_ON : PHONE_OFF;
         phone_link(fp.link, 482913);
         if (fp.link == PHONE_ON) phone_volume(fp.vol), send_track();
     } else if (fp.link != PHONE_ON) {
@@ -234,6 +241,7 @@ void fake_friend_tick(float dt)
     friend_self(self_id);
     biba_far_tick(dt);
     friend_listen(&every, &window);
+    if (!phone_bt_on()) every = 0; /* the radio off: Pip hears nothing */
     ff.since += dt * 1000;
     if (!every || ff.since < every) return;
     ff.since = 0;
@@ -260,27 +268,44 @@ const char *fake_friend_report(void)
     return r;
 }
 
-/* ---------- «Спросить»: the phone hears the recording and answers a second later ---------- */
-static struct { int bytes, samples; bool on; } fv = {.on = true};
+/* ---------- «Спросить»: the phone hears the recording a second later, the AI answers two after that ---------- */
+static struct { int bytes, samples, mode; } fv = {.mode = 1}; /* mode: see fake_voice_phone */
+
+static void fake_later(lv_timer_cb_t cb, int ms) { lv_timer_set_repeat_count(lv_timer_create(cb, ms, NULL), 1); }
+
+static void fake_answer(lv_timer_t *t)
+{
+    (void)t;
+    if (fv.mode == 3) { ask_line("error нет интернета на телефоне"); return; }
+    if (fv.mode == 5) { ask_line("error на сегодня твои вопросы кончились"); return; }
+    ask_line("part Погоду я отсюда не вижу: интернета у меня нет. ");
+    ask_line("part Загляни в «Погоду» в меню, там всё есть.");
+    if (fv.mode == 4) {
+        ask_line("part  А ещё лучше посмотри в окно: если люди под зонтами, бери зонт и ты, а если в шортах, ");
+        ask_line("part то и тебе можно. Я бы сходил с тобой, только положи меня в карман поглубже, чтобы не промок.");
+    }
+    ask_line("done");
+}
 
 static void fake_heard(lv_timer_t *t)
 {
     (void)t;
-    ask_heard("привет, Пип, какая завтра погода");
+    if (fv.mode != 2) ask_line("think");
+    ask_line("heard привет, Пип, какая завтра погода");
+    if (fv.mode != 2 && fv.mode != 6) fake_later(fake_answer, 2000);
 }
 
 static bool fake_voice(const uint8_t *adpcm, int bytes, int samples)
 {
     (void)adpcm;
-    if (!fv.on) return false;
+    if (!fv.mode) return false;
     fv.bytes = bytes, fv.samples = samples;
-    lv_timer_t *t = lv_timer_create(fake_heard, 1000, NULL);
-    lv_timer_set_repeat_count(t, 1);
+    fake_later(fake_heard, 1000);
     return true;
 }
 
 void fake_voice_init(void) { ask_on_send(fake_voice); }
-void fake_voice_phone(bool on) { fv.on = on; }
+void fake_voice_phone(int mode) { fv.mode = mode; }
 const char *fake_voice_report(void)
 {
     static char r[40];

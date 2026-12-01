@@ -80,6 +80,7 @@ static void advertise(void);
 static void friend_seen(const struct ble_gap_disc_desc *d);
 static void step(void);
 static void key(uint8_t bits);
+static uint16_t keys_to(void);
 static void host_take(uint16_t conn);
 static uint16_t pair_conn = BLE_HS_CONN_HANDLE_NONE; /* the connection the numeric comparison is for */
 
@@ -89,7 +90,7 @@ static void ui(void (*fn)(void *), void *arg) /* run UI code under the LVGL lock
     fn(arg);
     ui_unlock();
 }
-static void ui_link_off(void *a) { (void)a; phone_link(PHONE_OFF, 0); }
+static void ui_link_off(void *a) { (void)a; phone_link(ble_app_here() ? PHONE_ON : PHONE_OFF, 0); } /* the app may stand in */
 static void ui_link_on(void *a) { (void)a; phone_link(PHONE_ON, 0); }
 static void ui_link_pair(void *a) { phone_link(PHONE_PAIRING, *(uint32_t *)a); }
 
@@ -593,10 +594,11 @@ static const struct ble_gatt_svc_def services[] = {
 
 static void key(uint8_t bits) /* press, then release */
 {
-    if (!b.connected || !report_handle) return;
+    uint16_t c = keys_to();
+    if (c == BLE_HS_CONN_HANDLE_NONE || !report_handle) return;
     uint8_t up = 0;
-    ble_gatts_notify_custom(b.conn, report_handle, ble_hs_mbuf_from_flat(&bits, 1));
-    ble_gatts_notify_custom(b.conn, report_handle, ble_hs_mbuf_from_flat(&up, 1));
+    ble_gatts_notify_custom(c, report_handle, ble_hs_mbuf_from_flat(&bits, 1));
+    ble_gatts_notify_custom(c, report_handle, ble_hs_mbuf_from_flat(&up, 1));
 }
 
 /* ---------- the computer: the remote's pages, pointer and scroll, the music app's media keys ---------- */
@@ -643,14 +645,6 @@ static void mouse(int buttons, int dx, int dy, int wheel)
     host_report(mouse_handle, r, 4);
 }
 
-static void press_key(uint8_t usage) /* a keyboard key, down and up */
-{
-    uint8_t r[8] = {0, 0, usage};
-    host_report(keys_handle, r, 8);
-    r[2] = 0;
-    host_report(keys_handle, r, 8);
-}
-
 static void press_media(uint16_t usage) /* a media key, down and up */
 {
     uint8_t r[2] = {usage & 255, usage >> 8};
@@ -671,8 +665,6 @@ static void host_cmd(int what, int dx, int dy) /* from the UI: the remote and th
 {
     if (host_conn == BLE_HS_CONN_HANDLE_NONE || !mouse_handle) return;
     switch (what) {
-    case HOST_NEXT: press_key(0x4E); break; /* Page Down: the next slide in Keynote, PowerPoint, Google Slides, a PDF, a page */
-    case HOST_PREV: press_key(0x4B); break; /* Page Up */
     case HOST_CLICK: mouse(1, 0, 0, 0), mouse(0, 0, 0, 0); break;
     case HOST_RIGHT: mouse(2, 0, 0, 0), mouse(0, 0, 0, 0); break;
     case HOST_DOWN: held = 1, mouse(held, 0, 0, 0); break; /* a drag: every move below carries the button */
@@ -695,13 +687,12 @@ static void host_cmd(int what, int dx, int dy) /* from the UI: the remote and th
     }
 }
 
-/* ---------- the debug link: tools/pipdebug.html in Chrome (Web Bluetooth), next to the iPhone ----------
+/* ---------- the debug link: docs/debug.html in Chrome (Web Bluetooth), the panel, the Android app ----------
    A second connection. Who is who: one that writes to the debug service within 4 s of connecting is the debug
    page; otherwise it is the phone (or the phone is already here, so it is the page). */
 static uint16_t dbg_conn = BLE_HS_CONN_HANDLE_NONE, pending = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t pending2 = BLE_HS_CONN_HANDLE_NONE; /* came while the phone was here: the debug page or a computer */
 static int64_t dbg_last; /* when the debug page last wrote (a page on the phone's own link pings while open) */
-static int64_t since[8]; /* when each connection came (handles are small numbers), for the Bluetooth page */
 static struct ble_npl_callout claim;
 static void advertise(void);
 
@@ -866,6 +857,10 @@ void ble_relaxed(void)
     ble_gap_update_params(c, &p);
 }
 
+/* Whose camera the shutter's key goes to: the Android app's link while the app stands in for the phone (Android reads
+   our HID service over that same link), else the iPhone's. */
+static uint16_t keys_to(void) { return ble_app_here() ? dbg_conn : b.connected ? b.conn : BLE_HS_CONN_HANDLE_NONE; }
+
 bool ble_debug_on(void)
 {
     uint16_t c = dbg_conn;
@@ -900,7 +895,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     switch (e->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (e->connect.status) { advertise(); break; }
-        if (e->connect.conn_handle < 8) since[e->connect.conn_handle] = esp_timer_get_time(), kind[e->connect.conn_handle] = 0, guest[e->connect.conn_handle] = 0;
+        if (e->connect.conn_handle < 8) kind[e->connect.conn_handle] = 0, guest[e->connect.conn_handle] = 0;
         if (is_guest(e->connect.conn_handle)) { advertise(); break; } /* the app we know: it encrypts by itself */
         ble_gattc_read_by_uuid(e->connect.conn_handle, 1, 0xFFFF, BLE_UUID16_DECLARE(0x2A01), on_who_early, NULL);
         if (b.connected || pending != BLE_HS_CONN_HANDLE_NONE) { /* the debug page (it writes to us) or a computer */
@@ -1012,17 +1007,17 @@ static int gap_event(struct ble_gap_event *e, void *arg)
 
 /* As a keyboard (the HID service and the keyboard appearance) named Pip, which iOS lists in Settings -> Bluetooth;
    the scan response asks for ANCS. */
-/* ---------- the Bluetooth page (phone.c phone_bt_*): who is on which link, a reconnect, forgetting everyone ---------- */
+/* ---------- the Bluetooth switch and its page (phone.c phone_bt_*): who is on which link, forgetting everyone ---------- */
+static bool up, quiet, off; /* the host started; off the air: asleep in energy saving, or switched off in the settings */
+static void air(void);
+
 static void bt_peer(phone_bt_t *s, uint16_t c, int role)
 {
     struct ble_gap_conn_desc d;
     if (c == BLE_HS_CONN_HANDLE_NONE || s->n >= 5 || ble_gap_conn_find(c, &d)) return;
-    int8_t rssi = 0;
-    ble_gap_conn_rssi(c, &rssi);
     phone_peer_t *p = &s->peer[s->n++];
-    *p = (phone_peer_t){.role = role, .rssi = rssi, .secs = c < 8 ? (int)((esp_timer_get_time() - since[c]) / 1000000) : 0,
-                        .encrypted = d.sec_state.encrypted, .bonded = d.sec_state.bonded};
-    if (role == PEER_PHONE) p->ready = b.ready, p->ancs = b.ns && b.ds && b.cp, p->ams = b.eu && b.rc, p->cts = b.ct;
+    *p = (phone_peer_t){.role = role, .encrypted = d.sec_state.encrypted};
+    if (role == PEER_PHONE) p->ready = b.ready, p->ancs = b.ns && b.ds && b.cp;
 }
 
 static void bt_query(phone_bt_t *s)
@@ -1030,19 +1025,15 @@ static void bt_query(phone_bt_t *s)
     memset(s, 0, sizeof *s);
     bt_peer(s, b.conn, PEER_PHONE);
     bt_peer(s, host_conn, PEER_COMPUTER);
-    bt_peer(s, dbg_conn, PEER_DEBUG); /* may be the computer's own link: Chrome on the same Mac */
+    if (ble_app_here()) bt_peer(s, dbg_conn, PEER_APP);
     bt_peer(s, pending, PEER_UNKNOWN);
     bt_peer(s, pending2, PEER_UNKNOWN);
-    s->advertising = ble_gap_adv_active();
-    ble_store_util_count(BLE_STORE_OBJ_TYPE_OUR_SEC, &s->bonds);
+    snprintf(s->name, sizeof s->name, "%s", ble_name());
 }
 
 static void bt_act(int what)
 {
-    if (what == BT_RECONNECT_PHONE) { /* drop the phone's link: iOS comes straight back and everything is looked up anew */
-        if (b.connected) ble_gap_terminate(b.conn, BLE_ERR_REM_USER_CONN_TERM);
-        return;
-    }
+    if (what == BT_ON || what == BT_OFF) { off = what == BT_OFF, air(); return; }
     /* forget everyone: every link down, every bond, and who was a phone or a computer */
     const uint16_t cs[] = {b.conn, host_conn, dbg_conn, pending, pending2};
     for (unsigned i = 0; i < sizeof cs / sizeof cs[0]; i++)
@@ -1053,8 +1044,6 @@ static void bt_act(int what)
     if (nvs_open("keypet", NVS_READWRITE, &h) == ESP_OK) nvs_erase_key(h, "hosts"), nvs_erase_key(h, "phones"), nvs_erase_key(h, "apps"), nvs_commit(h), nvs_close(h);
     ESP_LOGI(TAG, "forgot every bonded device");
 }
-
-static bool up, quiet; /* the host started; asleep in energy saving: off the air */
 
 /* The name phones and computers list. At most 18 bytes (18 Latin letters, 9 Cyrillic): the advertising packet holds it
    beside the flags, HID and the appearance, 31 bytes in all. */
@@ -1124,7 +1113,7 @@ static int rsp_build(uint8_t *rsp) /* asking for ANCS (iOS shows the pairing for
 static void friend_aired(void) /* the LVGL task, from friend.c: the marker changed */
 {
     fmark_n = friend_air(fmark);
-    if (!up || quiet) return;
+    if (!up || quiet || off) return;
     uint8_t rsp[31];
     ble_gap_adv_rsp_set_data(rsp, rsp_build(rsp));
 }
@@ -1156,7 +1145,7 @@ static void listen_tick(struct ble_npl_event *ev) /* each second: is a listen du
     ui_unlock();
     int64_t now = esp_timer_get_time() / 1000;
     if (every && listen_burst > window) window = listen_burst;
-    if (every && up && !quiet && !ota_active() && (now - listened_at >= every || listen_burst) && !ble_gap_disc_active()) {
+    if (every && up && !quiet && !off && !ota_active() && (now - listened_at >= every || listen_burst) && !ble_gap_disc_active()) {
         struct ble_gap_disc_params p = {.itvl = 96, .window = 96}; /* 60 ms of 60 ms: all ears for the whole listen; active */
         int rc = ble_gap_disc(b.own_addr, window, &p, gap_event, NULL);
         if (rc) ESP_LOGW(TAG, "listening failed: %d", rc);
@@ -1165,15 +1154,14 @@ static void listen_tick(struct ble_npl_event *ev) /* each second: is a listen du
     ble_npl_callout_reset(&listen_co, ble_npl_time_ms_to_ticks32(every && every < 1000 ? (uint32_t)every : 1000));
 }
 
-void ble_quiet(bool q)
+static void air(void) /* back on the air, or off it with every link down, as quiet and off say */
 {
     if (!up) return;
-    quiet = q;
-    if (!q) {
+    if (!quiet && !off) {
         advertise();
         listen_burst = 1000; /* a longer listen at once: is the friend here? */
         ble_npl_callout_reset(&listen_co, 1);
-        ESP_LOGI(TAG, "awake: advertising again");
+        ESP_LOGI(TAG, "advertising again");
         return;
     }
     ble_gap_disc_cancel();
@@ -1181,12 +1169,18 @@ void ble_quiet(bool q)
     const uint16_t cs[] = {b.conn, host_conn, dbg_conn, pending, pending2}; /* the iPhone reconnects by itself when we are back */
     for (unsigned i = 0; i < sizeof cs / sizeof cs[0]; i++)
         if (cs[i] != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(cs[i], BLE_ERR_REM_USER_CONN_TERM);
-    ESP_LOGI(TAG, "asleep: Bluetooth off the air");
+    ESP_LOGI(TAG, "off the air: %s", off ? "switched off" : "asleep");
+}
+
+void ble_quiet(bool q)
+{
+    quiet = q;
+    air();
 }
 
 static void advertise(void)
 {
-    if (quiet) return; /* a link that just went down would call us back on air */
+    if (quiet || off) return; /* a link that just went down would call us back on air */
     uint8_t adv[31] = {2, 0x01, 0x06,       /* flags: general discoverable, LE only */
                        3, 0x03, 0x12, 0x18, /* services: HID */
                        3, 0x19, 0xC1, 0x03}; /* appearance: keyboard */
@@ -1294,6 +1288,7 @@ void ble_start(void)
     phone_on_bt(bt_query, bt_act);
     phone_on_host(host_cmd);
     hosts_load(); /* the computers we know */
+    off = !phone_bt_on(); /* left switched off last time */
     nimble_port_freertos_init(host_task);
     up = true;
 }

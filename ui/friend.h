@@ -46,7 +46,9 @@ void friend_far_heard(const uint8_t *m); /* the friend's marker (FRIEND_MARKER b
 void friend_on_save(void (*save)(const void *data, size_t size));
 void friend_restore(const void *data, size_t size);
 void friend_forget(void);
+bool friend_line(char *t, size_t size); /* the Bluetooth page: who the friend is and whether it is heard (true) */
 const char *friend_name(void); /* "" until introduced */
+const char *friend_off(void);  /* why the other one cannot be reached: Bluetooth or «Друг рядом» off; NULL: it can */
 
 /* ---------- the app, named after the friend ---------- */
 extern char friend_label[24]; /* «Друг» until they are introduced */

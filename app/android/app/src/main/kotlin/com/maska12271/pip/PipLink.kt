@@ -93,6 +93,26 @@ object PipLink {
         set(state)
     }
 
+    /** Pip's own settings as its "@C" says them; null until it does. */
+    @Volatile var settings: Map<String, Any>? = null
+        private set
+    /** What Pip shows of notifications: 0 all, 1 hidden until opened, 2 off; null unknown. */
+    @Volatile var privacy: Int? = null
+        private set
+
+    /** One setting, as the web panel sends it ("bright 60", "feat 3 0", "btname Boba"); Pip's answer confirms it. */
+    fun setting(line: String) {
+        if (state != "on") return
+        send(line)
+        send("config")
+    }
+
+    private fun privacyIs(p: Int) {
+        val was = privacy
+        privacy = p
+        if (was == 2 && p != 2) main.post { PipNotifications.sendAll() } // what came while they were off
+    }
+
     // ---- the battery log: "bat" -> "@B seq uptime mv percent flags lit" a row a minute, then "@B end" ----
     private var logRows: MutableList<List<Int>>? = null
     private var logDone: ((List<List<Int>>?) -> Unit)? = null
@@ -141,6 +161,7 @@ object PipLink {
         if (s != "on") { pipBattery = -1; pipCharging = false }
         state = s
         if (s != "on") night = null // whose it was: unknown until a Pip says so again
+        if (s != "on") { settings = null; privacy = null }
         main.post { watchers.forEach { it() } }
     }
 
@@ -274,6 +295,15 @@ object PipLink {
                 (c.opt("far") as? String)?.let { code -> app?.let { PipFar.fromPip(it, code, farFriend) } }
                 val n = c.optJSONArray("night")
                 night = n?.let { listOf(it.getInt(0), it.getInt(1), it.getInt(2)) }
+                if (c.has("bright")) {
+                    val feat = c.optJSONArray("feat")
+                    settings = mapOf(
+                        "btname" to c.optString("btname"), "power" to c.optInt("power"), "bright" to c.optInt("bright"),
+                        "eco" to (c.optInt("eco") != 0), "privacy" to c.optInt("privacy"),
+                        "feat" to List(feat?.length() ?: 0) { feat!!.optInt(it) != 0 },
+                    )
+                    privacyIs(c.optInt("privacy"))
+                }
                 set(state)
             } catch (_: JSONException) {}
             return
@@ -285,6 +315,7 @@ object PipLink {
         when (p[1]) {
             "far" -> p.getOrNull(2)?.let { PipFar.marker(it) }
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
+            "privacy" -> p.getOrNull(2)?.toIntOrNull()?.let { privacyIs(it); send("config") }
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { PipList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> PipList.send(ctx) // its ticks are in: now the list
             "find_phone" -> { PipRing.start(ctx); send("findack") }

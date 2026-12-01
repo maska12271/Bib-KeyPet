@@ -1,6 +1,8 @@
-/* «Спросить»: see ask.h. A finger held on the screen records; let go, and the recording goes to the phone. */
+/* «Спросить»: see ask.h. A finger held on the screen records; let go, and the recording goes to the phone. Pip thinks
+   until the question and the answer come back; they are read by dragging, and a finger held still asks again. */
 #include "ask.h"
 #include "mic.h"
+#include "doodle.h"
 #include "phone.h"
 #include "pip.h"
 #include "shell.h"
@@ -12,21 +14,30 @@
 
 #define SCR 466
 #define MIN_SAMPLES (ASK_RATE * 4 / 10) /* shorter is a tap, not a question */
-#define WAIT_MS 30000                   /* the phone has this long to answer */
+#define WAIT_MS 30000                   /* the phone has this long to understand */
+#define THINK_MS 40000                  /* and then to bring the answer */
+#define ANSWER_BYTES 2048               /* 2 KB and up goes to PSRAM */
 #define CIRCLE 220
+#define EYES 240                        /* the thinking face */
+#define TEXT_W 340
 
-enum { A_IDLE, A_REC, A_WAIT, A_HEARD, A_ERROR };
-static const char *const state_name[] = {"idle", "rec", "wait", "heard", "error"};
+enum { A_IDLE, A_REC, A_WAIT, A_THINK, A_HEARD, A_ANSWER, A_ERROR };
+static const char *const state_name[] = {"idle", "rec", "wait", "think", "heard", "answer", "error"};
 
 static struct {
     bool (*send)(const uint8_t *, int, int);
-    lv_obj_t *scr, *circle, *inside, *title, *text, *hint, *level;
+    lv_obj_t *scr, *circle, *inside, *title, *hint, *level;
+    lv_obj_t *eyes, *asked;                /* while waiting: the thinking face, the question under it */
+    lv_obj_t *box, *q, *a, *again;         /* the question and the answer, scrolled */
+    lv_draw_buf_t *pic[2];                 /* the thinking face looks one way, then another */
     lv_timer_t *t;
     int16_t *pcm;    /* the recording, while the app is open */
     uint8_t *adpcm;  /* what was sent: kept, the host may still be sending it after the app closed */
-    int state, samples;
+    int state, before, samples;
+    bool from_box, coming; /* recording began on the text; an answer will follow the question */
     uint32_t since;
-    char said[320];
+    char said[320], why[160];
+    char *answer;
 } ak;
 
 /* ---------- IMA ADPCM: 4 bits a sample, a step size that follows the signal ---------- */
@@ -69,26 +80,82 @@ static void normalize(int16_t *s, int n) /* the voice up to about -2 dBFS at its
 }
 
 /* ---------- the screen ---------- */
+static bool waiting(void) { return ak.state == A_WAIT || ak.state == A_THINK; }
+static bool reading(void) { return ak.state >= A_HEARD; }
+
+static void quoted(lv_obj_t *label, const char *text)
+{
+    char s[340];
+    snprintf(s, sizeof s, "«%s»", text);
+    lv_label_set_text(label, s);
+}
+
+/* the question (dim) and what came of it: in the middle if they are short, from near the top if not */
+static void lay_out(void)
+{
+    bool q = ak.state != A_HEARD && *ak.said;
+    lv_obj_set_flag(ak.q, LV_OBJ_FLAG_HIDDEN, !q);
+    if (q) quoted(ak.q, ak.said);
+    if (ak.state == A_HEARD) quoted(ak.a, ak.said);
+    else lv_label_set_text(ak.a, ak.state == A_ANSWER ? ak.answer : ak.why);
+    lv_obj_set_style_text_color(ak.a, lv_color_hex(ak.state == A_ERROR && !q ? th->dim : th->text), 0);
+    lv_obj_set_style_pad_top(ak.box, 0, 0);
+    lv_obj_update_layout(ak.box);
+    int h = lv_obj_get_height(ak.a) + (q ? lv_obj_get_height(ak.q) + 20 : 0);
+    int top = (SCR - h) / 2 - 10;
+    lv_obj_set_style_pad_top(ak.box, top < 76 ? 76 : top, 0);
+    lv_obj_set_style_margin_top(ak.again, 0, 0);
+    lv_obj_update_layout(ak.box);
+    int y = lv_obj_get_y(ak.again);
+    if (y + lv_obj_get_height(ak.again) > 420 && y < SCR) /* the round edge would slice it: below the screen then */
+        lv_obj_set_style_margin_top(ak.again, SCR - y, 0), lv_obj_update_layout(ak.box);
+    lv_obj_scroll_to_y(ak.box, 0, LV_ANIM_OFF);
+}
+
 static void paint(void)
 {
     if (!ak.scr) return;
-    bool rec = ak.state == A_REC, shown = ak.state == A_HEARD || ak.state == A_ERROR;
-    lv_obj_set_flag(ak.circle, LV_OBJ_FLAG_HIDDEN, shown);
-    lv_obj_set_flag(ak.text, LV_OBJ_FLAG_HIDDEN, !shown);
+    bool rec = ak.state == A_REC, circle = rec || ak.state == A_IDLE, held = rec && ak.from_box;
+    lv_obj_set_flag(ak.title, LV_OBJ_FLAG_HIDDEN, !circle);
+    lv_obj_set_flag(ak.circle, LV_OBJ_FLAG_HIDDEN, !circle);
     lv_obj_set_flag(ak.level, LV_OBJ_FLAG_HIDDEN, !rec);
-    lv_obj_set_style_bg_color(ak.circle, lv_color_hex(rec ? (TH_TERMINAL ? th->text : th->accent) : th->panel), 0);
+    lv_obj_set_style_bg_color(ak.circle, lv_color_hex(rec ? (th->accent) : th->panel), 0);
     lv_obj_set_style_text_color(ak.inside, lv_color_hex(rec ? th->bg : th->text), 0);
     char t[48];
     if (rec) snprintf(t, sizeof t, "0:%02d", ak.samples / ASK_RATE);
-    lv_label_set_text(ak.inside, th_label(rec ? t : ak.state == A_WAIT ? "слушаю…" : "держи\nи говори"));
-    if (shown) {
-        char s[340];
-        if (ak.state == A_HEARD) snprintf(s, sizeof s, "«%s»", ak.said);
-        else snprintf(s, sizeof s, "%s", ak.said);
-        lv_label_set_text(ak.text, s);
-        lv_obj_set_style_text_color(ak.text, lv_color_hex(ak.state == A_ERROR ? th->dim : th->text), 0);
+    lv_label_set_text(ak.inside, th_label(rec ? t : "держи\nи говори"));
+
+    if (ak.eyes) lv_obj_set_flag(ak.eyes, LV_OBJ_FLAG_HIDDEN, !waiting());
+    lv_obj_set_flag(ak.asked, LV_OBJ_FLAG_HIDDEN, ak.state != A_THINK);
+    if (ak.state == A_THINK) quoted(ak.asked, ak.said);
+
+    /* the text stays under the finger that began a new question on it, so that it gets the release */
+    lv_obj_set_flag(ak.box, LV_OBJ_FLAG_HIDDEN, !reading() && !held);
+    lv_obj_set_flag(ak.box, LV_OBJ_FLAG_SCROLLABLE, !held);
+    lv_obj_set_flag(ak.a, LV_OBJ_FLAG_HIDDEN, held);
+    lv_obj_set_flag(ak.again, LV_OBJ_FLAG_HIDDEN, held);
+    if (held) lv_obj_add_flag(ak.q, LV_OBJ_FLAG_HIDDEN);
+    if (reading()) lay_out();
+
+    lv_label_set_text(ak.hint, th_label(rec ? "отпусти — отправлю" : ak.state == A_WAIT ? "слушаю…"
+                                        : ak.state == A_THINK ? "думаю…" : ""));
+}
+
+/* looking up to one side, then the other, while waiting; made on the LVGL task (the face renderer), kept while the app is open */
+static void think_face(void)
+{
+    lv_color_format_t cf = lv_display_get_color_format(NULL) == LV_COLOR_FORMAT_RGB565_SWAPPED ? LV_COLOR_FORMAT_RGB565_SWAPPED
+                                                                                               : LV_COLOR_FORMAT_RGB565;
+    for (int i = 0; i < 2; i++) {
+        if (ak.pic[i]) continue;
+        ak.pic[i] = lv_draw_buf_create(EYES, EYES, cf, 0);
+        if (ak.pic[i]) pip_portrait_look(PIP_CURIOUS, (uint16_t *)ak.pic[i]->data, EYES, i ? 0.45f : -0.45f, -0.45f);
     }
-    lv_label_set_text(ak.hint, th_label(shown ? "держи палец: ещё вопрос" : rec ? "отпусти — отправлю" : ""));
+    if (ak.eyes || !ak.pic[0] || !ak.pic[1]) return;
+    ak.eyes = lv_image_create(ak.scr);
+    lv_image_set_src(ak.eyes, ak.pic[0]);
+    lv_obj_set_pos(ak.eyes, SCR / 2 - EYES / 2, 30);
+    lv_obj_move_background(ak.eyes);
 }
 
 static void finish(void) /* the finger lifted, or the time is up: off it goes */
@@ -96,22 +163,32 @@ static void finish(void) /* the finger lifted, or the time is up: off it goes */
     mic_record(NULL, 0);
     int n = ak.samples & ~1;
     if (n < MIN_SAMPLES) {
-        ak.state = A_IDLE;
+        ak.state = ak.before; /* back to what was there */
         paint();
-        lv_label_set_text(ak.hint, th_label("держи палец, пока говоришь"));
+        if (ak.state == A_IDLE) lv_label_set_text(ak.hint, th_label("держи, пока говоришь"));
         return;
     }
     normalize(ak.pcm, n);
     if (!ak.adpcm) ak.adpcm = lv_malloc(ASK_RATE * ASK_MAX_S / 2);
     if (!ak.adpcm) return;
     ask_adpcm(ak.pcm, n, ak.adpcm);
+    ak.said[0] = 0, ak.answer[0] = 0, ak.coming = false;
     if (!ak.send || !ak.send(ak.adpcm, n / 2, n)) {
         ak.state = A_ERROR;
-        snprintf(ak.said, sizeof ak.said, "нужен телефон с приложением «Пип»");
+        snprintf(ak.why, sizeof ak.why, "нужен телефон с приложением «Пип»");
     } else {
+        think_face();
         ak.state = A_WAIT, ak.since = lv_tick_get();
         voice_say(VOICE_HM);
     }
+    paint();
+}
+
+static void fail(const char *why)
+{
+    ak.state = A_ERROR;
+    snprintf(ak.why, sizeof ak.why, "%s", why);
+    phone_drawable_only(ak.why);
     paint();
 }
 
@@ -129,17 +206,23 @@ static void tick(lv_timer_t *t)
             snprintf(s, sizeof s, "0:%02d", ak.samples / ASK_RATE);
             lv_label_set_text(ak.inside, s);
         }
-    } else if (ak.state == A_WAIT && lv_tick_elaps(ak.since) > WAIT_MS) {
-        ak.state = A_ERROR;
-        snprintf(ak.said, sizeof ak.said, "телефон не ответил");
-        paint();
+        return;
+    }
+    if (!waiting()) return;
+    if (lv_tick_elaps(ak.since) > (ak.state == A_WAIT ? WAIT_MS : THINK_MS)) {
+        fail(ak.state == A_WAIT ? "телефон не ответил" : "ответ не пришёл");
+    } else if (ak.eyes) {
+        const void *look = ak.pic[(lv_tick_get() / 900) & 1];
+        if (lv_image_get_src(ak.eyes) != look) lv_image_set_src(ak.eyes, look);
     }
 }
 
 static void touch(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_PRESSED && ak.state != A_REC && ak.state != A_WAIT && ak.pcm) {
+    bool on_box = lv_event_get_current_target(e) == ak.box; /* on the text a drag scrolls: only a held finger asks */
+    if (code == (on_box ? LV_EVENT_LONG_PRESSED : LV_EVENT_PRESSED) && ak.state != A_REC && !waiting() && ak.pcm && ak.answer) {
+        ak.before = ak.state, ak.from_box = on_box;
         ak.state = A_REC, ak.samples = 0;
         mic_record(ak.pcm, ASK_RATE * ASK_MAX_S);
         lv_obj_set_width(ak.level, 4);
@@ -150,44 +233,87 @@ static void touch(lv_event_t *e)
     }
 }
 
-void ask_on_send(bool (*send)(const uint8_t *, int, int)) { ak.send = send; }
-
-static void answered(int state, const char *text)
+static void listen_touch(lv_obj_t *o)
 {
-    if (ak.state != A_WAIT) return; /* nobody is waiting for it any more */
-    snprintf(ak.said, sizeof ak.said, "%s", text);
-    phone_drawable_only(ak.said);
-    ak.state = state;
-    if (state == A_HEARD) voice_say(VOICE_HAPPY);
-    paint();
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
+    lv_obj_add_event_cb(o, touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(o, touch, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(o, touch, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(o, touch, LV_EVENT_PRESS_LOST, NULL);
 }
 
-void ask_heard(const char *text) { answered(A_HEARD, *text ? text : "…"); }
-void ask_error(const char *why) { answered(A_ERROR, why); }
+void ask_on_send(bool (*send)(const uint8_t *, int, int)) { ak.send = send; }
+
+void ask_line(const char *line)
+{
+    if (!ak.scr || !waiting()) return; /* nobody is waiting for it any more */
+    if (!strcmp(line, "think")) {
+        ak.coming = true;
+    } else if (!strncmp(line, "heard ", 6) && ak.state == A_WAIT) {
+        snprintf(ak.said, sizeof ak.said, "%s", line[6] ? line + 6 : "…");
+        phone_drawable_only(ak.said);
+        ak.state = ak.coming ? A_THINK : A_HEARD, ak.since = lv_tick_get();
+        if (!ak.coming) voice_say(VOICE_HAPPY);
+        paint();
+    } else if (!strncmp(line, "part ", 5) && ak.state == A_THINK) {
+        size_t have = strlen(ak.answer), n = strlen(line + 5);
+        if (have + n < ANSWER_BYTES) memcpy(ak.answer + have, line + 5, n + 1); /* whole pieces only */
+        ak.since = lv_tick_get();
+    } else if (!strcmp(line, "done") && ak.state == A_THINK) {
+        phone_drawable_only(ak.answer); /* whole, not by pieces: it would eat the spaces between them */
+        if (!*ak.answer) {
+            fail("ответ пустой");
+            return;
+        }
+        ak.state = A_ANSWER;
+        voice_say(VOICE_HAPPY);
+        paint();
+    } else if (!strncmp(line, "error ", 6)) {
+        fail(line + 6);
+    }
+}
 
 void ask_open(lv_obj_t *scr)
 {
+    if (phone_missing(scr, NEED_APP, ICON_ASK, "ask")) return;
     ak.scr = scr;
     ak.state = A_IDLE, ak.samples = 0;
     if (!ak.pcm) ak.pcm = lv_malloc(ASK_RATE * ASK_MAX_S * sizeof *ak.pcm); /* 256 KB: PSRAM on the board */
+    if (!ak.answer) ak.answer = lv_malloc(ANSWER_BYTES);
+    if (ak.answer) ak.answer[0] = 0;
     ak.title = th_text_at(scr, th->small, th->dim, "спросить", -1, 40);
     ak.circle = th_box(scr, SCR / 2 - CIRCLE / 2, SCR / 2 - CIRCLE / 2 - 10, CIRCLE, CIRCLE, LV_RADIUS_CIRCLE, th->panel);
     lv_obj_remove_flag(ak.circle, LV_OBJ_FLAG_CLICKABLE);
     ak.inside = th_text(ak.circle, th->body, th->text, "");
     lv_obj_set_style_text_align(ak.inside, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(ak.inside);
-    ak.level = th_box(scr, SCR / 2 - 90, 352, 4, 8, 4, TH_TERMINAL ? th->text : th->accent);
+    ak.level = th_box(scr, SCR / 2 - 90, 352, 4, 8, 4, th->accent);
     lv_obj_remove_flag(ak.level, LV_OBJ_FLAG_CLICKABLE);
-    ak.text = th_text(scr, th->body, th->text, "");
-    lv_obj_set_width(ak.text, 330);
-    lv_label_set_long_mode(ak.text, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(ak.text, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(ak.text, LV_ALIGN_CENTER, 0, -10);
+    ak.asked = th_text(scr, th->body, th->dim, "");
+    lv_obj_set_size(ak.asked, TEXT_W, 3 * lv_font_get_line_height(th->body));
+    lv_label_set_long_mode(ak.asked, LV_LABEL_LONG_DOT);
+    lv_obj_align(ak.asked, LV_ALIGN_TOP_MID, 0, 250);
     ak.hint = th_text_at(scr, th->tiny, th->dim, "", -1, 384);
-    lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
-    lv_obj_add_event_cb(scr, touch, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(scr, touch, LV_EVENT_RELEASED, NULL);
-    lv_obj_add_event_cb(scr, touch, LV_EVENT_PRESS_LOST, NULL);
+
+    ak.box = lv_obj_create(scr);
+    lv_obj_remove_style_all(ak.box);
+    lv_obj_set_size(ak.box, SCR, SCR);
+    lv_obj_set_flex_flow(ak.box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(ak.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(ak.box, 20, 0);
+    lv_obj_set_style_pad_bottom(ak.box, 76, 0);
+    lv_obj_set_scroll_dir(ak.box, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(ak.box, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_t **labels[] = {&ak.q, &ak.a};
+    for (int i = 0; i < 2; i++) {
+        *labels[i] = th_text(ak.box, !i && th->mid ? th->mid : th->body, i ? th->text : th->dim, "");
+        lv_obj_set_width(*labels[i], TEXT_W);
+        lv_label_set_long_mode(*labels[i], LV_LABEL_LONG_WRAP);
+    }
+    ak.again = th_text(ak.box, th->tiny, th->dim, "держи палец: ещё вопрос");
+
+    listen_touch(scr);
+    listen_touch(ak.box);
     ak.t = lv_timer_create(tick, 100, NULL);
     paint();
 }
@@ -196,8 +322,12 @@ void ask_close(void)
 {
     mic_record(NULL, 0);
     if (ak.t) lv_timer_delete(ak.t), ak.t = NULL;
+    if (ak.eyes) lv_obj_delete(ak.eyes), ak.eyes = NULL; /* the screen may still be sliding away: not from freed pixels */
+    for (int i = 0; i < 2; i++)
+        if (ak.pic[i]) lv_draw_buf_destroy(ak.pic[i]), ak.pic[i] = NULL;
     lv_free(ak.pcm), ak.pcm = NULL;
-    if (ak.state == A_REC) ak.state = A_IDLE;
+    lv_free(ak.answer), ak.answer = NULL;
+    ak.state = A_IDLE;
     ak.scr = NULL;
 }
 
@@ -205,13 +335,15 @@ bool ask_button(int id) { return id == PIP_BTN_PWR; } /* top: nothing (a key can
 
 const char *ask_report(void)
 {
-    static char r[96];
+    static char r[128];
     char t[40];
-    snprintf(t, sizeof t, "%.36s", ak.said);
+    snprintf(t, sizeof t, "%.36s", ak.state == A_ERROR ? ak.why : ak.said);
     for (int k = (int)strlen(t); k > 0 && ((unsigned char)t[k - 1] & 0xC0) == 0x80;) t[--k] = 0; /* whole letters */
     if (*t && ((unsigned char)t[strlen(t) - 1] & 0xC0) == 0xC0) t[strlen(t) - 1] = 0;
     for (char *c = t; *c; c++)
         if (*c == ' ') *c = '_';
-    snprintf(r, sizeof r, "%s:%d:%s", state_name[ak.state], ak.samples, *t ? t : "-");
+    /* "reply": the answer's bytes and how far the text is scrolled */
+    snprintf(r, sizeof r, "%s:%d:%s reply=%d@%d", state_name[ak.state], ak.samples, *t ? t : "-",
+             ak.state == A_ANSWER ? (int)strlen(ak.answer) : 0, ak.scr && reading() ? (int)lv_obj_get_scroll_y(ak.box) : 0);
     return r;
 }

@@ -149,6 +149,14 @@ static void report(void) /* once a second: who is listening, and what they need 
 {
     bool usb = usb_serial_jtag_is_connected(), ble = ble_debug_on();
     if (!ble) ble_full = false, ble_bat = -2;
+    static int privacy_told = -1; /* changed on Pip: the app keeps notifications back while they are off */
+    if (!ble) privacy_told = -1;
+    else if (phone_privacy() != privacy_told) {
+        char s[24];
+        privacy_told = phone_privacy();
+        snprintf(s, sizeof s, "@A privacy %d\n", privacy_told);
+        put(s);
+    }
     if (usb || (ble && ble_full)) status(usb, ble && ble_full);
     if (ble && !ble_full) {
         bool ch;
@@ -326,7 +334,7 @@ void weather_load(void)
 
 /* «Спросить»: a recording for the phone. The app hands it over (LVGL task); this task sends it as lines:
    "@V begin <samples> <rate> <bytes>", "@V d <base64>" (90 bytes each), "@V end". The phone answers
-   "ask heard <text>" or "ask error <why>". */
+   with "ask ..." lines (ui/ask.h). */
 static const uint8_t *volatile voice_data;
 static volatile int voice_bytes, voice_samples;
 
@@ -393,8 +401,8 @@ static bool app_line(char *line)
         for (int i = n < 0 ? 0 : n; i < WEATHER_TOWNS; i++) weather_keep(i, NULL);
         return true;
     }
-    if (!strncmp(line, "ask heard ", 10) || !strncmp(line, "ask error ", 10)) { /* «Спросить»: the phone's answer */
-        ui_lock(), line[4] == 'h' ? ask_heard(line + 10) : ask_error(line + 10), ui_unlock();
+    if (!strncmp(line, "ask ", 4)) { /* «Спросить»: what the phone heard and what came of it (ask.h) */
+        ui_lock(), ask_line(line + 4), ui_unlock();
         return true;
     }
     if (!strncmp(line, "far ", 4)) { /* the friend far away: "far on <it is there 0|1>", "far off", "far <marker, hex>" */

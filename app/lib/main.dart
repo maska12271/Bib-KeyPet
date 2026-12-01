@@ -2,6 +2,7 @@
 // so it keeps going with the screen closed; this screen picks the keychain, asks for the permissions and shows how
 // it is going. Channels: "pip/link" (methods), "pip/events" (status, keychains found, Pip's lines).
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -58,6 +59,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
   final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список»: [{name, items}], also ticked on Pip
+  final pip = ValueNotifier<Map<String, dynamic>?>(null); // Pip's own settings, null while it has not said
   String? offeredApp; // versions already offered in a window since the app was opened
   String? offeredPip;
   bool asking = false;
@@ -69,8 +71,14 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     sub = _events.receiveBroadcastStream().listen(_event, onError: (_) => setState(() => supported = false));
     _call('status').then((s) {
-      if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+      if (s is Map) _status(s);
     });
+  }
+
+  void _status(Map<dynamic, dynamic> s) {
+    setState(() => st = Map<String, dynamic>.from(s));
+    final p = st['pip'];
+    pip.value = p is Map ? Map<String, dynamic>.from(p) : null;
   }
 
   @override
@@ -94,7 +102,7 @@ class _HomePageState extends State<HomePage> {
     final m = Map<String, dynamic>.from(e as Map);
     switch (m['type']) {
       case 'status':
-        setState(() => st = m);
+        _status(m);
         _offerLater();
       case 'update':
         setState(() => up = m);
@@ -445,10 +453,10 @@ class _HomePageState extends State<HomePage> {
                 if (scanning) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
               ]),
               const SizedBox(height: 6),
-              const Text('Пип называется так, как его назвали в панели (Boba, Biba…) или «Pip».',
+              const Text('Пип называется так, как его назвали (Boba, Biba…) или «Pip».',
                   style: TextStyle(color: Colors.white60)),
               const SizedBox(height: 12),
-              if (list.isEmpty && !scanning) const Text('Никого не нашлось. Брелок рядом и не спит?'),
+              if (list.isEmpty && !scanning) const Text('Никого не нашлось. Брелок рядом, не спит, и Bluetooth на нём включён?'),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 360),
                 child: ListView(shrinkWrap: true, children: [
@@ -461,11 +469,19 @@ class _HomePageState extends State<HomePage> {
                       onTap: () async {
                         Navigator.pop(ctx);
                         final s = await _call('choose', {'address': d['address'], 'name': d['name']});
-                        if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+                        if (s is Map) _status(s);
                       },
                     ),
                 ]),
               ),
+              if (st['name'] != null)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _forget();
+                  },
+                  child: Text('Забыть ${st['name']}'),
+                ),
             ]),
           ),
         );
@@ -473,6 +489,26 @@ class _HomePageState extends State<HomePage> {
     );
     sheetSet = null;
     _call('stopScan');
+  }
+
+  Future<void> _forget() async {
+    final name = st['name'];
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _panel,
+        title: Text('Забыть $name?'),
+        content: const Text('Приложение перестанет с ним связываться. Чтобы убрать и пару, забудь брелок ещё и в настройках '
+            'Bluetooth телефона.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Забыть')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final s = await _call('forget');
+    if (s is Map) _status(s);
   }
 
   @override
@@ -556,8 +592,8 @@ class _HomePageState extends State<HomePage> {
                 child: Text(state == 'pairing'
                     ? 'Сверь 6 цифр: на брелоке и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
                         'брелока и «Создать пару» здесь.'
-                    : 'Забудь брелок в настройках Bluetooth телефона, а на брелоке в приложении Bluetooth нажми «забыть '
-                        'всё», потом выбери его здесь снова.'),
+                    : 'Забудь брелок в настройках Bluetooth телефона. На брелоке: свайп вниз по Пипу, подержи кнопку Bluetooth '
+                        'и нажми «забыть всё». Потом выбери его здесь снова.'),
               ),
             ),
           _Section(title: 'Разрешения', children: [
@@ -590,6 +626,16 @@ class _HomePageState extends State<HomePage> {
               onTap: () => _call('battery'),
             ),
           ]),
+          if (st['askBuilt'] == true)
+            _Section(title: 'Спросить', children: [
+              _AskPassword(
+                saved: st['askSet'] == true,
+                save: (p) async {
+                  final s = await _call('askPassword', {'password': p});
+                  if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+                },
+              ),
+            ]),
           if (name != null)
             _Section(title: 'Батарея брелока', children: [
               Row(children: [
@@ -615,7 +661,7 @@ class _HomePageState extends State<HomePage> {
               },
               title: const Text('Показывать на Пипе'),
               subtitle: const Text('Прочитанное на Пипе убирается и с телефона. Что видно на экране брелока, '
-                  'решает его настройка приватности.', style: TextStyle(color: Colors.white54)),
+                  'выбирается в «Настройках брелока».', style: TextStyle(color: Colors.white54)),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -631,6 +677,20 @@ class _HomePageState extends State<HomePage> {
               },
             ),
           ]),
+          if (name != null)
+            _Section(title: 'Настройки брелока', children: [
+              Row(children: [
+                const Expanded(
+                  child: Text('Яркость, сон, имя, приватность уведомлений и то, что Пип замечает.',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.push(
+                      context, MaterialPageRoute(builder: (_) => _PipPage(call: _call, pip: pip, name: name))),
+                  child: const Text('Открыть'),
+                ),
+              ]),
+            ]),
           _Section(title: 'Список', children: [
             Row(children: [
               Expanded(
@@ -655,6 +715,214 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+/// What Pip notices, as the web panel lists it: the feature's number (ui/pip.h PIP_F_*), its name, what it does.
+const _features = [
+  (0, 'Тряска', 'встряхнёшь — закружится голова'),
+  (1, 'Подуть', 'подуешь в микрофон — зажмурится'),
+  (2, 'Сон экраном вниз', 'положишь экраном вниз — уснёт и погасит экран'),
+  (3, 'Звук', 'Пип пищит, мурчит и ворчит'),
+  (4, 'Зарядка = еда', 'на зарядке радуется и наедается'),
+  (6, 'Громкие звуки', 'хлопок рядом его пугает'),
+  (7, 'Друг рядом', 'замечает второго Пипа и получает от него чувства'),
+];
+
+/// Pip's own settings, kept on the keychain: the same ones the web panel has.
+class _PipPage extends StatefulWidget {
+  const _PipPage({required this.call, required this.pip, required this.name});
+  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
+  final ValueNotifier<Map<String, dynamic>?> pip;
+  final String name;
+
+  @override
+  State<_PipPage> createState() => _PipPageState();
+}
+
+class _PipPageState extends State<_PipPage> {
+  double? dragged; // the brightness under the finger
+  final btName = TextEditingController();
+  String? named; // the name the field was last filled with
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pip.addListener(_named);
+    _named();
+  }
+
+  /// Pip's name into the field, when it is a new one: what is being typed is not written over otherwise.
+  void _named() {
+    final name = widget.pip.value?['btname'] as String?;
+    if (name != null && name != named) btName.text = named = name;
+  }
+
+  @override
+  void dispose() {
+    widget.pip.removeListener(_named);
+    btName.dispose();
+    super.dispose();
+  }
+
+  void _set(String line) => widget.call('pipSetting', {'line': line});
+
+  void _rename() {
+    var name = btName.text.replaceAll(RegExp(r'["\\|\n\r]'), '').trim();
+    if (name.isEmpty) name = 'Pip';
+    while (utf8.encode(name).length > 18) {
+      name = String.fromCharCodes(name.runes.take(name.runes.length - 1)); // whole letters
+    }
+    FocusScope.of(context).unfocus();
+    btName.text = name;
+    _set('btname $name');
+  }
+
+  Widget _pick(String label, int value, Map<int, String> choices, void Function(int) pick) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(color: Colors.white70)),
+          DropdownButton<int>(
+            isExpanded: true,
+            value: choices.containsKey(value) ? value : null,
+            items: [for (final c in choices.entries) DropdownMenuItem(value: c.key, child: Text(c.value))],
+            onChanged: (v) => v == null ? null : pick(v),
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('Настройки ${widget.name}'), backgroundColor: _bg),
+        body: ValueListenableBuilder<Map<String, dynamic>?>(
+          valueListenable: widget.pip,
+          builder: (_, p, __) {
+            if (p == null) {
+              return const Center(
+                  child: Padding(padding: EdgeInsets.all(24), child: Text('Настраивается, когда брелок на связи.')));
+            }
+            final bright = dragged ?? (p['bright'] as num).toDouble().clamp(10, 100);
+            final feat = (p['feat'] as List?) ?? const [];
+            return ListView(padding: const EdgeInsets.all(18), children: [
+              _Section(title: 'Экран и батарея', children: [
+                Text('Яркость: ${bright.round()}%', style: const TextStyle(color: Colors.white70)),
+                Slider(
+                  value: bright.toDouble(),
+                  min: 10,
+                  max: 100,
+                  divisions: 18,
+                  onChanged: (v) => setState(() => dragged = v),
+                  onChangeEnd: (v) async {
+                    await widget.call('pipSetting', {'line': 'bright ${v.round()}'});
+                    if (mounted) setState(() => dragged = null);
+                  },
+                ),
+                _pick('Засыпать, если Пипа не трогать', (p['power'] as num).toInt(), const {
+                  15: 'через 15 секунд',
+                  30: 'через 30 секунд',
+                  60: 'через 1 минуту',
+                  120: 'через 2 минуты',
+                  300: 'через 5 минут',
+                  0: 'никогда (батарея сядет быстро)',
+                }, (v) => _set('power $v')),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: p['eco'] == true,
+                  onChanged: (v) => _set('eco ${v ? 1 : 0}'),
+                  title: const Text('Энергосбережение'),
+                  subtitle: const Text('Плавности меньше, микрофон выключен, во сне выключается Bluetooth.',
+                      style: TextStyle(color: Colors.white54)),
+                ),
+              ]),
+              _Section(title: 'Уведомления', children: [
+                _pick('Что видно на экране брелока', (p['privacy'] as num).toInt(), const {
+                  1: 'Скрыто: текст — когда откроешь',
+                  0: 'Открыто: всё сразу',
+                  2: 'Выключены: не отправлять на Пипа',
+                }, (v) => _set('privacy $v')),
+                const Text('Коды, пароли и банки брелок не сохраняет ни в каком режиме.',
+                    style: TextStyle(color: Colors.white38, fontSize: 12)),
+              ]),
+              _Section(title: 'Имя в Bluetooth', children: [
+                Row(children: [
+                  Expanded(child: TextField(controller: btName, onSubmitted: (_) => _rename())),
+                  TextButton(onPressed: _rename, child: const Text('Сохранить')),
+                ]),
+                const Text('До 18 латинских букв или 9 русских.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+              ]),
+              _Section(title: 'Что Пип замечает', children: [
+                for (final (i, title, note) in _features)
+                  if (i < feat.length)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: feat[i] == true,
+                      onChanged: (v) => _set('feat $i ${v ? 1 : 0}'),
+                      title: Text(title),
+                      subtitle: Text(note, style: const TextStyle(color: Colors.white54)),
+                    ),
+              ]),
+            ]);
+          },
+        ),
+      );
+}
+
+/// «Спросить»: the password that lets this phone ask the AI; typed once, kept on the phone.
+class _AskPassword extends StatefulWidget {
+  const _AskPassword({required this.saved, required this.save});
+  final bool saved;
+  final Future<void> Function(String) save;
+
+  @override
+  State<_AskPassword> createState() => _AskPasswordState();
+}
+
+class _AskPasswordState extends State<_AskPassword> {
+  final field = TextEditingController();
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final p = field.text.trim();
+    if (p.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    await widget.save(p);
+    field.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Зажми палец на Пипе в «Спросить», задай простой вопрос, и он ответит. '
+            'Вопрос текстом уходит в Claude (Anthropic) через сервер в Cloudflare. До 20 вопросов в день. '
+            'После перезагрузки телефона открой это приложение один раз.',
+            style: TextStyle(color: Colors.white70)),
+        const SizedBox(height: 8),
+        if (widget.saved)
+          Row(children: [
+            const Icon(Icons.check_circle, color: _good),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Пароль сохранён')),
+            TextButton(onPressed: () => widget.save(''), child: const Text('Убрать')),
+          ])
+        else
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: field,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                onSubmitted: (_) => _save(),
+                decoration: const InputDecoration(labelText: 'Пароль для ответов'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(onPressed: _save, child: const Text('Сохранить')),
+          ]),
+      ]);
 }
 
 class _CityDialog extends StatefulWidget {

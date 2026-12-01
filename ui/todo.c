@@ -1,4 +1,5 @@
 #include "todo.h"
+#include "doodle.h"
 #include "phone.h"
 #include "pip.h"
 #include "shell.h"
@@ -159,7 +160,7 @@ static void rows_draw(lv_event_t *e)
         if (y + ROW_H <= 0 || y >= SCR) continue;
         lv_draw_rect_dsc_t box;
         lv_draw_rect_dsc_init(&box);
-        box.radius = TH_TERMINAL ? 0 : 9;
+        box.radius = 9;
         box.bg_color = lv_color_hex(th->accent), box.bg_opa = it->done ? LV_OPA_COVER : LV_OPA_TRANSP;
         box.border_color = lv_color_hex(it->done ? th->accent : th->dim), box.border_width = 3;
         lv_area_t b = {c.x1 + 6, y + (ROW_H - BOX) / 2, c.x1 + 6 + BOX - 1, y + (ROW_H - BOX) / 2 + BOX - 1};
@@ -173,7 +174,7 @@ static void rows_draw(lv_event_t *e)
             l.p1 = l.p2, l.p2 = (lv_point_precise_t){b.x1 + 23, b.y1 + 9};
             lv_draw_line(layer, &l);
         }
-        const lv_font_t *font = th->mid ? th->mid : th->small;
+        const lv_font_t *font = th->mid;
         lv_draw_label_dsc_t d;
         lv_draw_label_dsc_init(&d);
         d.font = font, d.color = lv_color_hex(it->done ? th->dim : th->text), d.text = th_label(it->text), d.text_local = 1;
@@ -219,6 +220,10 @@ static void paint(void)
     lv_obj_clean(td.scr);
     int done, all;
     tally(&done, &all);
+    if (!all && list_count() <= 1 && phone_missing(td.scr, NEED_BT, ICON_LIST, "list")) { /* nothing here, nothing comes */
+        td.rows = td.count = NULL;
+        return;
+    }
     lv_obj_t *list = lv_obj_create(td.scr);
     lv_obj_remove_style_all(list);
     lv_obj_set_size(list, LIST_W, SCR);
@@ -237,11 +242,11 @@ static void paint(void)
     lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
     lv_obj_set_height(head, lv_font_get_line_height(th->small));
     lv_obj_align(head, LV_ALIGN_TOP_MID, 0, 42);
-    td.count = th_text(td.rows, th->tiny, th_mute(), "");
+    td.count = th_text(td.rows, th->tiny, th->dim, "");
     lv_obj_align(td.count, LV_ALIGN_TOP_MID, 0, 74);
     counted();
     if (!all) {
-        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label("пусто\nдобавь в приложении\n«Пип» на телефоне"));
+        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label("пусто\nдобавь в приложении\n«Пип» или в панели"));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 180);
     }

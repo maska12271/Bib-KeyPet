@@ -24,7 +24,7 @@ When adding a `ui/*.c` file, add it to both `sim/CMakeLists.txt` (`set(UI ...)`)
 ```
 cmake -S sim -B build -G Ninja && cmake --build build          # pipsim + face_test/voice_test/pet_test
 python3 sim/check.py                                           # the smoke suite (must stay all "ok")
-./build/pipsim --out out/x.png --secs 1.5 --events "0.05:H1 0.3:oclock 0.6:B"   # one scenario; events listed at the top of sim/main.c
+./build/pipsim --out out/x.png --secs 1.5 --events "0.3:oclock 0.6:B"   # one scenario; events listed at the top of sim/main.c
 emcmake cmake -S sim -B build-web -G Ninja && cmake --build build-web       # web sim -> sim/web/pip.{js,wasm}
 python3 sim/serve.py                                           # web sim on :8466 (also .claude/launch.json "keypet-sim")
 
@@ -33,11 +33,11 @@ python firmware/serlog.py 20 [--reset]   # just the log (needs the IDF env: . ~/
 tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or the page's Bluetooth button in Chrome)
 ```
 
-- A single check is just a pipsim run: the last stdout line is `status: mood=… reaction=… screen=… theme=…`;
-  `sim/check.py` is a list of such runs with asserts. Theme in events: `H1` Приборка (default), `H3` Диагностика.
+- A single check is just a pipsim run: the last stdout line is `status: mood=… reaction=… screen=…`;
+  `sim/check.py` is a list of such runs with asserts.
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
-- Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/publish.py` (the public firmware for the panel:
+- Generators: `tools/fonts.sh` (the UI's fonts from assets/fonts), `tools/publish.py` (the public firmware for the panel:
   `docs/firmware/firmware.js` and `docs/latest.json`, from `firmware/build`; see Releases below).
 
 ## The panel (what end users get)
@@ -57,7 +57,8 @@ light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluet
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
 The device's own settings (apps.c `qs_*`, a phone-like control centre pulled down from Pip's face, `.panel` in
 `apps[]`, not in the menu) change brightness and volume (NVS `vol`) by sliders, eco, the sleep timer, Pip's voice
-(`PIP_F_VOICE`) and do-not-disturb (notification privacy off);
+(`PIP_F_VOICE`), do-not-disturb (notification privacy off) and Bluetooth (`phone_set_bt`, NVS `bt`: off, ble.c drops
+every link and neither advertises nor listens, the cable still works; the button held opens the `bt` page);
 it reaches the host through `apps_settings_host()` (main.c, and a pretend one in sim/main.c: `bright= vol= sleep= saves=`
 in the pipsim status). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
 night mode's 20 % (`apps_night`, NVS `night`/`nfrom`/`nto`, debug `night 1 23 7`: dim, `voice_mute`, `phone_hush`);
@@ -86,33 +87,32 @@ renders black and prints `display=0`); turning it over or any button wakes it (t
 (none of these three is in the menu, nor are the torch and «где телефон», which are buttons on the panel). Pages brought from Pip's face go back to
 him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Pip. `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
-list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,
-QMI8658 on the board, event `g` in pipsim) while it is open. The maze's physics is plain C in `ui/maze.c`
-(`maze_test` checks it). Menu styles: list wheel (Приборка/Диагностика), honeycomb and
-carousel (themes hidden today). List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
+list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g; the QMI8658's gyroscope is left
+off on the board) while it is open. The maze's physics is plain C in `ui/maze.c`
+(`maze_test` checks it). The menu is a list wheel.
+List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
 text live, it costs ~45 ms a frame on the board.
 
 **Pocket lock** (`shell_lock`, a panel button): a see-through layer on `lv_layer_sys` takes every touch; buttons only
 raise it; a press that starts on its circle and holds 1.5 s opens. `pip_lock`: no wake or keep-alive from motion or
 resting touches, the screen sleeps after 6 s. Not kept across a restart.
 
-**Themes** (`ui/theme.c`): `th->…` colours/fonts; `TH_TERMINAL` (Диагностика) draws with a cell kit
-(`th_cells`, `th_header` with cursor, `th_plate`), the other themes must not show those terminal elements.
-The board always runs Приборка (nothing picks or saves a theme);
-the other themes are reachable only in the simulators (`H<n>`).
+**Look** (`ui/theme.c`): one, «Приборка»; `th->…` colours and fonts, `th_*` helpers for the pages (capitals by `th_label`,
+which stops at 92 bytes; `th_text` does not).
 
 **iPhone** (`ui/phone.c` UI model ↔ `firmware/main/ble.c`, `sim/fakephone.c` in the sim): NimBLE peripheral
 advertising as a HID keyboard "Pip"; ANCS notifications/calls, AMS music, CTS time, HID volume-up = camera shutter.
 Three connections: the phone, the debug page (whoever writes the debug service within 4 s is the page) and a computer
 (it bonds without ANCS/AMS; known computers' addresses are kept in NVS). The computer gets a second HID service,
 appended last so the iPhone's cached handles stay valid: mouse + keyboard + media keys, but its report map holds the
-keyboard only for the computer's connection (iOS hides its on-screen keyboard if it sees one). Remote app, two ways picked at its top:
-touchpad (default): the finger moves the pointer, a stroke round the rim = wheel, bottom = right click (`HOST_RIGHT`),
-held = leave; «указка»: top = Page Down, bottom tap = Page Up, bottom held + tilt = wheel (`WHEEL_SIGN` assumes macOS
-natural scrolling), a finger held + the gyroscope = pointer. A tap = click in both. The music app sends media keys to the computer when one is connected
+keyboard only for the computer's connection (iOS hides its on-screen keyboard if it sees one). Remote app, a
+touchpad: the finger moves the pointer, a stroke round the rim = wheel (`WHEEL_SIGN` assumes macOS natural scrolling),
+a tap = click, top button = right click (`HOST_RIGHT`), bottom = back. The music app sends media keys to the computer when one is connected
 (a tap switches to the iPhone). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
+A page that cannot work shows `phone_missing()` instead (Bluetooth off, no phone, or no Android app: «Спросить» and
+«Где телефон» need the app, told from an iPhone by `PEER_APP`; pipsim `L2` an iPhone, `L3` the app).
 In the sim the computer is `fakephone.c` too (event `X0/1/2`, `B<s>` holds the bottom key; the status ends with
-`host=… nexts=… prevs=… clicks=… mx=… my=… scroll=… media=…`).
+`host=… clicks=… mx=… my=… scroll=… media=…`).
 
 **Board display port** (firmware/main/main.c): own LVGL port, DIRECT mode into one PSRAM frame buffer
 (RGB565_SWAPPED), flush waits for the panel's TE pulse and streams dirty rows in 8 KB DMA chunks at 80 MHz QSPI;
@@ -127,7 +127,7 @@ what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after vis
 computer there); over Bluetooth a short `{bat,ch}` every 30 s unless the page sends `status full`, `@H` mood history
 (a minute per row, a flash ring in the `storage` partition, survives reboots), text commands in
 (`mood`, `react`, `need`, `urge`, `set`, `rare`, `game`, `feat`, `demo`, `hist`, `open`, `btn`…); the knobs go out as
-`@K` lines then `@T`. A new branch of the tree needs its `why` text in tools/pipdebug.html and a check in sim/check.py.
+`@K` lines then `@T`. A new branch of the tree needs its `why` text in docs/debug.html and a check in sim/check.py.
 
 **Releases** (`tools/publish.py`): packs `docs/firmware/firmware.js` and `docs/latest.json` from the build; `--app`
 also records the built APK (arm64, signed with this computer's debug key - a copy in `backup/`) and prints the
@@ -150,6 +150,15 @@ volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-a
 **Lists** (`ui/todo.c`, `PipList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
 `list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Pip -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
 or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
+
+**«Спросить»** (`ui/ask.c`, `PipVoice.kt`, `PipAsk.kt`, `worker/`): a finger held records, Pip sends `@V` lines (debug.c),
+the phone's recognizer makes text, the app sends it to the Cloudflare Worker (it holds the Claude key; a password per
+person, daily limits; `worker/README.md`), and answers Pip `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
+or `ask error <why>` (ask.h; a line to Pip holds 399 bytes over Bluetooth, 199 over the cable). An app that never says
+`think` shows the question only. With the app closed the recognizer works only through a foreground service of the
+microphone's kind (`PipService`), which Android grants when it is started from the screen: after a phone restart, once
+the app is opened. On the answer a drag scrolls, a held finger asks again. pipsim `v0..v6`, status
+`ask=… reply=<bytes>@<scrolled>`; the Worker has `npm test`.
 
 **Boba and Biba** (`ui/friend.c`, protocol in friend.h): two Pips introduced once hear each other's 8-byte marker in
 the scan response (ble.c: short listens as `friend_listen` says, no connection). Magic `p` = presence (mood, a feeling,

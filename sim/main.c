@@ -14,13 +14,10 @@
                  F / G          feed / play
                  o<app>         open an app (clock, care, timer, torch, ball, notify, music, camera)
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
-                 Y              next menu style (honeycomb, carousel, list)
-                 H<n>           theme: 0 Тишина, 1 Приборка, 2 Apple, 3 Диагностика
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
                  R[name]        a rare card now (stoned or pinkeye; random without a name)
-                 L<0|1|2> N C<0|1> M<0|1>  the fake iPhone: link off/pairing/on, a notification, a call, music
+                 L<0..3> N C<0|1> M<0|1>  the fake phone: link off/pairing/iPhone/Android app, a notification, a call, music
                  X<0|1|2>       a fake computer for the remote: gone, asks to pair, paired and back
-                 g<gx>,<gy>,<gz> gyroscope, deg/s, device axes, held until changed
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
                  f<0|1>         «Найти Пипа» from the phone: stop / call
@@ -31,10 +28,12 @@
                                 feeling, is stroked, its mood, looks to be introduced (cold: an older Pip, no keys),
                                 the two were introduced before
                  I<mode>        notification privacy (PHONE_PRIV_*: what a banner may show)
+                 t<title>       a notification with this title (%XX bytes, so Russian gets through any shell)
                  qi<k> qa qd qm<v> qr<r>  a game with Biba: it asks (k: 0 noughts, 1 rock paper scissors, 2 sea
                                 battle), takes Pip's invitation, says no or leaves, moves, answers Pip's move
                  y<0|1|2>       the phones' relay for a far friend: none, up, Biba on it too
-                 v<0|1>         «Спросить»: the phone app there (1, the default) or not
+                 v<0..6>        «Спросить»: the phone app: 0 not there, 1 answers (default), 2 the text only (an app
+                                without the AI), 3 no internet, 4 a long answer, 5 the day's limit, 6 no answer
                  O<f>,<0|1>     switch one of the things he reacts to (PIP_F_*) off or on
    .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
 #include "fakephone.h"
@@ -44,7 +43,6 @@
 #include "phone.h"
 #include "pip.h"
 #include "shell.h"
-#include "theme.h"
 #include "voice.h"
 #include "weather.h"
 #include "todo.h"
@@ -63,7 +61,6 @@ static uint16_t fb[S * S];
 static uint8_t rgb[S * S * 3];
 static struct { bool down; int x, y; } ptr;
 static float acc[3] = {0, 1, 0}; /* held upright, screen facing you */
-static float gyro[3]; /* deg/s, held until changed */
 static float boot_hold; /* s until the held bottom key is let go */
 static bool shaking, walking;
 static float walk_g; /* W<g>: the bounce of a walk, 0.35 g if not given */
@@ -159,8 +156,6 @@ static void run_event(const char *ev)
         todo_end();
     }
     else if (ev[0] == 'E') pip_eco(atoi(ev + 1) != 0);
-    else if (ev[0] == 'Y') shell_set_menu_style((shell_menu_style() + 1) % 3);
-    else if (ev[0] == 'H') shell_set_theme(atoi(ev + 1));
     else if (ev[0] == 'r') apps_dice_roll(atoi(ev + 1));
     else if (ev[0] == 'w') { /* a forecast as the phone sends it: w1 a rainy day, w2 a snowy one */
         char s[420];
@@ -186,11 +181,22 @@ static void run_event(const char *ev)
         else fprintf(stderr, "no knob %s\n", name);
     }
     else if (ev[0] == 'a' && sscanf(ev + 1, "%f,%f,%f", &acc[0], &acc[1], &acc[2]) == 3) {}
-    else if (ev[0] == 'g' && sscanf(ev + 1, "%f,%f,%f", &gyro[0], &gyro[1], &gyro[2]) == 3) {}
     else if (ev[0] == 'X') fake_host(atoi(ev + 1));
     else if (strchr("beijczqy", ev[0])) fake_friend(ev[0], ev + 1);
-    else if (ev[0] == 'v') fake_voice_phone(atoi(ev + 1) != 0); /* v0: no phone app for «Спросить» */
+    else if (ev[0] == 'v') fake_voice_phone(atoi(ev + 1)); /* «Спросить»: the pretend phone */
     else if (ev[0] == 'I') phone_set_privacy(atoi(ev + 1)); /* notification privacy, PHONE_PRIV_* */
+    else if (ev[0] == 't') { /* a notification with a given title, to see what is kept secret */
+        static uint32_t uid = 900;
+        char title[48];
+        size_t n = 0;
+        unsigned byte;
+        for (const char *p = ev + 1; *p && n < sizeof title - 1; p++) {
+            if (*p == '%' && sscanf(p + 1, "%2x", &byte) == 1) title[n++] = (char)byte, p += 2;
+            else title[n++] = *p;
+        }
+        title[n] = 0;
+        phone_note(++uid, "App", title, "", 12, 0, false);
+    }
     else if (ev[0] == 'O' && strchr(ev, ',')) pip_feature(atoi(ev + 1), atoi(strchr(ev, ',') + 1) != 0); /* O7,0: no friend */
     else if ((ev[0] == 'd' || ev[0] == 'm') && sscanf(ev + 1, "%d,%d", &x, &y) == 2) {
         ptr.x = x;
@@ -282,7 +288,6 @@ int main(int argc, char **argv)
         float sx = shaking ? 2.5f * sinf(ts * 2 * 3.14159f * 7) : 0;
         float wy = walking ? (walk_g ? walk_g : 0.35f) * sinf(ts * 2 * 3.14159f * 1.8f) : 0; /* along gravity: held upright */
         shell_imu(acc[0] + sx, acc[1] + wy, acc[2], dt > 0 ? dt : 1.0f / fps);
-        shell_gyro(gyro[0], gyro[1], gyro[2], dt > 0 ? dt : 1.0f / fps);
         if (boot_hold > 0 && (boot_hold -= dt) <= 0) shell_button_up(PIP_BTN_BOOT);
         fake_friend_tick(dt);
         fake_mic(dt);
@@ -314,10 +319,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d ring=%s list=%s lock=%d %s %s %s xo=%s %s ask=%s %s\n",
-           in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s\n",
+           in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_find_state(), todo_report(), shell_locked(),
+           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
            fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report());
     return pclose(ff) ? 1 : 0;
 }

@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(status())
                 "permissions" -> { askPermissions(); result.success(null) }
                 "micPermission" -> { askMic(); result.success(null) }
+                "askPassword" -> { PipAsk.setPassword(this, call.argument<String>("password") ?: ""); result.success(status()) }
                 "notificationAccess" -> { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
                 "battery" -> { askBattery(); result.success(null) }
                 "scan" -> { scan(); result.success(null) }
@@ -102,6 +103,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "night" -> {
                     PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
+                    result.success(status())
+                }
+                "pipSetting" -> {
+                    val line = call.argument<String>("line") ?: ""
+                    if (line.startsWith("btname ") && PipLink.state == "on") {
+                        PipLink.prefs(this).edit().putString("name", line.substring(7)).apply()
+                    }
+                    PipLink.setting(line)
                     result.success(status())
                 }
                 "batteryLog" -> PipLink.batteryLog { result.success(it) }
@@ -154,6 +163,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         PipRing.stop(this, true) // the app is open: the phone is found
+        PipService.start(this) // on the screen now: the service may take the microphone's kind (PipService)
         emit(status()) // back from the settings: the permissions may have changed
         PipReleases.check(false)
         if (PipLink.state == "on") PipLink.send("config") // night mode may have been switched on Pip itself
@@ -185,8 +195,11 @@ class MainActivity : FlutterActivity() {
         "access" to notificationAccess(),
         "battery" to batteryFree(),
         "mic" to granted(Manifest.permission.RECORD_AUDIO),
+        "askBuilt" to PipAsk.built(),
+        "askSet" to PipAsk.hasPassword(this),
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
         "night" to PipLink.night,
+        "pip" to PipLink.settings,
         "farReady" to PipFar.code(this).isNotEmpty(),
         "farFriend" to PipLink.farFriend,
         "farState" to PipFar.state(),

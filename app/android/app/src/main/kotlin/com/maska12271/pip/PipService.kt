@@ -1,5 +1,6 @@
 package com.maska12271.pip
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -42,8 +44,7 @@ class PipService : Service() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Связь с брелоком", NotificationManager.IMPORTANCE_LOW))
         val n = notification()
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-            else startForeground(ID, n)
+            if (Build.VERSION.SDK_INT >= 29) foreground(n) else startForeground(ID, n)
         } catch (e: Exception) { // no Bluetooth permission yet: nothing to keep
             stopSelf()
             return START_NOT_STICKY
@@ -53,6 +54,23 @@ class PipService : Service() {
         main.removeCallbacks(weather)
         main.post(weather)
         return START_STICKY
+    }
+
+    /**
+     * «Спросить» with the app closed: Android lets an app in the background use speech recognition only through a
+     * service of the microphone's kind, and gives that only to one started while the app is on the screen. So it is
+     * asked for at every start, and done without if refused: after the phone restarts, until the app is opened once.
+     * The phone's own microphone is not recorded: the sound comes from Pip.
+     */
+    private fun foreground(n: Notification) {
+        val link = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (Build.VERSION.SDK_INT >= 30 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                startForeground(ID, n, link or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                return
+            } catch (_: Exception) {} // started from the background: not this time
+        }
+        startForeground(ID, n, link)
     }
 
     private val watch: () -> Unit = { getSystemService(NotificationManager::class.java).notify(ID, notification()) }

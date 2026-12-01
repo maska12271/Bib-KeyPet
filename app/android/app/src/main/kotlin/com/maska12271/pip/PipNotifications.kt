@@ -164,6 +164,7 @@ class PipNotifications : NotificationListenerService() {
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0 || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         saw(this, sbn.packageName)
         if (sbn.packageName in muted(this)) return
+        if (PipLink.privacy == 2) return // off on Pip: their words do not leave the phone
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
