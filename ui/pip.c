@@ -285,14 +285,13 @@ void pip_time(int64_t now, int tz_min)
     if (s.auto_mood) s.mood = pet_settle(&s.pet, tz_min);
 }
 
-/* the battery is his dinner: plugged in he cheers up and eats, a little every reading, until the charger goes */
+/* plugged in he cheers up (comfy while it lasts), but it is not food: he is fed by hand (care page, the app) */
 void pip_shake_ok(bool ok) { s.no_shakes = !ok; }
 void pip_wake_up(void) { s.intro = 0, s.open.x = 0, s.open.v = 0; }
 
 void pip_battery(int pct, bool charging)
 {
     if (charging && !s.bat_charging && s.bat_pct >= 0 && FEAT(PIP_F_BATTERY)) react(PIP_HAPPY, 4.0f, "charging");
-    if (charging && FEAT(PIP_F_BATTERY)) s.pet.food = fminf(1, s.pet.food + 0.005f);
     s.bat_pct = pct, s.bat_charging = charging;
 }
 

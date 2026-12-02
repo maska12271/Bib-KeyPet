@@ -148,6 +148,18 @@ Boba and Biba
 
 ## Planned
 
+- [ ] **Three languages: English, Estonian, Russian** (L)
+  - The app: a language setting in its own settings page, English by default (today everything is Russian).
+  - Pip: the same three; the app sends the chosen language to Pip (its texts, the menu, the apps, the notices).
+    Pip's fonts must carry Estonian letters (õ ä ö ü š ž: check `tools/fonts.sh`'s ranges) and the 92-byte
+    `th_label` limit must still fit the longest of the three.
+  - «Спросить»: the phone's recognizer listens in that language and the Worker answers in it (its `SYSTEM` prompt
+    gets the language; the answer stays drawable by Pip's fonts).
+  - The web panel and the release notes (`tools/notes.json`) in the three as well.
+- [x] **The app's new look**: built from the canvas «Pip app — new design» (Claude artifact): home with Pip, weather and
+  lists; one app settings page; the manual; light, dark or as the system. Left: the language choice (above), and the
+  design's font (Onest) is not bundled yet: the app uses the phone's own.
+
 - [ ] **More settings** (pick)
   - Pip's reactions: shake, blow, sleep face down, bangs, charging = food (today only on the web panel) (S)
   - Set the time and date by hand, for when there is no iPhone (M)

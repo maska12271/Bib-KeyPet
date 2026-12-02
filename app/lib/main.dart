@@ -14,33 +14,53 @@ const _events = EventChannel('pip/events');
 
 const _accent = Color(0xFFFF5A1F); // Pip's orange («Приборка»)
 const _good = Color(0xFF34C759);
-const _bg = Color(0xFF09090A);
-const _panel = Color(0xFF131315);
 
 void main() => runApp(const PipApp());
 
-class PipApp extends StatelessWidget {
+class PipApp extends StatefulWidget {
   const PipApp({super.key});
 
   @override
+  State<PipApp> createState() => _PipAppState();
+}
+
+class _PipAppState extends State<PipApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    appTheme.addListener(_restyle);
+  }
+
+  @override
+  void dispose() {
+    appTheme.removeListener(_restyle);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() => _restyle();
+
+  void _restyle() => setState(() {});
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Пип',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: _bg,
-        colorScheme: const ColorScheme.dark(primary: _accent, secondary: _accent, surface: _panel),
-        // the empty part of a bar: by default it is the secondary colour, the same orange as the filled part
-        progressIndicatorTheme: const ProgressIndicatorThemeData(linearTrackColor: Color(0xFF3A3A3E), linearMinHeight: 6),
-        cardTheme: CardThemeData(
-          color: _panel,
-          margin: const EdgeInsets.only(bottom: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        ),
-      ),
-      home: const HomePage(),
-    );
+    final system = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+    final pal = appTheme.value == 'dark' || (appTheme.value == 'system' && system) ? _darkPal : _lightPal;
+    if (!identical(pal, P)) {
+      P = pal;
+      // the palette is read while building: every widget is built again with it
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        void walk(Element e) {
+          e.markNeedsBuild();
+          e.visitChildren(walk);
+        }
+
+        if (mounted) (context as Element).visitChildren(walk);
+      });
+    }
+    return MaterialApp(title: 'Пип', debugShowCheckedModeBanner: false, theme: _theme(pal), home: const HomePage());
   }
 }
 
@@ -65,6 +85,13 @@ class _HomePageState extends State<HomePage> {
   bool asking = false;
   StreamSubscription? sub;
   void Function(void Function())? sheetSet; // the open picker's setState
+  final changes = ValueNotifier<int>(0); // the pages opened from here redraw by it
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    changes.value++;
+  }
 
   @override
   void initState() {
@@ -77,6 +104,8 @@ class _HomePageState extends State<HomePage> {
 
   void _status(Map<dynamic, dynamic> s) {
     setState(() => st = Map<String, dynamic>.from(s));
+    final theme = st['theme'];
+    if (theme is String && theme != appTheme.value) appTheme.value = theme;
     final p = st['pip'];
     pip.value = p is Map ? Map<String, dynamic>.from(p) : null;
   }
@@ -138,28 +167,28 @@ class _HomePageState extends State<HomePage> {
     final error = rel['error'] as String? ?? '';
     final waits = _appBusy; // installing the app closes it: Pip's update would break half-way
     return [
-      Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: const TextStyle(color: Colors.white70)),
+      Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: TextStyle(color: P.sub)),
       if (newest != null)
         Text(onPip != null && !offer ? 'Это последняя версия' : 'Последняя версия: $newest',
-            style: TextStyle(color: offer ? _accent : Colors.white54)),
+            style: TextStyle(color: offer ? _accent : P.sub)),
       if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onPip)),
       if (loading) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Скачиваю прошивку…')),
-      if (error.isNotEmpty) Text(error, style: const TextStyle(color: _accent)),
-      if (waits && !busy) const Text('Сначала обновится приложение.', style: TextStyle(color: Colors.white54)),
+      if (error.isNotEmpty) Text(error, style: TextStyle(color: P.accentText)),
+      if (waits && !busy) Text('Сначала обновится приложение.', style: TextStyle(color: P.sub)),
       if (offer && !busy && !loading)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: FilledButton(
               onPressed: state == 'on' && !waits ? () => _call('updatePip') : null, child: Text('Обновить Пипа до $newest')),
         ),
-      if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: const TextStyle(color: Colors.white38)),
+      if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: TextStyle(color: P.faint)),
       if (busy || stage == 'done') ...[
         const SizedBox(height: 10),
         _step('Передача на брелок', stage == 'starting' ? null : pct),
         const SizedBox(height: 10),
         _step('Установка на брелоке', stage == 'installing' || stage == 'done' ? inst : 0),
         const SizedBox(height: 6),
-        if (busy) const Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+        if (busy) Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: P.faint, fontSize: 12)),
       ],
       if (note.isNotEmpty)
         Padding(
@@ -179,38 +208,38 @@ class _HomePageState extends State<HomePage> {
 
   // the friend far away (PipFar): nothing to type, the two Pips swap a secret when introduced
   List<Widget> _farRows(String state) {
-    const dim = TextStyle(color: Colors.white54);
-    const how = 'на обоих брелоках открой «Друг», сложи их и нажми «Познакомить». Телефоны для этого не нужны.';
+    final dim = TextStyle(color: P.sub);
+    const how = 'на обоих Пипах открой «Друг», сложи их вместе и нажми «Познакомить».';
     if (st['farReady'] != true) {
-      if (state != 'on') return [const Text('Появится, когда брелок на связи.', style: dim)];
-      if (st['farCapable'] == false) return [const Text('Нужна новая прошивка брелока.', style: dim)];
+      if (state != 'on') return [Text('Появится, когда Пип на связи.', style: dim)];
+      if (st['farCapable'] == false) return [Text('Нужна новая прошивка Пипа.', style: dim)];
       return [
         Text(
           st['farFriend'] == true
-              ? 'Чтобы связь работала и издалека, познакомьте брелоки ещё раз: сначала «забыть» на обоих, потом $how'
-              : 'Чувства и игры, когда друг не рядом. Нужно один раз познакомить брелоки: $how',
-          style: const TextStyle(color: Colors.white70),
+              ? 'Чтобы играть и издалека, познакомьте Пипов заново: сначала «забыть» на обоих, потом $how'
+              : 'Чтобы обмениваться чувствами и играть, даже когда друга нет рядом, один раз познакомь Пипов: $how',
+          style: TextStyle(color: P.sub, height: 1.4),
         ),
       ];
     }
     final (text, color) = switch (st['farState'] as String? ?? 'off') {
       'peer' => ('друг в сети', _good),
-      'on' => ('на связи с сервером, друга пока нет', Colors.white54),
+      'on' => ('на связи с сервером, друга пока нет', P.sub),
       'connecting' => ('подключаюсь к серверу…', _accent),
-      _ => (state == 'on' ? 'не подключено' : 'заработает, когда брелок на связи', Colors.white54),
+      _ => (state == 'on' ? 'не подключено' : 'заработает, когда брелок на связи', P.sub),
     };
     return [
       Text(text, style: TextStyle(color: color, fontSize: 16)),
       const SizedBox(height: 6),
-      const Text('Когда друг не рядом, чувства и игры идут через интернет. Настраивать ничего не нужно.', style: dim),
+      Text('Когда друга нет рядом, чувства и игры идут через интернет.', style: dim),
     ];
   }
 
   List<Widget> _nightRows(String state) {
     final n = (st['night'] as List?)?.map((e) => (e as num).toInt()).toList();
     if (n == null) {
-      return [Text(state == 'on' ? 'Читаю настройку с брелока…' : 'Настраивается, когда брелок на связи.',
-          style: const TextStyle(color: Colors.white54))];
+      return [Text(state == 'on' ? 'Читаю настройку с Пипа…' : 'Настраивается, когда Пип на связи.',
+          style: TextStyle(color: P.sub))];
     }
     final on = n[0] != 0, from = n[1], to = n[2];
     Future<void> set(bool on, int from, int to) async {
@@ -220,7 +249,7 @@ class _HomePageState extends State<HomePage> {
 
     Widget hour(String label, int value, void Function(int) pick) => Expanded(
           child: Row(children: [
-            Text(label, style: const TextStyle(color: Colors.white70)),
+            Text(label, style: TextStyle(color: P.sub)),
             const SizedBox(width: 12),
             DropdownButton<int>(
               value: value,
@@ -239,15 +268,15 @@ class _HomePageState extends State<HomePage> {
         value: on,
         onChanged: (v) => set(v, from, to),
         title: const Text('Включать ночью'),
-        subtitle: const Text('Экран тусклый, звуки выключены, уведомления не всплывают, но сохраняются.',
-            style: TextStyle(color: Colors.white54)),
+        subtitle: Text('Экран тусклый, без звуков; уведомления не всплывают, но ждут тебя.',
+            style: TextStyle(color: P.sub)),
       ),
       Row(children: [
         hour('С', from, (h) => set(on, h, to)),
         hour('До', to, (h) => set(on, from, h)),
       ]),
       if (from == to)
-        const Text('Начало и конец совпадают: ночной режим не включится.', style: TextStyle(color: _accent, fontSize: 12)),
+        Text('Начало и конец совпадают: ночной режим не включится.', style: TextStyle(color: P.accentText, fontSize: 12)),
     ];
   }
 
@@ -311,7 +340,6 @@ class _HomePageState extends State<HomePage> {
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _panel,
         title: Text(title, style: const TextStyle(fontSize: 20)),
         content: SingleChildScrollView(child: _Notes(notes)),
         actions: [
@@ -322,18 +350,6 @@ class _HomePageState extends State<HomePage> {
     );
     asking = false;
     return go == true;
-  }
-
-  /// The lines on a card: each list and how many of its lines are left.
-  String _listsLine() {
-    final lists = todo.value;
-    if (lists.every((l) => (l['items'] as List).isEmpty) && lists.length < 2) {
-      return 'Дела или покупки: напиши здесь, отмечай на брелоке или тут.';
-    }
-    return [
-      for (final l in lists)
-        '${l['name']}: осталось ${(l['items'] as List).where((i) => (i as Map)['done'] != true).length} из ${(l['items'] as List).length}',
-    ].join('\n');
   }
 
   static bool _newer(String a, String b) {
@@ -354,8 +370,8 @@ class _HomePageState extends State<HomePage> {
       _Notes(_newerNotes(rel['appNotes'], rel['appVersion'] as String?)),
       const SizedBox(height: 8),
       if (stage == 'loading') _step('Скачиваю', (rel['appPercent'] as num?)?.toInt() ?? 0),
-      if (stage == 'installing') const Text('Подтверди установку в окне Android.', style: TextStyle(color: Colors.white70)),
-      if (note.isNotEmpty) Text(note, style: const TextStyle(color: _accent)),
+      if (stage == 'installing') Text('Подтверди установку в окне Android.', style: TextStyle(color: P.sub)),
+      if (note.isNotEmpty) Text(note, style: TextStyle(color: P.accentText)),
       if (stage != 'loading')
         Align(
           alignment: Alignment.centerRight,
@@ -369,7 +385,7 @@ class _HomePageState extends State<HomePage> {
   /// One step of the update: its name, the exact percentage, a bar (null: not started yet, still connecting).
   Widget _step(String name, int? pct) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text(name, style: const TextStyle(color: Colors.white70))),
+          Expanded(child: Text(name, style: TextStyle(color: P.sub))),
           Text('${pct ?? 0}%', style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
         ]),
         const SizedBox(height: 4),
@@ -400,7 +416,7 @@ class _HomePageState extends State<HomePage> {
     final cities = [for (final c in (st['cities'] as List?) ?? const []) Map<String, dynamic>.from(c as Map)];
     final error = st['weatherError'] as String?;
     return [
-      if (cities.isEmpty) const Text('Выбери город, и Пип покажет погоду', style: TextStyle(color: Colors.white54)),
+      if (cities.isEmpty) Text('Выбери город, и Пип покажет погоду.', style: TextStyle(color: P.sub)),
       for (final (i, c) in cities.indexed)
         Row(children: [
           Expanded(
@@ -408,22 +424,20 @@ class _HomePageState extends State<HomePage> {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(c['name'] as String, style: const TextStyle(fontSize: 16)),
-                Text(_townLine(c), style: const TextStyle(color: Colors.white54, fontSize: 13)),
+                Text(_townLine(c), style: TextStyle(color: P.sub, fontSize: 13)),
               ]),
             ),
           ),
-          IconButton(tooltip: 'Убрать', icon: const Icon(Icons.close, size: 20), onPressed: () => _weather('removeCity', {'index': i})),
+          IconButton(tooltip: 'Убрать', icon: Ico('close', size: 20, color: P.sub), onPressed: () => _weather('removeCity', {'index': i})),
         ]),
-      if (error != null) Text(error, style: const TextStyle(color: _accent, fontSize: 13)),
+      if (error != null) Text(error, style: TextStyle(color: P.accentText, fontSize: 13)),
       Row(children: [
         if (cities.length < 3) TextButton(onPressed: _pickCity, child: const Text('Добавить город')),
         const Spacer(),
-        if (cities.isNotEmpty) IconButton(tooltip: 'Обновить', icon: const Icon(Icons.refresh), onPressed: () => _weather('weatherRefresh')),
+        if (cities.isNotEmpty) IconButton(tooltip: 'Обновить', icon: Ico('refresh', color: P.sub), onPressed: () => _weather('weatherRefresh')),
       ]),
-      if (cities.length > 1)
-        const Text('На брелоке города листаются свайпом в сторону.', style: TextStyle(color: Colors.white38, fontSize: 12)),
-      const Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранных городов.',
-          style: TextStyle(color: Colors.white30, fontSize: 11)),
+      Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранных городов.',
+          style: TextStyle(color: P.faint, fontSize: 11)),
     ];
   }
 
@@ -438,7 +452,6 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     await showModalBottomSheet(
       context: context,
-      backgroundColor: _panel,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
         sheetSet = set;
@@ -453,8 +466,8 @@ class _HomePageState extends State<HomePage> {
                 if (scanning) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
               ]),
               const SizedBox(height: 6),
-              const Text('Пип называется так, как его назвали (Boba, Biba…) или «Pip».',
-                  style: TextStyle(color: Colors.white60)),
+              Text('Пип называется так, как его назвали (Boba, Biba…) или «Pip».',
+                  style: TextStyle(color: P.sub)),
               const SizedBox(height: 12),
               if (list.isEmpty && !scanning) const Text('Никого не нашлось. Брелок рядом, не спит, и Bluetooth на нём включён?'),
               ConstrainedBox(
@@ -463,9 +476,9 @@ class _HomePageState extends State<HomePage> {
                   for (final d in list)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.bluetooth),
+                      leading: const _MiniFace(36),
                       title: Text(d['name'] as String),
-                      subtitle: Text('${d['address']} · ${d['rssi']} дБм', style: const TextStyle(color: Colors.white38)),
+                      subtitle: Text('${d['address']} · ${d['rssi']} дБм', style: TextStyle(color: P.faint)),
                       onTap: () async {
                         Navigator.pop(ctx);
                         final s = await _call('choose', {'address': d['address'], 'name': d['name']});
@@ -496,7 +509,6 @@ class _HomePageState extends State<HomePage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _panel,
         title: Text('Забыть $name?'),
         content: const Text('Приложение перестанет с ним связываться. Чтобы убрать и пару, забудь брелок ещё и в настройках '
             'Bluetooth телефона.'),
@@ -511,211 +523,602 @@ class _HomePageState extends State<HomePage> {
     if (s is Map) _status(s);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final name = st['name'] as String?;
-    final state = st['state'] as String? ?? 'off';
-    final (stateText, stateColor) = switch (state) {
-      'on' => ('на связи', _good),
-      'connecting' => ('ищу…', _accent),
-      'pairing' => ('подтверди код', _accent),
-      'pairfail' => ('пара не получилась', _accent),
-      'old' => ('нужна новая прошивка', _accent),
-      _ => ('не подключён', Colors.white38),
+  // ---------- the home screen: Pip on top, then the weather and the lists; everything else is in the settings ----------
+
+  String _state() => st['state'] as String? ?? 'off';
+  bool get _linked => _state() == 'on';
+  int get _pct => (st['pipBattery'] as num?)?.toInt() ?? -1;
+  bool fed = false; // «Покормить» was just pressed
+  int wxShown = 0; // the town on the weather card
+  int listShown = 0; // the list on the lists card
+  final listField = TextEditingController();
+
+  /// What Pip says about himself, by how things stand.
+  String _says(String state) {
+    if (st['name'] == null) return 'Привет! Давай найдём твоего Пипа.';
+    return switch (state) {
+      'on' => st['pipCharging'] == true
+          ? 'Ммм, зарядка!'
+          : (_pct >= 0 && _pct <= 20)
+              ? 'Мне бы подзарядиться…'
+              : 'Я на связи!',
+      'connecting' => 'Ищу тебя…',
+      'pairing' => 'Сверь код, и подружимся.',
+      'pairfail' => 'Подружиться не вышло.',
+      'old' => 'Мне нужна новая прошивка.',
+      _ => 'Не вижу тебя. Я рядом?',
     };
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.all(18), children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            const Text('Пип', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 10),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text('СВЯЗЬ С БРЕЛОКОМ', style: TextStyle(color: Colors.white54, fontSize: 12, letterSpacing: 1.2)),
-            ),
-          ]),
-          const SizedBox(height: 18),
-          if (!supported)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(18),
-                child: Text('На этом телефоне приложение пока не умеет связываться с брелоком: сейчас это только Android.'),
-              ),
-            ),
-          if (rel['appNew'] != null) _appUpdate(),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Row(children: [
-                _Eyes(on: state == 'on'),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name ?? 'Брелок не выбран', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 4),
-                    if (name != null)
-                      Row(children: [
-                        Container(width: 9, height: 9, decoration: BoxDecoration(color: stateColor, shape: BoxShape.circle)),
-                        const SizedBox(width: 6),
-                        Text(stateText, style: TextStyle(color: stateColor)),
-                      ]),
-                    if (state == 'on' && ((st['pipBattery'] as num?)?.toInt() ?? -1) >= 0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: _Battery(percent: (st['pipBattery'] as num).toInt(), charging: st['pipCharging'] == true),
-                      ),
-                  ]),
-                ),
-                FilledButton.tonal(onPressed: _pick, child: Text(name == null ? 'Найти' : 'Сменить')),
+  }
+
+  /// The permissions and switches: all of them for the settings, or only what is still missing.
+  List<Widget> _needs({bool all = false}) => [
+        for (final (done, title, note, action, tap) in [
+          (st['bluetooth'] == true && st['notify'] == true, 'Bluetooth', 'Найти Пипа и держать связь', 'Разрешить', () => _call('permissions')),
+          (st['access'] == true, 'Доступ к уведомлениям', 'Показывать уведомления телефона на Пипе', 'Открыть', () => _call('notificationAccess')),
+          (st['mic'] == true, 'Распознавание речи', 'Понимать, что ты говоришь Пипу', 'Разрешить', () => _call('micPermission')),
+          (st['battery'] == true, 'Работа в фоне', 'Чтобы связь не рвалась, когда приложение закрыто', 'Разрешить', () => _call('battery')),
+        ])
+          if (all || !done) _Need(done: done, title: title, note: note, action: action, onTap: tap),
+      ];
+
+  int get _missing => _needs().length + (_linked && st['input'] == 0 ? 1 : 0);
+
+  Widget _hero(String? name, String state) {
+    final finding = st['pipFinding'] == true;
+    final friend = st['friendName'] as String? ?? '';
+    return Column(children: [
+      const SizedBox(height: 4),
+      Container(
+        width: 168,
+        height: 168,
+        decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [
+          if (!P.dark) const BoxShadow(color: Colors.white, spreadRadius: 6),
+          BoxShadow(color: _accent.withAlpha(P.dark ? 72 : 56), blurRadius: 64, offset: const Offset(0, 22)),
+        ]),
+        child: _Eyes(on: state == 'on', size: 168),
+      ),
+      const SizedBox(height: 14),
+      Text(name ?? 'Пип', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: P.text)),
+      const SizedBox(height: 8),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: P.dark ? P.chip : P.card,
+          border: P.dark ? null : Border.all(color: P.line),
+          borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(16), topRight: Radius.circular(16), bottomRight: Radius.circular(16), bottomLeft: Radius.circular(4)),
+        ),
+        child: Text(_says(state), style: TextStyle(fontSize: 15, color: P.text)),
+      ),
+      if (state == 'on')
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+            if (_pct >= 0)
+              _Chip(onTap: () => _push(_BatteryPage(host: this)), children: [_Battery(percent: _pct, charging: st['pipCharging'] == true)]),
+            if (friend.isNotEmpty && st['farState'] == 'peer')
+              _Chip(onTap: _openFriend, children: [
+                Container(width: 7, height: 7, decoration: BoxDecoration(color: P.good, shape: BoxShape.circle)),
+                const SizedBox(width: 6),
+                Text('$friend в сети', style: TextStyle(fontSize: 13, color: P.sub)),
               ]),
+          ]),
+        ),
+      const SizedBox(height: 16),
+      if (name == null)
+        _Pill(label: 'Найти Пипа', icon: 'search', onTap: _pick)
+      else
+        Row(children: [
+          Expanded(
+            flex: 3,
+            child: _Pill(
+              label: finding ? 'Хватит звенеть' : 'Где ты, $name?',
+              icon: finding ? 'stop' : 'sound',
+              onTap: state == 'on'
+                  ? () async {
+                      final s = await _call('findPip', {'on': !finding});
+                      if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+                    }
+                  : null,
             ),
           ),
-          if (name != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: FilledButton.tonalIcon(
-                onPressed: state == 'on'
-                    ? () async {
-                        final s = await _call('findPip', {'on': st['pipFinding'] != true});
-                        if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
-                      }
-                    : null,
-                icon: Icon(st['pipFinding'] == true ? Icons.stop : Icons.notifications_active),
-                label: Text(st['pipFinding'] == true ? '$name звенит — остановить' : 'Найти $name'),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 2,
+            child: _GhostPill(
+              label: fed ? 'Ням!' : 'Покормить',
+              onTap: state == 'on'
+                  ? () {
+                      _call('send', {'line': 'feed'});
+                      setState(() => fed = true);
+                      Future.delayed(const Duration(seconds: 2), () {
+                        if (mounted) setState(() => fed = false);
+                      });
+                    }
+                  : null,
+            ),
+          ),
+        ]),
+    ]);
+  }
+
+  Widget _cityChip(String name, bool on, VoidCallback tap) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Material(
+          color: on ? (P.dark ? const Color(0x24FFFFFF) : Colors.white) : Colors.transparent,
+          elevation: on && !P.dark ? 1 : 0,
+          shape: const StadiumBorder(),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: tap,
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.center,
+              child: Text(name, style: TextStyle(fontSize: 14, fontWeight: on ? FontWeight.w500 : FontWeight.w400, color: on ? P.wxText : P.wxSub)),
+            ),
+          ),
+        ),
+      );
+
+  Widget _weatherCard() {
+    final cities = [for (final c in (st['cities'] as List?) ?? const []) Map<String, dynamic>.from(c as Map)];
+    final box = BoxDecoration(
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: P.line),
+      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: P.wx),
+    );
+    if (cities.isEmpty) {
+      return Container(
+        decoration: box,
+        padding: const EdgeInsets.all(18),
+        child: Row(children: [
+          _WxIcon(2, size: 44, color: P.wxSub),
+          const SizedBox(width: 14),
+          Expanded(child: Text('Выбери город, и Пип покажет погоду', style: TextStyle(fontSize: 15, color: P.wxText))),
+          TextButton(onPressed: _pickCity, child: const Text('Выбрать')),
+        ]),
+      );
+    }
+    if (wxShown >= cities.length) wxShown = 0;
+    final c = cities[wxShown];
+    final w = (c['line'] as String? ?? '').split(' ');
+    int n(int i) => i < w.length ? int.tryParse(w[i]) ?? 0 : 0;
+    final ready = w.length > 12;
+    String later = '—'; // three hours on
+    if (ready) {
+      final hours = w[11].split(';');
+      if (hours.length > 2) {
+        final h = hours[2].split(',');
+        if (h.length == 3) later = '${_deg(int.tryParse(h[1]) ?? 0)}°';
+      }
+    }
+    final at = (c['at'] as num?)?.toInt() ?? 0;
+    String two(int v) => v.toString().padLeft(2, '0');
+    final when = at == 0 ? '' : '${two(DateTime.fromMillisecondsSinceEpoch(at).hour)}:${two(DateTime.fromMillisecondsSinceEpoch(at).minute)}';
+    Widget cell(String label, String value) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: P.wxCell, borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: TextStyle(fontSize: 12, color: P.wxSub)),
+              const SizedBox(height: 2),
+              Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: P.wxText)),
+            ]),
+          ),
+        );
+    return GestureDetector(
+      onTap: _openWeather,
+      child: Container(
+        decoration: box,
+        padding: const EdgeInsets.all(18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final (i, t) in cities.indexed) _cityChip(t['name'] as String, i == wxShown, () => setState(() => wxShown = i)),
+                  if (cities.length < 3)
+                    Material(
+                      color: Colors.transparent,
+                      shape: CircleBorder(side: BorderSide(color: P.wxSub.withAlpha(110))),
+                      child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: _pickCity,
+                          child: SizedBox.square(dimension: 32, child: Center(child: Ico('plus', size: 16, color: P.wxSub)))),
+                    ),
+                ]),
               ),
             ),
-          if (_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
-          if (state == 'pairing' || state == 'pairfail')
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Text(state == 'pairing'
-                    ? 'Сверь 6 цифр: на брелоке и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
-                        'брелока и «Создать пару» здесь.'
-                    : 'Забудь брелок в настройках Bluetooth телефона. На брелоке: свайп вниз по Пипу, подержи кнопку Bluetooth '
-                        'и нажми «забыть всё». Потом выбери его здесь снова.'),
-              ),
-            ),
-          _Section(title: 'Разрешения', children: [
-            _Need(
-              done: st['bluetooth'] == true && st['notify'] == true,
-              title: 'Bluetooth',
-              note: 'Найти брелок и держать с ним связь',
-              action: 'Разрешить',
-              onTap: () => _call('permissions'),
-            ),
-            _Need(
-              done: st['access'] == true,
-              title: 'Доступ к уведомлениям',
-              note: 'Чтобы показывать уведомления телефона на Пипе',
-              action: 'Открыть',
-              onTap: () => _call('notificationAccess'),
-            ),
-            _Need(
-              done: st['mic'] == true,
-              title: 'Распознавание речи',
-              note: 'Чтобы понимать, что ты говоришь Пипу в «Спросить». Записывает сам Пип, не телефон',
-              action: 'Разрешить',
-              onTap: () => _call('micPermission'),
-            ),
-            _Need(
-              done: st['battery'] == true,
-              title: 'Работа в фоне',
-              note: 'Чтобы Android не отключал связь, когда приложение закрыто',
-              action: 'Разрешить',
-              onTap: () => _call('battery'),
-            ),
+            if (when.isNotEmpty) Text(when, style: TextStyle(fontSize: 12, color: P.wxSub)),
           ]),
-          if (st['askBuilt'] == true)
-            _Section(title: 'Спросить', children: [
-              _AskPassword(
-                saved: st['askSet'] == true,
-                save: (p) async {
-                  final s = await _call('askPassword', {'password': p});
-                  if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
-                },
-              ),
-            ]),
-          if (name != null)
-            _Section(title: 'Батарея брелока', children: [
-              Row(children: [
-                const Expanded(
-                  child: Text('Как быстро садится заряд: по записям самого брелока за последние ~17 часов.',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-                TextButton(
-                  onPressed: state == 'on'
-                      ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => _BatteryPage(call: _call, name: name)))
-                      : null,
-                  child: const Text('Показать'),
-                ),
-              ]),
-            ]),
-          _Section(title: 'Уведомления', children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: st['forward'] != false,
-              onChanged: (v) async {
-                final s = await _call('forward', {'on': v});
-                if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
-              },
-              title: const Text('Показывать на Пипе'),
-              subtitle: const Text('Прочитанное на Пипе убирается и с телефона. Что видно на экране брелока, '
-                  'выбирается в «Настройках брелока».', style: TextStyle(color: Colors.white54)),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              enabled: st['forward'] != false,
-              title: const Text('Какие приложения'),
-              subtitle: Text(((st['muted'] as num?)?.toInt() ?? 0) == 0 ? 'Все' : 'Выключено: ${st['muted']}',
-                  style: const TextStyle(color: Colors.white54)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                await Navigator.push(context, MaterialPageRoute(builder: (_) => _AppsPage(call: _call)));
-                final s = await _call('status');
-                if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
-              },
-            ),
-          ]),
-          if (name != null)
-            _Section(title: 'Настройки брелока', children: [
-              Row(children: [
-                const Expanded(
-                  child: Text('Яркость, сон, имя, приватность уведомлений и то, что Пип замечает.',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.push(
-                      context, MaterialPageRoute(builder: (_) => _PipPage(call: _call, pip: pip, name: name))),
-                  child: const Text('Открыть'),
-                ),
-              ]),
-            ]),
-          _Section(title: 'Список', children: [
+          const SizedBox(height: 14),
+          if (!ready)
+            Text('Загружаю прогноз…', style: TextStyle(fontSize: 15, color: P.wxSub))
+          else ...[
             Row(children: [
               Expanded(
-                child: Text(_listsLine(), style: const TextStyle(color: Colors.white70, height: 1.5)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${_deg(n(1))}°',
+                      style: TextStyle(fontSize: 54, fontWeight: FontWeight.w600, letterSpacing: -2, height: 1, color: P.wxText)),
+                  const SizedBox(height: 6),
+                  Text(_wxWord(n(2)), style: TextStyle(fontSize: 15, color: P.wxSub)),
+                ]),
               ),
-              TextButton(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _ListPage(call: _call, items: todo))),
-                child: const Text('Открыть'),
-              ),
+              _WxIcon(n(2), size: 60, color: P.wxSub),
             ]),
-          ]),
-          _Section(title: 'Погода', children: _weatherRows()),
-          _Section(title: 'Ночной режим', children: _nightRows(state)),
-          if (name != null) _Section(title: 'Друг далеко', children: _farRows(state)),
-          if (!_pipUpdateOnTop) _Section(title: 'Обновление Пипа', children: _updateRows(state)),
-          if (rel['appVersion'] != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text('Версия приложения ${rel['appVersion']}', style: const TextStyle(fontSize: 12, color: Colors.white38)),
-            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              cell('Через 3 ч', later),
+              const SizedBox(width: 8),
+              cell('Сегодня', '${_deg(n(3))}…${_deg(n(4))}°'),
+              const SizedBox(width: 8),
+              cell('Завтра', '${_deg(n(7))}…${_deg(n(8))}°'),
+            ]),
+          ],
         ]),
       ),
     );
   }
+
+  Future<void> _listDo(String method, Map<String, dynamic> args) async {
+    final r = await _call(method, args);
+    if (r is List) {
+      todo.value = _lists(r);
+      setState(() {});
+    }
+  }
+
+  void _listAdd() {
+    final t = listField.text.trim();
+    if (t.isEmpty) return;
+    listField.clear();
+    _listDo('listAdd', {'list': listShown, 'text': t});
+  }
+
+  Widget _listCard() {
+    final lists = todo.value;
+    if (listShown >= lists.length) listShown = 0;
+    final items = lists.isEmpty ? const <Map<String, dynamic>>[] : lists[listShown]['items'] as List<Map<String, dynamic>>;
+    final shown = items.take(5).toList();
+    void all() => _push(_ListPage(call: _call, items: todo));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 18),
+      decoration: BoxDecoration(
+        color: P.card,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: P.line),
+        gradient: P.dark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF18181C), Color(0xFF141416)]) : null,
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                if (lists.isEmpty) Text('Списки', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+                for (final (i, l) in lists.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Material(
+                      color: i == listShown ? P.accentSoft : Colors.transparent,
+                      shape: const StadiumBorder(),
+                      child: InkWell(
+                        customBorder: const StadiumBorder(),
+                        onTap: () => setState(() => listShown = i),
+                        child: Container(
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          alignment: Alignment.center,
+                          child: Text(
+                              '${l['name']} · ${(l['items'] as List).where((it) => (it as Map)['done'] != true).length}',
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: i == listShown ? FontWeight.w600 : FontWeight.w400,
+                                  color: i == listShown ? P.accentText : P.sub)),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          TextButton(onPressed: all, child: Text(lists.isEmpty ? 'Создать' : 'Все')),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (lists.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text('Дела и покупки: пиши здесь, отмечай на Пипе.', style: TextStyle(fontSize: 15, color: P.sub)),
+              )
+            else ...[
+              if (shown.isEmpty)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('Пока пусто.', style: TextStyle(color: P.sub))),
+              for (final (i, it) in shown.indexed)
+                InkWell(
+                  onTap: () => _listDo('listToggle', {'id': it['id']}),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    decoration: BoxDecoration(border: i < shown.length - 1 ? Border(bottom: BorderSide(color: P.line)) : null),
+                    child: Row(children: [
+                      _Tick(it['done'] == true),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(it['text'] as String,
+                            style: TextStyle(
+                                fontSize: 16,
+                                color: it['done'] == true ? P.faint : P.text,
+                                decoration: it['done'] == true ? TextDecoration.lineThrough : null)),
+                      ),
+                    ]),
+                  ),
+                ),
+              if (items.length > shown.length)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('и ещё ${items.length - shown.length}', style: TextStyle(fontSize: 13, color: P.sub)),
+                ),
+              const SizedBox(height: 10),
+              Container(
+                height: 46,
+                padding: const EdgeInsets.only(left: 14, right: 5),
+                decoration: BoxDecoration(color: P.field, borderRadius: BorderRadius.circular(14)),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: listField,
+                      textCapitalization: TextCapitalization.sentences,
+                      onSubmitted: (_) => _listAdd(),
+                      style: TextStyle(fontSize: 15, color: P.text),
+                      decoration: InputDecoration.collapsed(hintText: 'Добавить…', hintStyle: TextStyle(color: P.faint)),
+                    ),
+                  ),
+                  Material(
+                    color: P.dark ? P.chip : P.card,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: _listAdd,
+                      child: const SizedBox.square(dimension: 36, child: Center(child: Ico('plus', size: 18))),
+                    ),
+                  ),
+                ]),
+              ),
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _push(Widget page) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    final s = await _call('status');
+    if (s is Map) _status(s);
+  }
+
+  void _open(String title, List<Widget> Function(BuildContext) rows) => _push(_Page(host: this, title: title, rows: rows));
+
+  void _pipSet(String line) => _call('pipSetting', {'line': line});
+
+  void _openAsk() => _open('Спросить', (ctx) => [
+        const _Big('mic'),
+        Text('Зажми палец на Пипе в «Спросить» и говори: он ответит прямо на экране.',
+            style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
+        const SizedBox(height: 16),
+        _Status(done: st['askReady'] == true, good: 'Всё готово', bad: _linked ? 'У этого Пипа нет ключа для ответов' : 'Проверю, когда Пип на связи'),
+        const SizedBox(height: 8),
+        if (st['mic'] != true)
+          _Need(done: false, title: 'Распознавание речи', note: 'Телефон превращает твой голос в текст', action: 'Разрешить', onTap: () => _call('micPermission')),
+        Theme(
+          data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            iconColor: P.faint,
+            collapsedIconColor: P.faint,
+            title: Text('Не отвечает?', style: TextStyle(color: P.text)),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                      '• После перезагрузки телефона открой это приложение один раз.\n'
+                      '• На телефоне нужен интернет.\n'
+                      '• Вопрос текстом уходит в Claude (Anthropic); в день можно до 20 вопросов.',
+                      style: TextStyle(color: P.sub, height: 1.5)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]);
+
+  void _openCamera() => _open('Камера', (ctx) {
+        final input = st['input'] as num?;
+        return [
+          const _Big('camera', Color(0xFF6F96F2)),
+          Text('Нажми кнопку на Пипе, и телефон сделает снимок: он видит Пипа как маленькую клавиатуру.',
+              style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
+          const SizedBox(height: 16),
+          _Status(
+              done: input == 1,
+              good: 'Затвор работает',
+              bad: input == 0 ? 'Телефон пока не слушает Пипа' : (_linked ? 'Проверю, когда телефон ответит' : 'Проверю, когда Пип на связи')),
+          const SizedBox(height: 16),
+          if (input != 1)
+            _Section(title: 'Как включить', children: [
+              Text('1. Открой настройки Bluetooth\n2. Нажми значок настроек рядом с Пипом\n3. Включи «Ввод» (на Samsung — «Устройство ввода»)',
+                  style: TextStyle(height: 1.6, color: P.text)),
+              const SizedBox(height: 12),
+              _Pill(label: 'Открыть настройки Bluetooth', onTap: () => _call('bluetoothSettings')),
+              const SizedBox(height: 6),
+            ])
+          else
+            Text('Открой камеру на телефоне и «Камеру» на Пипе.', style: TextStyle(color: P.sub)),
+        ];
+      });
+
+  void _openWeather() => _open('Погода', (_) => [_Section(title: 'Города', children: _weatherRows())]);
+
+  void _openFriend() => _open('Друг', (_) => [const _Big('friend', Color(0xFFB27FE8)), ..._farRows(_state())]);
+
+  void _openNotes() => _open('Уведомления', (ctx) => [
+        const _Big('note', Color(0xFFE0A630)),
+        if (st['access'] != true)
+          _Need(done: false, title: 'Доступ к уведомлениям', note: 'Без него Пип не видит уведомления', action: 'Открыть', onTap: () => _call('notificationAccess')),
+        _Section(title: 'Показывать на Пипе', children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: st['forward'] != false,
+            onChanged: (v) async {
+              final s = await _call('forward', {'on': v});
+              if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+            },
+            title: Text('Присылать на Пипа', style: TextStyle(color: P.text)),
+            subtitle: Text('Прочитанное на Пипе пропадает и с телефона', style: TextStyle(color: P.sub)),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            enabled: st['forward'] != false,
+            title: Text('Какие приложения', style: TextStyle(color: P.text)),
+            subtitle: Text(((st['muted'] as num?)?.toInt() ?? 0) == 0 ? 'Все' : 'Выключено: ${st['muted']}', style: TextStyle(color: P.sub)),
+            trailing: Ico('next', size: 20, color: P.faint),
+            onTap: () => _push(_AppsPage(call: _call)),
+          ),
+        ]),
+        ValueListenableBuilder<Map<String, dynamic>?>(
+          valueListenable: pip,
+          builder: (_, p, __) => p == null
+              ? const SizedBox.shrink()
+              : _Section(title: 'Что видно на экране Пипа', children: [
+                  _choice('Уведомления', (p['privacy'] as num).toInt(), const {
+                    1: 'Скрыто: текст — когда откроешь',
+                    0: 'Открыто: всё сразу',
+                    2: 'Выключены: не отправлять на Пипа',
+                  }, (v) => _pipSet('privacy $v')),
+                  Text('Коды, пароли и банки Пип не сохраняет ни в каком режиме.', style: TextStyle(color: P.faint, fontSize: 12)),
+                ]),
+        ),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final name = st['name'] as String?;
+    final state = _state();
+    final missing = _missing;
+    return Scaffold(
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(center: const Alignment(0, -1.1), radius: 1.05, colors: [P.glow, P.glow.withAlpha(0)]),
+        ),
+        child: SafeArea(
+          child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 28), children: [
+            SizedBox(
+              height: 64,
+              child: Row(children: [
+                Text('Пип', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: P.text)),
+                const Spacer(),
+                _RoundIcon('book', label: 'Инструкция', onTap: () => _push(const _ManualPage())),
+                const SizedBox(width: 6),
+                _RoundIcon('sliders', label: 'Настройки', dot: missing > 0, onTap: () => _push(_AppSettingsPage(host: this))),
+              ]),
+            ),
+            if (!supported)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Text('На этом телефоне приложение пока не умеет связываться с Пипом: сейчас это только Android.',
+                      style: TextStyle(color: P.text)),
+                ),
+              ),
+            if (rel['appNew'] != null) _appUpdate(),
+            _hero(name, state),
+            const SizedBox(height: 22),
+            if (_pipUpdateOnTop)
+              _Section(title: 'Обновление Пипа', children: _updateRows(state))
+            else if (_pipHasNew && !_appBusy)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                  child: Row(children: [
+                    Ico('update', color: P.accentText),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('Для ${name ?? 'Пипа'} есть новая прошивка ${rel['firmwareNew']}', style: TextStyle(color: P.text))),
+                    _SmallPill('Обновить', state == 'on' ? () => _call('updatePip') : null),
+                  ]),
+                ),
+              ),
+            if (state == 'pairing' || state == 'pairfail')
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                      state == 'pairing'
+                          ? 'Сверь 6 цифр: на Пипе и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
+                              'Пипа и «Создать пару» здесь.'
+                          : 'Забудь Пипа в настройках Bluetooth телефона. На Пипе: свайп вниз, подержи кнопку Bluetooth '
+                              'и нажми «забыть всё». Потом выбери его здесь снова.',
+                      style: TextStyle(color: P.text)),
+                ),
+              ),
+            if (missing > 0)
+              Card(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: () => _push(_AppSettingsPage(host: this)),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                    child: Row(children: [
+                      const CircleAvatar(radius: 5, backgroundColor: _accent),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text('Осталось настроить: $missing', style: TextStyle(fontSize: 15, color: P.text))),
+                      Ico('next', size: 18, color: P.faint),
+                    ]),
+                  ),
+                ),
+              ),
+            if (name != null) ...[_weatherCard(), const SizedBox(height: 14), _listCard()],
+          ]),
+        ),
+      ),
+    );
+  }
 }
+
+/// A page opened from the home screen: it is drawn again whenever the state changes.
+class _Page extends StatelessWidget {
+  const _Page({required this.host, required this.title, required this.rows});
+  final _HomePageState host;
+  final String title;
+  final List<Widget> Function(BuildContext) rows;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: Text(title)),
+        body: ListenableBuilder(
+          listenable: host.changes,
+          builder: (ctx, _) => ListView(padding: const EdgeInsets.all(18), children: rows(ctx)),
+        ),
+      );
+}
+
+/// A choice of one, as a drop-down under its label.
+Widget _choice(String label, int value, Map<int, String> choices, void Function(int) pick) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(color: P.sub)),
+        DropdownButton<int>(
+          isExpanded: true,
+          value: choices.containsKey(value) ? value : null,
+          items: [for (final c in choices.entries) DropdownMenuItem(value: c.key, child: Text(c.value))],
+          onChanged: (v) => v == null ? null : pick(v),
+        ),
+      ],
+    );
 
 /// What Pip notices, as the web panel lists it: the feature's number (ui/pip.h PIP_F_*), its name, what it does.
 const _features = [
@@ -723,48 +1126,46 @@ const _features = [
   (1, 'Подуть', 'подуешь в микрофон — зажмурится'),
   (2, 'Сон экраном вниз', 'положишь экраном вниз — уснёт и погасит экран'),
   (3, 'Звук', 'Пип пищит, мурчит и ворчит'),
-  (4, 'Зарядка = еда', 'на зарядке радуется и наедается'),
+  (4, 'Зарядка', 'на зарядке радуется (но не наедается)'),
   (6, 'Громкие звуки', 'хлопок рядом его пугает'),
   (7, 'Друг рядом', 'замечает второго Пипа и получает от него чувства'),
 ];
 
-/// Pip's own settings, kept on the keychain: the same ones the web panel has.
-class _PipPage extends StatefulWidget {
-  const _PipPage({required this.call, required this.pip, required this.name});
-  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
-  final ValueNotifier<Map<String, dynamic>?> pip;
-  final String name;
+/// Pip's own settings, kept on the keychain (the web panel has the same), then the phone's: what it may do, the update.
+class _SettingsPage extends StatefulWidget {
+  const _SettingsPage({required this.host});
+  final _HomePageState host;
 
   @override
-  State<_PipPage> createState() => _PipPageState();
+  State<_SettingsPage> createState() => _SettingsPageState();
 }
 
-class _PipPageState extends State<_PipPage> {
+class _SettingsPageState extends State<_SettingsPage> {
   double? dragged; // the brightness under the finger
   final btName = TextEditingController();
   String? named; // the name the field was last filled with
 
+  _HomePageState get h => widget.host;
+
   @override
   void initState() {
     super.initState();
-    widget.pip.addListener(_named);
+    h.pip.addListener(_named);
     _named();
   }
 
   /// Pip's name into the field, when it is a new one: what is being typed is not written over otherwise.
   void _named() {
-    final name = widget.pip.value?['btname'] as String?;
+    final name = h.pip.value?['btname'] as String?;
     if (name != null && name != named) btName.text = named = name;
   }
 
   @override
   void dispose() {
-    widget.pip.removeListener(_named);
+    h.pip.removeListener(_named);
     btName.dispose();
     super.dispose();
   }
-
-  void _set(String line) => widget.call('pipSetting', {'line': line});
 
   void _rename() {
     var name = btName.text.replaceAll(RegExp(r'["\\|\n\r]'), '').trim();
@@ -774,155 +1175,86 @@ class _PipPageState extends State<_PipPage> {
     }
     FocusScope.of(context).unfocus();
     btName.text = name;
-    _set('btname $name');
+    h._pipSet('btname $name');
   }
 
-  Widget _pick(String label, int value, Map<int, String> choices, void Function(int) pick) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(color: Colors.white70)),
-          DropdownButton<int>(
-            isExpanded: true,
-            value: choices.containsKey(value) ? value : null,
-            items: [for (final c in choices.entries) DropdownMenuItem(value: c.key, child: Text(c.value))],
-            onChanged: (v) => v == null ? null : pick(v),
-          ),
-        ],
-      );
+  List<Widget> _pipRows(Map<String, dynamic> p) {
+    final bright = dragged ?? (p['bright'] as num).toDouble().clamp(10, 100);
+    final feat = (p['feat'] as List?) ?? const [];
+    return [
+      _Section(title: 'Экран и сон', children: [
+        Text('Яркость: ${bright.round()}%', style: TextStyle(color: P.sub)),
+        Slider(
+          value: bright.toDouble(),
+          min: 10,
+          max: 100,
+          divisions: 18,
+          onChanged: (v) => setState(() => dragged = v),
+          onChangeEnd: (v) async {
+            await h._call('pipSetting', {'line': 'bright ${v.round()}'});
+            if (mounted) setState(() => dragged = null);
+          },
+        ),
+        _choice('Засыпать, если Пипа не трогать', (p['power'] as num).toInt(), const {
+          15: 'через 15 секунд',
+          30: 'через 30 секунд',
+          60: 'через 1 минуту',
+          120: 'через 2 минуты',
+          300: 'через 5 минут',
+          0: 'никогда (батарея сядет быстро)',
+        }, (v) => h._pipSet('power $v')),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: p['eco'] == true,
+          onChanged: (v) => h._pipSet('eco ${v ? 1 : 0}'),
+          title: const Text('Энергосбережение'),
+          subtitle: Text('Меньше плавности, микрофон выключен, во сне выключается Bluetooth.', style: TextStyle(color: P.sub)),
+        ),
+      ]),
+      _Section(title: 'Ночью', children: h._nightRows(h._state())),
+      _Section(title: 'Что Пип замечает', children: [
+        for (final (i, title, note) in _features)
+          if (i < feat.length)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: feat[i] == true,
+              onChanged: (v) => h._pipSet('feat $i ${v ? 1 : 0}'),
+              title: Text(title),
+              subtitle: Text(note, style: TextStyle(color: P.sub)),
+            ),
+      ]),
+      _Section(title: 'Имя в Bluetooth', children: [
+        Row(children: [
+          Expanded(child: TextField(controller: btName, onSubmitted: (_) => _rename())),
+          TextButton(onPressed: _rename, child: const Text('Сохранить')),
+        ]),
+        Text('До 18 латинских букв или 9 русских.', style: TextStyle(color: P.faint, fontSize: 12)),
+      ]),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('Настройки ${widget.name}'), backgroundColor: _bg),
-        body: ValueListenableBuilder<Map<String, dynamic>?>(
-          valueListenable: widget.pip,
-          builder: (_, p, __) {
-            if (p == null) {
-              return const Center(
-                  child: Padding(padding: EdgeInsets.all(24), child: Text('Настраивается, когда брелок на связи.')));
-            }
-            final bright = dragged ?? (p['bright'] as num).toDouble().clamp(10, 100);
-            final feat = (p['feat'] as List?) ?? const [];
+        appBar: AppBar(leading: const _Back(), title: Text('Настройки ${h.st['name'] ?? ''}'.trim())),
+        body: ListenableBuilder(
+          listenable: Listenable.merge([h.changes, h.pip]),
+          builder: (_, __) {
+            final p = h.pip.value;
             return ListView(padding: const EdgeInsets.all(18), children: [
-              _Section(title: 'Экран и батарея', children: [
-                Text('Яркость: ${bright.round()}%', style: const TextStyle(color: Colors.white70)),
-                Slider(
-                  value: bright.toDouble(),
-                  min: 10,
-                  max: 100,
-                  divisions: 18,
-                  onChanged: (v) => setState(() => dragged = v),
-                  onChangeEnd: (v) async {
-                    await widget.call('pipSetting', {'line': 'bright ${v.round()}'});
-                    if (mounted) setState(() => dragged = null);
-                  },
-                ),
-                _pick('Засыпать, если Пипа не трогать', (p['power'] as num).toInt(), const {
-                  15: 'через 15 секунд',
-                  30: 'через 30 секунд',
-                  60: 'через 1 минуту',
-                  120: 'через 2 минуты',
-                  300: 'через 5 минут',
-                  0: 'никогда (батарея сядет быстро)',
-                }, (v) => _set('power $v')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: p['eco'] == true,
-                  onChanged: (v) => _set('eco ${v ? 1 : 0}'),
-                  title: const Text('Энергосбережение'),
-                  subtitle: const Text('Плавности меньше, микрофон выключен, во сне выключается Bluetooth.',
-                      style: TextStyle(color: Colors.white54)),
-                ),
-              ]),
-              _Section(title: 'Уведомления', children: [
-                _pick('Что видно на экране брелока', (p['privacy'] as num).toInt(), const {
-                  1: 'Скрыто: текст — когда откроешь',
-                  0: 'Открыто: всё сразу',
-                  2: 'Выключены: не отправлять на Пипа',
-                }, (v) => _set('privacy $v')),
-                const Text('Коды, пароли и банки брелок не сохраняет ни в каком режиме.',
-                    style: TextStyle(color: Colors.white38, fontSize: 12)),
-              ]),
-              _Section(title: 'Имя в Bluetooth', children: [
-                Row(children: [
-                  Expanded(child: TextField(controller: btName, onSubmitted: (_) => _rename())),
-                  TextButton(onPressed: _rename, child: const Text('Сохранить')),
+              if (p != null)
+                ..._pipRows(p)
+              else
+                _Section(title: 'Пип', children: [
+                  Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text('Яркость, сон и имя настраиваются, когда Пип на связи.', style: TextStyle(color: P.sub)),
+                  ),
+                  ...h._nightRows(h._state()),
                 ]),
-                const Text('До 18 латинских букв или 9 русских.', style: TextStyle(color: Colors.white38, fontSize: 12)),
-              ]),
-              _Section(title: 'Что Пип замечает', children: [
-                for (final (i, title, note) in _features)
-                  if (i < feat.length)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: feat[i] == true,
-                      onChanged: (v) => _set('feat $i ${v ? 1 : 0}'),
-                      title: Text(title),
-                      subtitle: Text(note, style: const TextStyle(color: Colors.white54)),
-                    ),
-              ]),
             ]);
           },
         ),
       );
-}
-
-/// «Спросить»: the password that lets this phone ask the AI; typed once, kept on the phone.
-class _AskPassword extends StatefulWidget {
-  const _AskPassword({required this.saved, required this.save});
-  final bool saved;
-  final Future<void> Function(String) save;
-
-  @override
-  State<_AskPassword> createState() => _AskPasswordState();
-}
-
-class _AskPasswordState extends State<_AskPassword> {
-  final field = TextEditingController();
-
-  @override
-  void dispose() {
-    field.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final p = field.text.trim();
-    if (p.isEmpty) return;
-    FocusScope.of(context).unfocus();
-    await widget.save(p);
-    field.clear();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Зажми палец на Пипе в «Спросить», задай простой вопрос, и он ответит. '
-            'Вопрос текстом уходит в Claude (Anthropic) через сервер в Cloudflare. До 20 вопросов в день. '
-            'После перезагрузки телефона открой это приложение один раз.',
-            style: TextStyle(color: Colors.white70)),
-        const SizedBox(height: 8),
-        if (widget.saved)
-          Row(children: [
-            const Icon(Icons.check_circle, color: _good),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Пароль сохранён')),
-            TextButton(onPressed: () => widget.save(''), child: const Text('Убрать')),
-          ])
-        else
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: field,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                onSubmitted: (_) => _save(),
-                decoration: const InputDecoration(labelText: 'Пароль для ответов'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(onPressed: _save, child: const Text('Сохранить')),
-          ]),
-      ]);
 }
 
 class _CityDialog extends StatefulWidget {
@@ -979,7 +1311,6 @@ class _CityDialogState extends State<_CityDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: _panel,
         title: const Text('Город для погоды'),
         content: SizedBox(
           width: 340,
@@ -992,19 +1323,19 @@ class _CityDialogState extends State<_CityDialog> {
               onSubmitted: (_) => _go(),
               decoration: InputDecoration(
                 hintText: 'Например, Тарту',
-                suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: _go),
+                suffixIcon: IconButton(icon: Ico('search', color: P.sub), onPressed: _go),
               ),
             ),
             const SizedBox(height: 8),
             if (busy) const LinearProgressIndicator(),
-            if (note.isNotEmpty) Text(note, style: const TextStyle(color: Colors.white54)),
+            if (note.isNotEmpty) Text(note, style: TextStyle(color: P.sub)),
             Flexible(
               child: ListView(shrinkWrap: true, children: [
                 for (final c in found ?? const <Map<String, dynamic>>[])
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(c['name'] as String),
-                    subtitle: Text(c['region'] as String, style: const TextStyle(color: Colors.white54)),
+                    subtitle: Text(c['region'] as String, style: TextStyle(color: P.sub)),
                     onTap: () => Navigator.pop(context, c),
                   ),
               ]),
@@ -1025,7 +1356,7 @@ class _Section extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 12, letterSpacing: 1.2)),
+            Text(title.toUpperCase(), style: TextStyle(color: P.sub, fontSize: 12, letterSpacing: 1.2)),
             const SizedBox(height: 6),
             ...children,
           ]),
@@ -1041,17 +1372,17 @@ class _Need extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [
-          Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, color: done ? _good : Colors.white38),
-          const SizedBox(width: 12),
+          _Dot(done),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title),
-              Text(note, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+              Text(title, style: TextStyle(fontSize: 15, color: P.text)),
+              Text(note, style: TextStyle(color: P.sub, fontSize: 13)),
             ]),
           ),
-          if (!done) TextButton(onPressed: onTap, child: Text(action)),
+          if (!done) ...[const SizedBox(width: 8), _SmallPill(action, onTap)],
         ]),
       );
 }
@@ -1121,7 +1452,6 @@ class _ListPageState extends State<_ListPage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _panel,
         title: Text('Удалить «$name»?'),
         content: const Text('Список и все его строки пропадут и здесь, и на брелоке.'),
         actions: [
@@ -1143,9 +1473,9 @@ class _ListPageState extends State<_ListPage> {
           if (shown >= lists.length) shown = 0;
           final items = lists.isEmpty ? const <Map<String, dynamic>>[] : lists[shown]['items'] as List<Map<String, dynamic>>;
           return Scaffold(
-            appBar: AppBar(title: const Text('Списки'), backgroundColor: _bg, actions: [
-              if (lists.isNotEmpty) IconButton(tooltip: 'Переименовать', icon: const Icon(Icons.edit), onPressed: _rename),
-              if (lists.length > 1) IconButton(tooltip: 'Удалить список', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+            appBar: AppBar(leading: const _Back(), title: const Text('Списки'), actions: [
+              if (lists.isNotEmpty) IconButton(tooltip: 'Переименовать', icon: const Ico('edit'), onPressed: _rename),
+              if (lists.length > 1) IconButton(tooltip: 'Удалить список', icon: const Ico('trash'), onPressed: _delete),
             ]),
             body: Column(children: [
               Padding(
@@ -1155,7 +1485,7 @@ class _ListPageState extends State<_ListPage> {
                   child: Wrap(spacing: 8, children: [
                     for (final (i, l) in lists.indexed)
                       ChoiceChip(label: Text(l['name'] as String), selected: i == shown, onSelected: (_) => setState(() => shown = i)),
-                    if (lists.length < 3) ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('Список'), onPressed: _new),
+                    if (lists.length < 3) ActionChip(avatar: const Ico('plus', size: 18), label: const Text('Список'), onPressed: _new),
                   ]),
                 ),
               ),
@@ -1169,33 +1499,33 @@ class _ListPageState extends State<_ListPage> {
                   onSubmitted: (_) => _add(),
                   decoration: InputDecoration(
                     hintText: 'Купить, сделать…',
-                    suffixIcon: IconButton(icon: const Icon(Icons.add), onPressed: _add),
+                    suffixIcon: IconButton(icon: const Ico('plus'), onPressed: _add),
                   ),
                 ),
               ),
               Expanded(
                 child: ListView(children: [
                   if (items.isEmpty)
-                    const Padding(padding: EdgeInsets.all(18), child: Text('Пока пусто.', style: TextStyle(color: Colors.white54))),
+                    Padding(padding: EdgeInsets.all(18), child: Text('Пока пусто.', style: TextStyle(color: P.sub))),
                   for (final i in items)
                     ListTile(
                       leading: Checkbox(value: i['done'] == true, onChanged: (_) => _do('listToggle', {'id': i['id']})),
                       title: Text(i['text'] as String,
                           style: i['done'] == true
-                              ? const TextStyle(color: Colors.white38, decoration: TextDecoration.lineThrough)
+                              ? TextStyle(color: P.faint, decoration: TextDecoration.lineThrough)
                               : null),
                       onTap: () => _do('listToggle', {'id': i['id']}),
-                      trailing: IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => _do('listRemove', {'id': i['id']})),
+                      trailing: IconButton(icon: Ico('close', size: 20, color: P.sub), onPressed: () => _do('listRemove', {'id': i['id']})),
                     ),
                   if (items.any((i) => i['done'] == true))
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: TextButton(onPressed: () => _do('listClear', {'list': shown}), child: const Text('Убрать отмеченные')),
                     ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(18, 8, 18, 18),
-                    child: Text('На брелоке списки листаются свайпом в сторону. Всего помещается 60 строк.',
-                        style: TextStyle(color: Colors.white38, fontSize: 12)),
+                    child: Text('На Пипе списки листаются свайпом в сторону. Всего помещается 60 строк.',
+                        style: TextStyle(color: P.faint, fontSize: 12)),
                   ),
                 ]),
               ),
@@ -1229,7 +1559,6 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: _panel,
         title: Text(widget.title),
         content: TextField(
           controller: field,
@@ -1276,10 +1605,10 @@ class _AppsPageState extends State<_AppsPage> {
         value: a['on'] == true,
         secondary: a['icon'] is Uint8List
             ? Image.memory(a['icon'] as Uint8List, width: 40, height: 40, gaplessPlayback: true)
-            : const Icon(Icons.apps, size: 40, color: Colors.white38),
+            : Ico('apps', size: 40, color: P.faint),
         title: Text(a['name'] as String),
         subtitle: a['seen'] == true
-            ? const Text('присылало уведомления', style: TextStyle(color: Colors.white38, fontSize: 12))
+            ? Text('присылало уведомления', style: TextStyle(color: P.faint, fontSize: 12))
             : null,
         onChanged: (v) {
           setState(() => a['on'] = v);
@@ -1298,17 +1627,17 @@ class _AppsPageState extends State<_AppsPage> {
     };
     Widget head(String t) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(t.toUpperCase(), style: const TextStyle(color: Colors.white54, fontSize: 12, letterSpacing: 1.2)),
+          child: Text(t.toUpperCase(), style: TextStyle(color: P.sub, fontSize: 12, letterSpacing: 1.2)),
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('Какие приложения'), backgroundColor: _bg),
+      appBar: AppBar(leading: const _Back(), title: const Text('Какие приложения')),
       body: all == null
           ? const Center(child: CircularProgressIndicator())
           : Column(children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: TextField(
-                  decoration: const InputDecoration(hintText: 'Поиск', prefixIcon: Icon(Icons.search)),
+                  decoration: InputDecoration(hintText: 'Поиск', prefixIcon: Padding(padding: const EdgeInsets.all(12), child: Ico('search', size: 20, color: P.sub))),
                   onChanged: (v) => setState(() => filter = v),
                 ),
               ),
@@ -1368,11 +1697,13 @@ List<_Start> _starts(List<List<int>> rows) {
 
 String _duration(int minutes) => minutes >= 60 ? '${minutes ~/ 60} ч ${minutes % 60} мин' : '$minutes мин';
 
-/// The keychain's battery log: a chart of the charge and, for each start, how fast it ran down.
+/// "≈ 14 ч", or in days from two days up.
+String _span(double hours) => hours >= 48 ? '≈ ${(hours / 24).round()} дн.' : '≈ ${max(1, hours.round())} ч';
+
+/// The keychain's battery: how much is left, how long a charge lasts, a chart; the log's details are folded away.
 class _BatteryPage extends StatefulWidget {
-  const _BatteryPage({required this.call, required this.name});
-  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
-  final String name;
+  const _BatteryPage({required this.host});
+  final _HomePageState host;
 
   @override
   State<_BatteryPage> createState() => _BatteryPageState();
@@ -1382,6 +1713,8 @@ class _BatteryPageState extends State<_BatteryPage> {
   List<List<int>>? rows;
   bool failed = false;
 
+  _HomePageState get h => widget.host;
+
   @override
   void initState() {
     super.initState();
@@ -1389,8 +1722,11 @@ class _BatteryPageState extends State<_BatteryPage> {
   }
 
   Future<void> _load() async {
-    setState(() => {rows = null, failed = false});
-    final r = await widget.call('batteryLog');
+    setState(() {
+      rows = null;
+      failed = false;
+    });
+    final r = await h._call('batteryLog');
     if (!mounted) return;
     setState(() {
       if (r is List) {
@@ -1402,54 +1738,89 @@ class _BatteryPageState extends State<_BatteryPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: const Text('Батарея'), actions: [
+          IconButton(tooltip: 'Обновить', icon: const Ico('refresh'), onPressed: rows == null && !failed ? null : _load),
+        ]),
+        body: ListenableBuilder(listenable: h.changes, builder: (_, __) => _body()),
+      );
+
+  Widget _body() {
     final all = rows;
+    final pct = h._pct;
+    final charging = h.st['pipCharging'] == true;
     final starts = all == null ? <_Start>[] : _starts(all);
-    return Scaffold(
-      appBar: AppBar(title: Text('Батарея ${widget.name}'), backgroundColor: _bg, actions: [
-        IconButton(tooltip: 'Обновить', icon: const Icon(Icons.refresh), onPressed: all == null && !failed ? null : _load),
-      ]),
-      body: failed
-          ? const Center(child: Text('Не получилось прочитать: брелок на связи?'))
-          : all == null
-              ? const Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 12),
-                  Text('Читаю записи с брелока…', style: TextStyle(color: Colors.white54)),
-                ]))
-              : all.isEmpty
-                  ? const Center(child: Text('Записей пока нет: брелок пишет по одной в минуту.'))
-                  : ListView(padding: const EdgeInsets.all(18), children: [
-                      SizedBox(height: 180, child: CustomPaint(painter: _ChargePainter(all), size: Size.infinite)),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6, bottom: 12),
-                        child: Text('Заряд за последние ${_duration(min(all.length, 24 * 60))} работы. Зелёное: на зарядке; '
-                            'черта: брелок включился заново (перезапуск или обновление).',
-                            style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                      ),
-                      // the latest, and the others long enough off the cable to say something (restarts leave short ones)
-                      for (final (i, s) in starts.indexed.toList().reversed)
-                        if (i == starts.length - 1 || s.onBattery >= 15) _startCard(s, i == starts.length - 1, starts.length - i),
-                    ]),
-    );
+    final rate = starts.map((s) => s.rate).whereType<double>().lastOrNull;
+    return ListView(padding: const EdgeInsets.all(18), children: [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(children: [
+            Text(pct >= 0 ? '$pct%' : '—', style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(!h._linked ? 'Покажу, когда Пип на связи' : (charging ? 'Заряжается' : 'Работает от батареи'),
+                  style: TextStyle(fontSize: 16, color: P.sub)),
+            ),
+          ]),
+        ),
+      ),
+      if (failed)
+        const Padding(padding: EdgeInsets.all(18), child: Text('Не получилось прочитать записи: Пип на связи?'))
+      else if (all == null)
+        Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Читаю записи с Пипа…', style: TextStyle(color: P.sub))]),
+        )
+      else if (all.isEmpty)
+        const Padding(padding: EdgeInsets.all(18), child: Text('Записей пока нет: Пип пишет по одной в минуту.'))
+      else ...[
+        _Section(title: 'Заряда хватает на', children: [
+          if (rate == null)
+            Text('Пока мало данных: поноси Пипа несколько часов без зарядки.', style: TextStyle(color: P.sub))
+          else ...[
+            Text(_span(100 / rate), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
+            if (!charging && pct >= 0) Text('Сейчас осталось ${_span(pct / rate)}', style: TextStyle(color: P.sub)),
+            const SizedBox(height: 4),
+            Text('Считаю по тому, как Пип разряжался в последние часы.', style: TextStyle(color: P.faint, fontSize: 12)),
+          ],
+        ]),
+        _Section(title: 'Заряд', children: [
+          SizedBox(height: 150, child: CustomPaint(painter: _ChargePainter(all), size: Size.infinite)),
+          Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Оранжевая линия — Пип работает, зелёная — на зарядке.', style: TextStyle(color: P.faint, fontSize: 12)),
+          ),
+        ]),
+        Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text('Подробнее', style: TextStyle(color: P.sub)),
+            children: [
+              // the latest, and the others long enough off the cable to say something (restarts leave short ones)
+              for (final (i, s) in starts.indexed.toList().reversed)
+                if (i == starts.length - 1 || s.onBattery >= 15) _startCard(s, i == starts.length - 1),
+            ],
+          ),
+        ),
+      ],
+    ]);
   }
 
-  Widget _startCard(_Start s, bool latest, int back) {
+  Widget _startCard(_Start s, bool latest) {
     final rate = s.rate;
     final litPct = s.onBattery == 0 ? 0 : s.lit ~/ s.onBattery;
     final eco = s.onBattery == 0 ? 0 : s.eco * 100 ~/ s.onBattery;
-    return _Section(title: latest ? 'С последнего включения' : 'Включение ${back - 1} назад', children: [
+    return _Section(title: latest ? 'С последнего включения' : 'Раньше', children: [
       if (s.onBattery == 0)
-        const Text('Всё время на зарядке.', style: TextStyle(color: Colors.white70))
+        Text('Всё время на зарядке.', style: TextStyle(color: P.sub))
       else ...[
-        Text(rate == null
-            ? '${_duration(s.onBattery)} без зарядки: мало, чтобы судить'
-            : '≈ ${rate.toStringAsFixed(1)} % в час: полного заряда хватит на ≈ ${(100 / rate).toStringAsFixed(0)} ч',
-            style: TextStyle(fontSize: 16, color: rate == null ? Colors.white70 : Colors.white)),
+        Text(rate == null ? '${_duration(s.onBattery)} без зарядки: мало, чтобы судить' : '≈ ${rate.toStringAsFixed(1)} % в час',
+            style: const TextStyle(fontSize: 16)),
         const SizedBox(height: 4),
         Text('${_duration(s.onBattery)} без зарядки, ${s.from} → ${s.to} %. Экран горел $litPct % времени; '
-            'энергосбережение ${eco >= 50 ? 'вкл' : 'выкл'}.', style: const TextStyle(color: Colors.white54, fontSize: 13)),
+            'энергосбережение ${eco >= 50 ? 'вкл' : 'выкл'}.', style: TextStyle(color: P.sub, fontSize: 13)),
       ],
     ]);
   }
@@ -1462,11 +1833,11 @@ class _ChargePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final shown = rows.length > 24 * 60 ? rows.sublist(rows.length - 24 * 60) : rows;
-    final grid = Paint()..color = Colors.white12;
+    final grid = Paint()..color = P.line;
     for (final p in [0, 50, 100]) {
       final y = size.height * (1 - p / 100);
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-      final tp = TextPainter(text: TextSpan(text: '$p %', style: const TextStyle(color: Colors.white38, fontSize: 10)),
+      final tp = TextPainter(text: TextSpan(text: '$p %', style: TextStyle(color: P.faint, fontSize: 10)),
           textDirection: TextDirection.ltr)..layout();
       tp.paint(canvas, Offset(0, (y - tp.height - 1).clamp(0, size.height - tp.height)));
     }
@@ -1476,7 +1847,7 @@ class _ChargePainter extends CustomPainter {
     for (var i = 1; i < shown.length; i++) {
       final a = shown[i - 1], b = shown[i];
       if (b[0] != a[0] + 1 || b[1] < a[1]) { // a new start
-        canvas.drawLine(Offset(i * dx, 0), Offset(i * dx, size.height), Paint()..color = Colors.white30..strokeWidth = 1);
+        canvas.drawLine(Offset(i * dx, 0), Offset(i * dx, size.height), Paint()..color = P.faint..strokeWidth = 1);
         continue;
       }
       final plugged = b[4] & 3 != 0;
@@ -1502,13 +1873,13 @@ class _Notes extends StatelessWidget {
       : Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            const Text('Что нового:', style: TextStyle(color: Colors.white54, fontSize: 13)),
+            Text('Что нового:', style: TextStyle(color: P.sub, fontSize: 13)),
             for (final line in lines)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('•  ', style: TextStyle(color: _accent)),
-                  Expanded(child: Text(line, style: const TextStyle(color: Colors.white70, fontSize: 14))),
+                  Text('•  ', style: TextStyle(color: P.accentText)),
+                  Expanded(child: Text(line, style: TextStyle(color: P.sub, fontSize: 14))),
                 ]),
               ),
           ]),
@@ -1523,23 +1894,23 @@ class _Battery extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = charging ? _good : (percent <= 20 ? const Color(0xFFFF453A) : Colors.white);
+    final color = charging ? P.good : (percent <= 20 ? const Color(0xFFFF453A) : P.text);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Container(
         width: 28,
         height: 14,
         padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(border: Border.all(color: Colors.white54, width: 1.4), borderRadius: BorderRadius.circular(4)),
+        decoration: BoxDecoration(border: Border.all(color: P.sub, width: 1.4), borderRadius: BorderRadius.circular(4)),
         child: FractionallySizedBox(
           alignment: Alignment.centerLeft,
           widthFactor: (percent / 100).clamp(0.04, 1.0),
           child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(1.5))),
         ),
       ),
-      Container(width: 2.5, height: 6, color: Colors.white54),
+      Container(width: 2.5, height: 6, color: P.sub),
       const SizedBox(width: 7),
-      Text('$percent%', style: const TextStyle(color: Colors.white70, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
-      if (charging) const Icon(Icons.bolt, size: 16, color: _good),
+      Text('$percent%', style: TextStyle(color: P.sub, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+      if (charging) Ico('bolt', size: 14, color: P.good),
     ]);
   }
 }
@@ -1547,8 +1918,9 @@ class _Battery extends StatelessWidget {
 /// Pip's eyes as on the keychain: white ovals with dark pupils on a round black face, scooped from below when glad.
 /// Linked, they glance about as on a turning head and blink; not linked, they sleep.
 class _Eyes extends StatefulWidget {
-  const _Eyes({required this.on});
+  const _Eyes({required this.on, this.size = 88});
   final bool on;
+  final double size;
 
   @override
   State<_Eyes> createState() => _EyesState();
@@ -1599,7 +1971,7 @@ class _EyesState extends State<_Eyes> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(width: 88, height: 88, child: CustomPaint(painter: _EyesPainter(this)));
+  Widget build(BuildContext context) => SizedBox(width: widget.size, height: widget.size, child: CustomPaint(painter: _EyesPainter(this)));
 }
 
 class _EyesPainter extends CustomPainter {
@@ -1650,4 +2022,1168 @@ class _EyesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_EyesPainter old) => true;
+}
+
+// ---------- the look: two palettes, the app's own setting picks one (or the system's) ----------
+
+const _onAccent = Color(0xFF140A05); // text on Pip's orange
+
+/// The colours of one theme. The one in use is [P]; when it changes every widget is built again (PipApp).
+class Pal {
+  const Pal(this.dark,
+      {required this.bg,
+      required this.card,
+      required this.line,
+      required this.text,
+      required this.sub,
+      required this.faint,
+      required this.chip,
+      required this.field,
+      required this.glow,
+      required this.wx,
+      required this.wxText,
+      required this.wxSub,
+      required this.wxCell,
+      required this.accentText,
+      required this.accentSoft,
+      required this.good,
+      required this.bad,
+      required this.seg,
+      required this.segOn});
+  final bool dark;
+  final Color bg, card, line, text, sub, faint, chip, field, glow, wxText, wxSub, wxCell, accentText, accentSoft, good, bad, seg, segOn;
+  final List<Color> wx; // the weather card's gradient
+}
+
+const _darkPal = Pal(true,
+    bg: Color(0xFF0B0B0C),
+    card: Color(0xFF16161A),
+    line: Color(0x14FFFFFF),
+    text: Color(0xFFF2F0EC),
+    sub: Color(0xFFB4B0A9),
+    faint: Color(0xFF8C8882),
+    chip: Color(0x14FFFFFF),
+    field: Color(0x0FFFFFFF),
+    glow: Color(0x3DFF5A1F),
+    wx: [Color(0xFF1C2C47), Color(0xFF161A24), Color(0xFF141417)],
+    wxText: Color(0xFFF2F0EC),
+    wxSub: Color(0xFFC9D0DD),
+    wxCell: Color(0x12FFFFFF),
+    accentText: Color(0xFFFF8A5C),
+    accentSoft: Color(0x29FF5A1F),
+    good: Color(0xFF6FD9A5),
+    bad: Color(0xFFFF8A7A),
+    seg: Color(0xFF0E0E10),
+    segOn: Color(0xFF2A2A30));
+
+const _lightPal = Pal(false,
+    bg: Color(0xFFF6F3EE),
+    card: Color(0xFFFFFFFF),
+    line: Color(0xFFECE6DD),
+    text: Color(0xFF161514),
+    sub: Color(0xFF5E5A54),
+    faint: Color(0xFF8A857D),
+    chip: Color(0xFFEFEAE2),
+    field: Color(0xFFF4F0EA),
+    glow: Color(0x2EFF5A1F),
+    wx: [Color(0xFFDCE8FA), Color(0xFFEEF2F8), Color(0xFFFFFFFF)],
+    wxText: Color(0xFF161514),
+    wxSub: Color(0xFF3C4860),
+    wxCell: Color(0xBFFFFFFF),
+    accentText: Color(0xFFA8380B),
+    accentSoft: Color(0xFFFFE6DB),
+    good: Color(0xFF1E8A57),
+    bad: Color(0xFFC2352B),
+    seg: Color(0xFFEFEAE2),
+    segOn: Color(0xFFFFFFFF));
+
+// ignore: non_constant_identifier_names
+Pal P = _darkPal;
+final appTheme = ValueNotifier<String>('system'); // system | light | dark, kept by the native side ("setTheme")
+
+ThemeData _theme(Pal p) {
+  final scheme = p.dark
+      ? ColorScheme.dark(primary: _accent, secondary: _accent, surface: p.card, onPrimary: _onAccent, onSurface: p.text)
+      : ColorScheme.light(primary: _accent, secondary: _accent, surface: p.card, onPrimary: _onAccent, onSurface: p.text);
+  return ThemeData(
+    brightness: p.dark ? Brightness.dark : Brightness.light,
+    scaffoldBackgroundColor: p.bg,
+    colorScheme: scheme,
+    dividerColor: p.line,
+    progressIndicatorTheme: ProgressIndicatorThemeData(linearTrackColor: p.chip, linearMinHeight: 6),
+    cardTheme: CardThemeData(
+      color: p.card,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: p.line)),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: p.bg,
+      foregroundColor: p.text,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text),
+    ),
+    dialogTheme: DialogThemeData(backgroundColor: p.card),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.card),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: p.accentText)),
+  );
+}
+
+// ---------- Pip's own line icons, drawn instead of the stock ones ----------
+
+class Ico extends StatelessWidget {
+  const Ico(this.name, {super.key, this.size = 22, this.color});
+  final String name;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox.square(dimension: size, child: CustomPaint(painter: _IcoPainter(name, color ?? P.text)));
+}
+
+class _IcoPainter extends CustomPainter {
+  _IcoPainter(this.name, this.color);
+  final String name;
+  final Color color;
+
+  @override
+  void paint(Canvas c, Size size) {
+    c.scale(size.width / 24);
+    final s = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final f = Paint()..color = color;
+    void line(double a, double b, double x, double y) => c.drawLine(Offset(a, b), Offset(x, y), s);
+    void poly(List<double> p) {
+      final path = Path()..moveTo(p[0], p[1]);
+      for (var i = 2; i < p.length; i += 2) {
+        path.lineTo(p[i], p[i + 1]);
+      }
+      c.drawPath(path, s);
+    }
+
+    void ring(double x, double y, double r) => c.drawCircle(Offset(x, y), r, s);
+    void arc(double r, double from, double sweep) =>
+        c.drawArc(Rect.fromCircle(center: const Offset(12, 12), radius: r), from, sweep, false, s);
+    switch (name) {
+      case 'book':
+        c.drawPath(
+            Path()
+              ..moveTo(4, 5.5)
+              ..cubicTo(6.5, 4.5, 9, 4.5, 12, 6.5)
+              ..cubicTo(15, 4.5, 17.5, 4.5, 20, 5.5)
+              ..lineTo(20, 18.5)
+              ..cubicTo(17.5, 17.5, 15, 17.5, 12, 19.5)
+              ..cubicTo(9, 17.5, 6.5, 17.5, 4, 18.5)
+              ..close(),
+            s);
+        line(12, 6.5, 12, 19.5);
+      case 'sliders':
+        line(4, 8, 13, 8);
+        line(17, 8, 20, 8);
+        ring(15, 8, 2);
+        line(4, 16, 7, 16);
+        line(11, 16, 20, 16);
+        ring(9, 16, 2);
+      case 'back':
+        poly([15, 5, 8, 12, 15, 19]);
+      case 'next':
+        poly([9, 5, 16, 12, 9, 19]);
+      case 'down':
+        poly([5, 9, 12, 16, 19, 9]);
+      case 'up':
+        poly([5, 15, 12, 8, 19, 15]);
+      case 'sound':
+        c.drawCircle(const Offset(12, 12), 2.6, f);
+        arc(6.4, pi * 0.75, pi * 0.5);
+        arc(6.4, -pi * 0.25, pi * 0.5);
+        arc(10.5, pi * 0.75, pi * 0.5);
+        arc(10.5, -pi * 0.25, pi * 0.5);
+      case 'stop':
+        c.drawRRect(RRect.fromLTRBR(7, 7, 17, 17, const Radius.circular(2.5)), f);
+      case 'search':
+        ring(11, 11, 6.5);
+        line(16, 16, 20, 20);
+      case 'mic':
+        c.drawRRect(RRect.fromLTRBR(9, 3, 15, 14, const Radius.circular(3)), s);
+        c.drawArc(Rect.fromCircle(center: const Offset(12, 11), radius: 6.5), 0, pi, false, s);
+        line(12, 17.5, 12, 21);
+      case 'camera':
+        c.drawPath(
+            Path()
+              ..moveTo(5.5, 6.5)
+              ..lineTo(7.7, 6.5)
+              ..lineTo(9.2, 4.5)
+              ..lineTo(14.8, 4.5)
+              ..lineTo(16.3, 6.5)
+              ..lineTo(18.5, 6.5)
+              ..quadraticBezierTo(20.5, 6.5, 20.5, 8.5)
+              ..lineTo(20.5, 17.5)
+              ..quadraticBezierTo(20.5, 19.5, 18.5, 19.5)
+              ..lineTo(5.5, 19.5)
+              ..quadraticBezierTo(3.5, 19.5, 3.5, 17.5)
+              ..lineTo(3.5, 8.5)
+              ..quadraticBezierTo(3.5, 6.5, 5.5, 6.5)
+              ..close(),
+            s);
+        ring(12, 13, 3.4);
+      case 'note':
+        c.drawRRect(RRect.fromLTRBR(4, 5, 20, 16, const Radius.circular(3)), s);
+        line(7, 19, 17, 19);
+        line(8, 9.5, 16, 9.5);
+        line(8, 12.5, 13, 12.5);
+      case 'friend':
+        ring(6, 12, 3);
+        ring(18, 12, 3);
+        c.drawPath(
+            Path()
+              ..moveTo(9, 12)
+              ..cubicTo(10, 10, 11, 10, 12, 12)
+              ..cubicTo(13, 14, 14, 14, 15, 12),
+            s);
+      case 'battery':
+        c.drawRRect(RRect.fromLTRBR(2.5, 7, 19.5, 17, const Radius.circular(3)), s);
+        line(22, 10.5, 22, 13.5);
+        c.drawRRect(RRect.fromLTRBR(5, 9.5, 13, 14.5, const Radius.circular(1.5)), f);
+      case 'update':
+        line(12, 4, 12, 15);
+        poly([7.5, 10.5, 12, 15, 16.5, 10.5]);
+        line(5, 19.5, 19, 19.5);
+      case 'plus':
+        line(12, 5, 12, 19);
+        line(5, 12, 19, 12);
+      case 'close':
+        line(6, 6, 18, 18);
+        line(18, 6, 6, 18);
+      case 'check':
+        poly([5.5, 12.5, 10, 17, 18.5, 7.5]);
+      case 'info':
+        ring(12, 12, 9.2);
+        line(12, 11, 12, 16.5);
+        c.drawCircle(const Offset(12, 7.6), 1.2, f);
+      case 'edit':
+        poly([4, 20, 4.8, 16, 15.5, 5.3, 18.7, 8.5, 8, 19.2, 4, 20]);
+        line(13.5, 7.3, 16.7, 10.5);
+      case 'trash':
+        line(4, 7, 20, 7);
+        poly([9, 7, 9.8, 4.5, 14.2, 4.5, 15, 7]);
+        poly([6.5, 7, 7.5, 19.5, 16.5, 19.5, 17.5, 7]);
+      case 'refresh':
+        c.drawArc(Rect.fromCircle(center: const Offset(12, 12), radius: 7.5), -pi * 0.35, pi * 1.65, false, s);
+        poly([19.6, 3.8, 19.6, 8.2, 15.2, 8.2]);
+      case 'bolt':
+        c.drawPath(
+            Path()
+              ..moveTo(13, 2.5)
+              ..lineTo(5.5, 13.5)
+              ..lineTo(11.5, 13.5)
+              ..lineTo(10.5, 21.5)
+              ..lineTo(18.5, 10.5)
+              ..lineTo(12.5, 10.5)
+              ..close(),
+            f);
+      case 'apps':
+        c.drawRRect(RRect.fromLTRBR(3.5, 3.5, 10.5, 10.5, const Radius.circular(2.5)), s);
+        c.drawRRect(RRect.fromLTRBR(13.5, 3.5, 20.5, 10.5, const Radius.circular(2.5)), s);
+        c.drawRRect(RRect.fromLTRBR(3.5, 13.5, 10.5, 20.5, const Radius.circular(2.5)), s);
+        ring(17, 17, 3.5);
+      case 'mood':
+        for (final x in [7.5, 16.5]) {
+          c.drawPath(
+              Path()
+                ..moveTo(x - 3.5, 13)
+                ..cubicTo(x - 3.5, 8.5, x + 3.5, 8.5, x + 3.5, 13)
+                ..cubicTo(x + 1.5, 11.5, x - 1.5, 11.5, x - 3.5, 13)
+                ..close(),
+              f);
+        }
+        c.drawArc(Rect.fromCircle(center: const Offset(12, 13), radius: 5.5), pi * 0.25, pi * 0.5, false, s);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_IcoPainter old) => old.name != name || old.color != color;
+}
+
+/// The weather as a drawing, from a WMO code (+100: the night).
+class _WxIcon extends StatelessWidget {
+  const _WxIcon(this.code, {this.size = 60, required this.color});
+  final int code;
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(dimension: size, child: CustomPaint(painter: _WxPainter(code, color)));
+}
+
+class _WxPainter extends CustomPainter {
+  _WxPainter(this.code, this.color);
+  final int code;
+  final Color color;
+
+  @override
+  void paint(Canvas c, Size size) {
+    c.scale(size.width / 64);
+    final s = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final night = code >= 100, w = code % 100;
+    void sun(Offset o, double r) {
+      if (night) {
+        c.drawPath(
+            Path.combine(PathOperation.difference, Path()..addOval(Rect.fromCircle(center: o, radius: r + 2)),
+                Path()..addOval(Rect.fromCircle(center: o + Offset(r * 0.6, -r * 0.5), radius: r * 0.9))),
+            s);
+        return;
+      }
+      c.drawCircle(o, r, s);
+      for (var i = 0; i < 8; i++) {
+        final a = i * pi / 4, d = Offset(cos(a), sin(a));
+        c.drawLine(o + d * (r + 5), o + d * (r + 10), s);
+      }
+    }
+
+    void cloud(double dy) {
+      c.drawPath(
+          Path()
+            ..moveTo(18, 44 + dy)
+            ..cubicTo(10, 44 + dy, 10, 32 + dy, 19, 32 + dy)
+            ..cubicTo(20, 22 + dy, 36, 20 + dy, 39, 30 + dy)
+            ..cubicTo(48, 27 + dy, 54, 34 + dy, 51, 41 + dy)
+            ..cubicTo(50, 43 + dy, 48, 44 + dy, 46, 44 + dy)
+            ..close(),
+          s);
+    }
+
+    if (w <= 1) {
+      sun(const Offset(32, 32), 11);
+    } else if (w <= 3) {
+      if (w == 2) sun(const Offset(24, 22), 7);
+      cloud(4);
+    } else if (w == 45 || w == 48) {
+      for (final y in [24.0, 32.0, 40.0]) {
+        c.drawLine(Offset(12, y), Offset(52, y), s);
+      }
+    } else if ((w >= 71 && w <= 77) || w == 85 || w == 86) {
+      for (var i = 0; i < 3; i++) {
+        final a = i * pi / 3, d = Offset(cos(a), sin(a)) * 20;
+        c.drawLine(const Offset(32, 32) - d, const Offset(32, 32) + d, s);
+      }
+    } else if (w >= 95) {
+      cloud(-6);
+      c.drawPath(
+          Path()
+            ..moveTo(34, 42)
+            ..lineTo(28, 51)
+            ..lineTo(34, 51)
+            ..lineTo(30, 60),
+          s);
+    } else {
+      cloud(-6);
+      for (final x in [24.0, 32.0, 40.0]) {
+        c.drawLine(Offset(x, 46), Offset(x - 3, 54), s);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WxPainter old) => old.code != code || old.color != color;
+}
+
+/// The WMO weather codes, in words.
+String _wxWord(int code) {
+  final w = code % 100;
+  if (w == 0) return code >= 100 ? 'Ясная ночь' : 'Ясно';
+  if (w == 1) return 'Почти ясно';
+  if (w == 2) return 'Переменная облачность';
+  if (w == 3) return 'Пасмурно';
+  if (w == 45 || w == 48) return 'Туман';
+  if (w >= 51 && w <= 57) return 'Морось';
+  if (w >= 61 && w <= 67) return 'Дождь';
+  if (w >= 71 && w <= 77) return 'Снег';
+  if (w >= 80 && w <= 82) return 'Ливень';
+  if (w == 85 || w == 86) return 'Снегопад';
+  if (w >= 95) return 'Гроза';
+  return '';
+}
+
+String _deg(int v) => v < 0 ? '−${-v}' : '$v';
+
+// ---------- small pieces the pages share ----------
+
+/// The main action: Pip's orange, a little gradient, full width.
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, this.icon, this.onTap});
+  final String label;
+  final String? icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+        opacity: onTap == null ? 0.45 : 1,
+        child: Material(
+          color: Colors.transparent,
+          child: Ink(
+            height: 52,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFF6A33), Color(0xFFF2521A)]),
+              boxShadow: const [BoxShadow(color: Color(0x40FF5A1F), blurRadius: 24, offset: Offset(0, 8))],
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(26),
+              onTap: onTap,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (icon != null) ...[Ico(icon!, color: _onAccent), const SizedBox(width: 10)],
+                Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _onAccent)),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+/// The second action next to the main one: an outline, the same height.
+class _GhostPill extends StatelessWidget {
+  const _GhostPill({required this.label, this.onTap});
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+        opacity: onTap == null ? 0.45 : 1,
+        child: Material(
+          color: Colors.transparent,
+          shape: StadiumBorder(side: BorderSide(color: P.dark ? const Color(0x33FFFFFF) : const Color(0xFFD9D1C5), width: 1.4)),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: SizedBox(height: 52, child: Center(child: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: P.text)))),
+          ),
+        ),
+      );
+}
+
+/// A small action inside a row.
+class _SmallPill extends StatelessWidget {
+  const _SmallPill(this.label, this.onTap);
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: P.accentSoft,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: P.accentText)),
+          ),
+        ),
+      );
+}
+
+/// A round icon button at the top of the home screen; a dot when something waits there.
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon(this.icon, {required this.label, required this.onTap, this.dot = false});
+  final String icon, label;
+  final VoidCallback onTap;
+  final bool dot;
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        Material(
+          color: P.dark ? P.chip : P.card,
+          shape: CircleBorder(side: BorderSide(color: P.line)),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Tooltip(message: label, child: SizedBox.square(dimension: 44, child: Center(child: Ico(icon)))),
+          ),
+        ),
+        if (dot) const Positioned(right: 2, top: 2, child: CircleAvatar(radius: 5, backgroundColor: _accent)),
+      ]);
+}
+
+class _Back extends StatelessWidget {
+  const _Back();
+
+  @override
+  Widget build(BuildContext context) =>
+      IconButton(tooltip: 'Назад', onPressed: () => Navigator.maybePop(context), icon: const Ico('back', size: 24));
+}
+
+/// A rounded chip with a few words, maybe tappable.
+class _Chip extends StatelessWidget {
+  const _Chip({required this.children, this.onTap});
+  final List<Widget> children;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: P.chip,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
+      );
+}
+
+/// Pip's face, small: a black disc and two eyes.
+class _MiniFace extends StatelessWidget {
+  const _MiniFace(this.size);
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: Colors.black, shape: BoxShape.circle, border: Border.all(color: P.line)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (final i in [0, 1]) ...[
+            if (i == 1) SizedBox(width: size * 0.13),
+            Container(
+                width: size * 0.23,
+                height: size * 0.27,
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.all(Radius.elliptical(size * 0.115, size * 0.135)))),
+          ],
+        ]),
+      );
+}
+
+/// A tick box: Pip's orange when done.
+class _Tick extends StatelessWidget {
+  const _Tick(this.done);
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: done ? _accent : null,
+          borderRadius: BorderRadius.circular(7),
+          border: done ? null : Border.all(color: P.faint, width: 2),
+        ),
+        child: done ? const Center(child: Ico('check', size: 16, color: _onAccent)) : null,
+      );
+}
+
+/// Done (a green tick) or not yet (an empty ring).
+class _Dot extends StatelessWidget {
+  const _Dot(this.done);
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+            shape: BoxShape.circle, color: done ? P.good : null, border: done ? null : Border.all(color: P.faint, width: 1.6)),
+        child: done ? Center(child: Ico('check', size: 15, color: P.dark ? const Color(0xFF0B2A1B) : Colors.white)) : null,
+      );
+}
+
+/// A group of rows under a small heading, as one card.
+class _Group extends StatelessWidget {
+  const _Group(this.title, this.children);
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 22),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
+          ),
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(color: P.card, borderRadius: BorderRadius.circular(22), border: Border.all(color: P.line)),
+            child: Column(children: [
+              for (final (i, c) in children.indexed) ...[if (i > 0) Divider(height: 1, thickness: 1, color: P.line), c],
+            ]),
+          ),
+        ]),
+      );
+}
+
+/// One row of a group: a tinted icon, what it is, how it stands; a chevron when it opens something.
+class _Row extends StatelessWidget {
+  const _Row({required this.title, this.icon, this.tint = _accent, this.sub, this.good = false, this.bad = false, this.onTap, this.trailing});
+  final String title;
+  final String? icon, sub;
+  final Color tint;
+  final bool good, bad;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(children: [
+              if (icon != null) ...[
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: tint.withAlpha(P.dark ? 40 : 30), borderRadius: BorderRadius.circular(11)),
+                  child: Center(child: Ico(icon!, size: 20, color: tint)),
+                ),
+                const SizedBox(width: 14),
+              ],
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontSize: 16, color: P.text)),
+                  if (sub != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(sub!, style: TextStyle(fontSize: 13, color: good ? P.good : (bad ? P.accentText : P.sub))),
+                    ),
+                ]),
+              ),
+              if (trailing != null) trailing! else if (onTap != null) Ico('next', size: 18, color: P.faint),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// One of a few, side by side.
+class _Seg extends StatelessWidget {
+  const _Seg({required this.options, required this.value, required this.onPick});
+  final List<(String, String)> options; // (value, label)
+  final String value;
+  final void Function(String) onPick;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: P.seg, borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          for (final (v, label) in options)
+            Expanded(
+              child: Material(
+                color: v == value ? P.segOn : Colors.transparent,
+                elevation: v == value && !P.dark ? 1 : 0,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => onPick(v),
+                  child: SizedBox(
+                    height: 40,
+                    child: Center(
+                      child: Text(label,
+                          style: TextStyle(
+                              fontSize: 14, fontWeight: v == value ? FontWeight.w600 : FontWeight.w400, color: v == value ? P.text : P.sub)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      );
+}
+
+/// A big drawing at the top of a page: the thing's icon in a soft disc of its colour.
+class _Big extends StatelessWidget {
+  const _Big(this.icon, [this.tint = _accent]);
+  final String icon;
+  final Color tint;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 14, top: 4),
+        child: Center(
+          child: Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [tint.withAlpha(P.dark ? 70 : 50), tint.withAlpha(P.dark ? 18 : 12)]),
+            ),
+            child: Center(child: Ico(icon, size: 40, color: tint)),
+          ),
+        ),
+      );
+}
+
+/// One line of how it stands: a tick, or what is missing.
+class _Status extends StatelessWidget {
+  const _Status({required this.done, required this.good, required this.bad});
+  final bool done;
+  final String good, bad;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        done ? const _Dot(true) : Ico('info', color: P.accentText),
+        const SizedBox(width: 10),
+        Expanded(child: Text(done ? good : bad, style: TextStyle(fontSize: 16, color: done ? P.good : P.accentText))),
+      ]);
+}
+
+// ---------- the app's own settings ----------
+
+class _AppSettingsPage extends StatelessWidget {
+  const _AppSettingsPage({required this.host});
+  final _HomePageState host;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: const Text('Настройки')),
+        body: ListenableBuilder(listenable: Listenable.merge([host.changes, appTheme]), builder: (ctx, _) => _body()),
+      );
+
+  Widget _body() {
+    final h = host, st = h.st;
+    final name = st['name'] as String?;
+    final input = st['input'] as num?;
+    final ask = st['askReady'] == true;
+    final peer = st['farState'] == 'peer';
+    final friend = (st['friendName'] as String?)?.isNotEmpty == true ? st['friendName'] as String : 'Друг';
+    final muted = (st['muted'] as num?)?.toInt() ?? 0;
+    final newApp = h.rel['appNew'] as String?;
+    final onPip = h._onPip, newPip = h.rel['firmwareNew'] as String?;
+    final pct = h._pct;
+    return ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
+      Container(
+        margin: const EdgeInsets.only(bottom: 22),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: P.line),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color.alphaBlend(_accent.withAlpha(P.dark ? 46 : 34), P.card), Color.alphaBlend(_accent.withAlpha(P.dark ? 10 : 8), P.card), P.card],
+            stops: const [0, 0.55, 1],
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: name == null ? h._pick : () => h._push(_SettingsPage(host: h)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                const _MiniFace(52),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name ?? 'Пип не выбран', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text)),
+                    const SizedBox(height: 2),
+                    Text(name == null ? 'Нажми, чтобы найти его' : 'Яркость, сон, ночь, имя, что он замечает',
+                        style: TextStyle(fontSize: 13, color: P.sub)),
+                  ]),
+                ),
+                Ico('next', size: 20, color: P.faint),
+              ]),
+            ),
+          ),
+        ),
+      ),
+      _Group('Вид', [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Тема', style: TextStyle(fontSize: 15, color: P.text)),
+            const SizedBox(height: 10),
+            _Seg(
+              options: const [('system', 'Как в системе'), ('light', 'Светлая'), ('dark', 'Тёмная')],
+              value: appTheme.value,
+              onPick: (v) {
+                appTheme.value = v;
+                h._call('setTheme', {'theme': v});
+              },
+            ),
+          ]),
+        ),
+      ]),
+      _Group('Возможности', [
+        _Row(
+            icon: 'mic',
+            title: 'Спросить',
+            sub: ask ? 'Готов слушать' : (h._linked ? 'Нет ключа для ответов' : 'Проверю, когда Пип на связи'),
+            good: ask,
+            onTap: h._openAsk),
+        _Row(
+            icon: 'camera',
+            tint: const Color(0xFF6F96F2),
+            title: 'Камера',
+            sub: input == 1 ? 'Затвор работает' : (input == 0 ? 'Нужно включить ввод' : 'Проверю, когда Пип на связи'),
+            good: input == 1,
+            bad: input == 0,
+            onTap: h._openCamera),
+        _Row(
+            icon: 'note',
+            tint: const Color(0xFFE0A630),
+            title: 'Уведомления',
+            sub: st['forward'] == false ? 'Не присылать' : (muted == 0 ? 'Все приложения' : 'Выбранные приложения'),
+            onTap: h._openNotes),
+        _Row(
+            icon: 'friend',
+            tint: const Color(0xFFB27FE8),
+            title: 'Друг далеко',
+            sub: st['farReady'] == true ? (peer ? '$friend в сети' : 'Ждём друга') : 'Пипы ещё не знакомы',
+            good: peer,
+            onTap: h._openFriend),
+        _Row(
+            icon: 'battery',
+            tint: const Color(0xFF3FBF7F),
+            title: 'Батарея',
+            sub: pct >= 0 ? '$pct%${st['pipCharging'] == true ? ', заряжается' : ''}' : 'Покажу, когда Пип на связи',
+            onTap: () => h._push(_BatteryPage(host: h))),
+      ]),
+      _Group('Разрешения', [
+        for (final n in h._needs(all: true)) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: n),
+      ]),
+      _Group('Обновления', [
+        _Row(
+          icon: 'update',
+          tint: P.sub,
+          title: 'Приложение',
+          sub: newApp != null ? '${h.rel['appVersion']} → есть $newApp' : '${h.rel['appVersion'] ?? '—'} — последняя версия',
+          trailing: newApp != null ? _SmallPill('Обновить', h._pipBusy ? null : () => h._call('updateApp', {'thenPip': h._pipHasNew})) : null,
+        ),
+        _Row(
+          icon: 'update',
+          tint: P.sub,
+          title: 'Прошивка ${name ?? 'Пипа'}',
+          sub: onPip == null
+              ? 'Узнаю, когда Пип на связи'
+              : (newPip != null && _HomePageState._newer(newPip, onPip) ? '$onPip → есть $newPip' : '$onPip — последняя версия'),
+          onTap: () => h._open('Обновление Пипа', (_) => [_Section(title: 'Прошивка', children: h._updateRows(h._state()))]),
+        ),
+      ]),
+      if (name != null)
+        Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+          TextButton(onPressed: h._pick, child: const Text('Другой Пип')),
+          TextButton(onPressed: h._forget, child: Text('Забыть $name', style: TextStyle(color: P.bad))),
+        ]),
+      const SizedBox(height: 8),
+      Center(child: Text('Пип для Android · версия ${h.rel['appVersion'] ?? ''}', style: TextStyle(fontSize: 12, color: P.faint))),
+    ]);
+  }
+}
+
+// ---------- the manual: the common questions, then how Pip works ----------
+
+const _faq = [
+  ('Экран погас — Пип сломался?',
+      'Нет, он уснул: если Пипа не трогать полминуты, экран гаснет. Нажми любую кнопку или переверни его экраном вверх. '
+          'Сколько ждать до сна — в настройках Пипа.'),
+  ('Как подключить Пипа к телефону?',
+      'На главной нажми «Найти Пипа» и выбери его в списке. На Пипе и в окне Android появятся 6 цифр: проверь, что они '
+          'совпадают, нажми верхнюю кнопку Пипа и «Создать пару» на телефоне.'),
+  ('Почему камера не снимает?',
+      'Телефон должен видеть Пипа как маленькую клавиатуру. Открой настройки Bluetooth, нажми значок настроек рядом с Пипом '
+          'и включи «Ввод» (на Samsung — «Устройство ввода»). Потом открой камеру на телефоне и «Камеру» на Пипе.'),
+  ('Как познакомить двух Пипов?',
+      'На обоих Пипах открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз: потом они узнают друг друга '
+          'рядом, а через телефоны — и издалека.'),
+  ('«Спросить» не отвечает',
+      'После перезагрузки телефона открой это приложение один раз. На телефоне нужен интернет. В день можно задать до 20 вопросов.'),
+  ('На сколько хватает заряда?',
+      'Зависит от того, как часто горит экран. Сколько осталось, видно в «Батарее»: Пип считает по тому, как разряжался '
+          'последние часы. Энергосбережение в настройках Пипа продлевает работу.'),
+  ('Как зарядить Пипа?', 'Кабелем USB-C. На зарядке он радуется, но не наедается: кормить его нужно самому.'),
+  ('Как покормить Пипа?', 'Нажми «Покормить» на главной в приложении или «Кормить» на его странице (свайп влево по лицу). '
+      'Если кормить слишком часто, ему станет плохо.'),
+  ('Как обновить Пипа?',
+      'Когда выходит новая версия, приложение само предложит её. Держи Пипа рядом и не закрывай приложение, пока идёт '
+          'передача: потом он перезапустится сам.'),
+];
+
+class _Guide {
+  const _Guide(this.title, this.icon, this.tint, this.parts, {this.buttons = false});
+  final String title, icon;
+  final Color tint;
+  final List<(String, String)> parts; // (heading, text)
+  final bool buttons; // with the drawing of the buttons and the swipes
+}
+
+const _guides = [
+  _Guide('Кнопки и жесты', 'sliders', _accent, [
+    ('Верхняя кнопка — открыть, выбрать', 'С лица Пипа открывает меню, в меню — приложение, в приложении делает главное: снимок, пауза, старт.'),
+    ('Нижняя кнопка — назад', 'Возвращает на шаг назад. На лице Пипа — он здоровается.'),
+    ('Свайп по лицу Пипа', 'Вверх — меню, вниз — настройки, вправо — уведомления, влево — его страница.'),
+    ('Экраном вниз', 'Положи Пипа экраном вниз, и он уснёт. Переверни или нажми кнопку — проснётся.'),
+    ('Встряхни или подуй', 'От тряски у него кружится голова, а если подуть — он зажмурится.'),
+  ], buttons: true),
+  _Guide('Настроение и забота', 'mood', Color(0xFF3FBF7F), [
+    ('Пип живой', 'У него есть голод, сон, веселье, ласка и прогулки. От них зависит, какое у него настроение.'),
+    ('Корми его', 'Нажми «Покормить» в приложении или «Кормить» на странице Пипа. Зарядка — не еда: на ней он только радуется. Если его долго '
+        'не кормить, он голодает; если кормить без меры, ему станет плохо.'),
+    ('Играй и гладь', 'Игры веселят его, а если гладить экран пальцем, он радуется. Если его долго не трогать, он скучает.'),
+    ('Гуляй с ним', 'Пип считает шаги: прогулка с ним в кармане — тоже забота.'),
+    ('Его страница', 'Свайп влево по лицу Пипа покажет, чего ему сейчас не хватает.'),
+  ]),
+  _Guide('Приложения на Пипе', 'apps', Color(0xFF6F96F2), [
+    ('Меню', 'Свайп вверх по лицу Пипа или верхняя кнопка. Крути список пальцем, верхняя кнопка открывает.'),
+    ('Часы, погода, список', 'Погода и списки приходят из этого приложения.'),
+    ('Музыка и камера', 'Музыка управляет тем, что играет на телефоне, камера нажимает затвор телефона.'),
+    ('Спросить', 'Держи палец на экране и задай вопрос — Пип ответит.'),
+    ('Игры', 'Шарик, лабиринт, кости, крестики-нолики, морской бой и другие — одному или с другом.'),
+    ('Пульт', 'Тачпад для компьютера: подключи Пипа к компьютеру по Bluetooth.'),
+    ('Настройки Пипа', 'Свайп вниз: яркость, громкость, фонарик, «Где телефон», Bluetooth и блокировка в кармане.'),
+  ]),
+  _Guide('Друг рядом и далеко', 'friend', Color(0xFFB27FE8), [
+    ('Познакомь Пипов', 'На обоих открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз.'),
+    ('Рядом', 'Пипы замечают друг друга сами, радуются встрече и передают чувства.'),
+    ('Далеко', 'Чувства и игры идут через интернет, через телефоны. На Android работает это приложение, на iPhone — страница '
+        'Пипа, пока она открыта.'),
+    ('Играть вместе', 'Крестики-нолики, камень-ножницы-бумага и морской бой — с другом, рядом или далеко.'),
+  ]),
+];
+
+class _ManualPage extends StatefulWidget {
+  const _ManualPage();
+
+  @override
+  State<_ManualPage> createState() => _ManualPageState();
+}
+
+class _ManualPageState extends State<_ManualPage> {
+  String q = '';
+  int open = 0; // the question shown open; -1 none
+
+  @override
+  Widget build(BuildContext context) {
+    final query = q.trim().toLowerCase();
+    bool has(String s) => query.isEmpty || s.toLowerCase().contains(query);
+    final faq = [for (final (i, f) in _faq.indexed) if (has('${f.$1} ${f.$2}')) (i, f)];
+    final guides = [for (final g in _guides) if (has('${g.title} ${g.parts.map((p) => '${p.$1} ${p.$2}').join(' ')}')) g];
+    return Scaffold(
+      appBar: AppBar(leading: const _Back(), title: const Text('Инструкция')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
+        Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(color: P.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: P.line)),
+          child: Row(children: [
+            Ico('search', size: 20, color: P.sub),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                onChanged: (v) => setState(() => q = v),
+                style: TextStyle(fontSize: 15, color: P.text),
+                decoration: InputDecoration.collapsed(hintText: 'Что случилось?', hintStyle: TextStyle(color: P.faint)),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 22),
+        if (faq.isNotEmpty)
+          _Group('Частые вопросы', [
+            for (final (i, f) in faq)
+              _FaqItem(q: f.$1, a: f.$2, open: open == i || query.isNotEmpty, onTap: () => setState(() => open = open == i ? -1 : i)),
+          ]),
+        if (guides.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text('Как устроен Пип', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
+          ),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.15,
+            children: [for (final g in guides) _GuideCard(g)],
+          ),
+        ],
+        if (faq.isEmpty && guides.isEmpty) Text('Ничего не нашлось. Попробуй другими словами.', style: TextStyle(color: P.sub)),
+      ]),
+    );
+  }
+}
+
+class _FaqItem extends StatelessWidget {
+  const _FaqItem({required this.q, required this.a, required this.open, required this.onTap});
+  final String q, a;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: open
+              ? BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [_accent.withAlpha(P.dark ? 26 : 18), _accent.withAlpha(0)]))
+              : null,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(q, style: TextStyle(fontSize: 15.5, fontWeight: open ? FontWeight.w600 : FontWeight.w400, color: P.text))),
+              const SizedBox(width: 12),
+              Ico(open ? 'up' : 'down', size: 18, color: P.faint),
+            ]),
+            if (open) Padding(padding: const EdgeInsets.only(top: 10), child: Text(a, style: TextStyle(fontSize: 15, height: 1.5, color: P.sub))),
+          ]),
+        ),
+      );
+}
+
+class _GuideCard extends StatelessWidget {
+  const _GuideCard(this.g);
+  final _Guide g;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.transparent,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: P.line),
+            gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color.alphaBlend(g.tint.withAlpha(P.dark ? 40 : 30), P.card), P.card]),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _GuidePage(g))),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(color: g.tint.withAlpha(P.dark ? 46 : 34), borderRadius: BorderRadius.circular(14)),
+                  child: Center(child: Ico(g.icon, size: 26, color: g.tint)),
+                ),
+                Text(g.title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.25, color: P.text)),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+class _GuidePage extends StatelessWidget {
+  const _GuidePage(this.g);
+  final _Guide g;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: Text(g.title)),
+        body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
+          if (g.buttons) const _Buttons() else _Big(g.icon, g.tint),
+          for (final (head, text) in g.parts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 18),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(head, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+                const SizedBox(height: 4),
+                Text(text, style: TextStyle(fontSize: 15, height: 1.5, color: P.sub)),
+              ]),
+            ),
+        ]),
+      );
+}
+
+/// The keychain drawn with its two buttons, and the four swipes round its face.
+class _Buttons extends StatelessWidget {
+  const _Buttons();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget badge(String n, Color bg, Color fg) => Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+          child: Center(child: Text(n, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: fg))),
+        );
+    Widget swipe(String icon, String label) => Column(mainAxisSize: MainAxisSize.min, children: [
+          Ico(icon, size: 22, color: P.accentText),
+          const SizedBox(height: 2),
+          Text(label, style: TextStyle(fontSize: 13, color: P.sub)),
+        ]);
+    final darkKey = P.dark ? const Color(0xFF55524D) : const Color(0xFF3A3733);
+    return Column(children: [
+      Container(
+        margin: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        decoration: BoxDecoration(color: P.card, borderRadius: BorderRadius.circular(24), border: Border.all(color: P.line)),
+        child: Center(
+          child: SizedBox(
+            width: 280,
+            height: 200,
+            child: Stack(children: [
+              Positioned(
+                left: 40,
+                top: 0,
+                child: Container(
+                  width: 200,
+                  height: 200,
+                  decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: P.chip, spreadRadius: 8)]),
+                  child: const _MiniFace(200),
+                ),
+              ),
+              Positioned(left: 238, top: 48, child: Container(width: 12, height: 34, decoration: BoxDecoration(color: _accent, borderRadius: BorderRadius.circular(6)))),
+              Positioned(left: 238, top: 118, child: Container(width: 12, height: 34, decoration: BoxDecoration(color: darkKey, borderRadius: BorderRadius.circular(6)))),
+              Positioned(left: 254, top: 52, child: badge('1', _accent, _onAccent)),
+              Positioned(left: 254, top: 122, child: badge('2', darkKey, Colors.white)),
+            ]),
+          ),
+        ),
+      ),
+      Container(
+        margin: const EdgeInsets.only(bottom: 22),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: P.line),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [P.card, Color.alphaBlend(_accent.withAlpha(14), P.card)]),
+        ),
+        child: Column(children: [
+          Text('Проведи пальцем по лицу Пипа', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+          const SizedBox(height: 12),
+          swipe('up', 'Меню'),
+          const SizedBox(height: 8),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            SizedBox(width: 92, child: swipe('back', 'Его страница')),
+            const _MiniFace(96),
+            SizedBox(width: 92, child: swipe('next', 'Уведомления')),
+          ]),
+          const SizedBox(height: 8),
+          swipe('down', 'Настройки'),
+        ]),
+      ),
+      Row(children: [
+        badge('1', _accent, _onAccent),
+        const SizedBox(width: 10),
+        Text('верхняя', style: TextStyle(color: P.sub)),
+        const SizedBox(width: 22),
+        badge('2', darkKey, Colors.white),
+        const SizedBox(width: 10),
+        Text('нижняя', style: TextStyle(color: P.sub)),
+      ]),
+      const SizedBox(height: 18),
+    ]);
+  }
 }

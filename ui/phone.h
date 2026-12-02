@@ -62,6 +62,7 @@ const char *phone_find_state(void); /* "idle", "calling", "ringing" or "noapp" *
 void phone_camera_open(lv_obj_t *scr);
 void phone_camera_close(void);
 bool phone_camera_button(int id);
+void phone_on_input(int (*ready)(void)); /* host: does the phone listen to Pip's keys (the shutter): 1 yes, 0 not yet, -1 not asked */
 
 /* ---------- a computer: Pip as a touchpad ----------
    The firmware is a second HID service to it (mouse, keys, media keys): a finger moves the pointer and scrolls, the top

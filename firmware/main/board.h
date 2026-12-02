@@ -23,6 +23,8 @@ bool ble_debug_on(void);
 void ble_relaxed(void); /* the app's link: fewer, further apart packets (not for the iPhone's or a computer's) */
 int ble_debug_mtu(void); /* the debug link's ATT MTU: an update packet is at most this - 3 */
 void ble_app_phone(bool on);
+int ble_input_ready(void);  /* the phone listens to Pip's keys (the camera's shutter): 1 yes, 0 not yet, -1 not asked */
+void ble_input_report(void); /* "@A input <n>" to the app */
 bool ble_app_here(void);      /* the Pip app (Android) is on the debug link */   /* the Pip app (Android) on the debug link is the phone: notifications, the actions back */
 void weather_load(void);        /* the last forecast from NVS */
 /* updates over Bluetooth (ota.c) */

@@ -34,6 +34,7 @@ static struct {
     int host;                          /* the fake computer: HOST_* */
     int clicks, rclicks, mx, my, moves, scroll, drags, held; /* what the remote sent it */
     const char *media;                 /* the last media key */
+    bool noinput;                      /* the Android phone has not switched Pip's keys on */
 } fp = {.vol = 0.5f, .last = ""};
 
 static float pos_now(void) { return fp.pos + (fp.playing ? lv_tick_elaps(fp.at) / 1000.0f : 0); }
@@ -95,7 +96,9 @@ static void bt_act(int what)
     if (what == BT_OFF) fake_phone('L', 0), fake_host(0); /* the radio off: every link goes */
 }
 
-void fake_phone_init(void) { phone_on_command(on_command), phone_on_host(on_host), phone_on_bt(bt_query, bt_act); }
+static int input_ready(void) { return fp.link != PHONE_ON || !fp.app ? -1 : !fp.noinput; }
+
+void fake_phone_init(void) { phone_on_command(on_command), phone_on_host(on_host), phone_on_bt(bt_query, bt_act), phone_on_input(input_ready); }
 
 void fake_host(int arg) /* X0 gone, X1 a computer asks to pair (the code on screen), X2 a paired one is back */
 {
@@ -123,6 +126,8 @@ void fake_phone(char kind, int arg)
         fp.link = arg == 1 ? PHONE_PAIRING : arg >= 2 ? PHONE_ON : PHONE_OFF;
         phone_link(fp.link, 482913);
         if (fp.link == PHONE_ON) phone_volume(fp.vol), send_track();
+    } else if (kind == 'H') {
+        fp.noinput = arg != 0; /* the Android phone has (0) or has not (1) switched Pip's keys on */
     } else if (fp.link != PHONE_ON) {
         return; /* a phone that is not connected tells us nothing */
     } else if (kind == 'N') {

@@ -59,7 +59,8 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(status())
                 "permissions" -> { askPermissions(); result.success(null) }
                 "micPermission" -> { askMic(); result.success(null) }
-                "askPassword" -> { PipAsk.setPassword(this, call.argument<String>("password") ?: ""); result.success(status()) }
+                "setTheme" -> { PipLink.prefs(this).edit().putString("theme", call.argument<String>("theme") ?: "system").apply(); result.success(null) }
+                "bluetoothSettings" -> { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); result.success(null) }
                 "notificationAccess" -> { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
                 "battery" -> { askBattery(); result.success(null) }
                 "scan" -> { scan(); result.success(null) }
@@ -196,12 +197,15 @@ class MainActivity : FlutterActivity() {
         "battery" to batteryFree(),
         "mic" to granted(Manifest.permission.RECORD_AUDIO),
         "askBuilt" to PipAsk.built(),
-        "askSet" to PipAsk.hasPassword(this),
+        "askReady" to PipAsk.hasKey(this),
+        "input" to PipLink.input,
         "forward" to PipLink.prefs(this).getBoolean("forward", true),
         "night" to PipLink.night,
         "pip" to PipLink.settings,
         "farReady" to PipFar.code(this).isNotEmpty(),
         "farFriend" to PipLink.farFriend,
+        "friendName" to PipLink.friendName,
+        "theme" to PipLink.prefs(this).getString("theme", "system"),
         "farState" to PipFar.state(),
         "farCapable" to PipLink.farCapable,
         "pipFinding" to PipLink.pipFinding,

@@ -741,6 +741,15 @@ _, st = run("0.2:L2 0.4:ocamera 0.8:P", 4.2)
 ok &= check("phone: camera, top button, 3 s countdown -> one shot", st["shots"] == "1" and st["screen"] == "camera", st)
 _, st = run("0.2:L2 0.4:ocamera 0.8:P 1.5:B", 4.2)
 ok &= check("phone: camera, bottom button cancels the countdown", st["shots"] == "0", st)
+# the camera says what to switch on while the Android phone does not listen to Pip's keys
+def hint_lit(img):
+    return sum(1 for y in range(338, 402, 2) for x in range(100, 366, 2) if img.getpixel((x, y)) > 60)
+img, st = run("0.1:L3 0.2:H1 0.4:ocamera", 1.6, "th")
+lit_off = hint_lit(img)
+img, st = run("0.1:L3 0.4:ocamera", 1.6, "th")
+img2, st2 = run("0.1:L2 0.2:H1 0.4:ocamera", 1.6, "th")
+ok &= check("camera: the Android phone has not switched the keys on -> the page says what to do; otherwise not",
+            lit_off > 60 and hint_lit(img) == 0 and hint_lit(img2) == 0, (lit_off, hint_lit(img), hint_lit(img2)))
 # the remote: a computer pairs like the phone does; then Pip is its touchpad
 _, st = run("0.3:oremote", 0.8)
 ok &= check("remote without a computer: shows how to pair, the computer gets nothing", st["screen"] == "remote" and st["host"] == "off", st)

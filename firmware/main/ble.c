@@ -861,6 +861,24 @@ void ble_relaxed(void)
    our HID service over that same link), else the iPhone's. */
 static uint16_t keys_to(void) { return ble_app_here() ? dbg_conn : b.connected ? b.conn : BLE_HS_CONN_HANDLE_NONE; }
 
+/* Does the phone listen to our keys? Android does only once "Input device" is switched on for Pip in its Bluetooth
+   settings; it then subscribes to the HID report. -1: not asked (an iPhone does it by itself), 0 no, 1 yes. */
+static bool keys_on[8]; /* per connection: subscribed to the HID report */
+int ble_input_ready(void)
+{
+    uint16_t c = dbg_conn;
+    if (!ble_app_here() || c >= 8) return -1;
+    return keys_on[c];
+}
+
+void ble_input_report(void) /* tell the app how it stands (it shows what to switch on) */
+{
+    if (!ble_app_here()) return;
+    char t[24];
+    snprintf(t, sizeof t, "@A input %d\n", ble_input_ready());
+    debug_put(t);
+}
+
 bool ble_debug_on(void)
 {
     uint16_t c = dbg_conn;
@@ -895,7 +913,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     switch (e->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (e->connect.status) { advertise(); break; }
-        if (e->connect.conn_handle < 8) kind[e->connect.conn_handle] = 0, guest[e->connect.conn_handle] = 0;
+        if (e->connect.conn_handle < 8) kind[e->connect.conn_handle] = 0, guest[e->connect.conn_handle] = 0, keys_on[e->connect.conn_handle] = false;
         if (is_guest(e->connect.conn_handle)) { advertise(); break; } /* the app we know: it encrypts by itself */
         ble_gattc_read_by_uuid(e->connect.conn_handle, 1, 0xFFFF, BLE_UUID16_DECLARE(0x2A01), on_who_early, NULL);
         if (b.connected || pending != BLE_HS_CONN_HANDLE_NONE) { /* the debug page (it writes to us) or a computer */
@@ -939,6 +957,13 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         advertise();
         break;
     case BLE_GAP_EVENT_DISC: friend_seen(&e->disc); break; /* a short listen for the other Pip (friend.h) */
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        if (e->subscribe.attr_handle == report_handle && e->subscribe.conn_handle < 8) {
+            keys_on[e->subscribe.conn_handle] = e->subscribe.cur_notify;
+            ESP_LOGI(TAG, "the phone %s our keys", e->subscribe.cur_notify ? "listens to" : "stopped listening to");
+            if (e->subscribe.conn_handle == dbg_conn) ble_input_report();
+        }
+        break;
     case BLE_GAP_EVENT_PASSKEY_ACTION: {
         bool computer = false;
         if (is_guest(e->passkey.conn_handle)) welcome(e->passkey.conn_handle);

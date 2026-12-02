@@ -924,11 +924,21 @@ void phone_volume(float v) /* while the finger is on it ours wins: the phone's e
 /* ================= camera: the phone's shutter, now or after a countdown ================= */
 
 static struct {
-    lv_obj_t *scr, *ready, *count, *chips[3], *num, *arc;
-    lv_timer_t *timer;
+    lv_obj_t *scr, *ready, *count, *chips[3], *num, *arc, *hint;
+    lv_timer_t *timer, *hint_t;
     int delay, left_ms, total_ms;
     uint32_t start;
 } cam = {.delay = 1};
+static int (*input_cb)(void); /* does the phone listen to Pip's keys: 1 yes, 0 not yet, -1 not asked (host) */
+void phone_on_input(int (*ready)(void)) { input_cb = ready; }
+
+/* Android listens to the shutter's key only once «Ввод» is on for Pip in its Bluetooth settings: say so while it is not */
+static void cam_hint(lv_timer_t *t)
+{
+    (void)t;
+    bool off = input_cb && input_cb() == 0;
+    lv_label_set_text(cam.hint, off ? th_label("не снимает?\nв Bluetooth телефона\nвключи ввод для Пипа") : "");
+}
 
 static const int cam_delays[3] = {0, 3, 10};
 
@@ -1003,7 +1013,7 @@ static void cam_tap(lv_event_t *e)
 void phone_camera_open(lv_obj_t *scr)
 {
     ph.app = "camera";
-    cam.scr = scr, cam.timer = NULL;
+    cam.scr = scr, cam.timer = NULL, cam.hint_t = NULL;
     if (phone_missing(scr, NEED_PHONE, ICON_CAMERA, "camera")) return;
     /* ready: the shutter button (an ink ring round an accent disc) and the timer chips */
     lv_obj_t *r = cam.ready = th_box(scr, 0, 0, SCR, SCR, 0, 0);
@@ -1034,6 +1044,10 @@ void phone_camera_open(lv_obj_t *scr)
         th_text(c, th->tiny_bold, th->dim, names[i]);
     }
     cam_chips();
+    cam.hint = th_text_at(r, th->tiny, th->accent, "", -1, 334);
+    lv_obj_set_style_text_align(cam.hint, LV_TEXT_ALIGN_CENTER, 0);
+    cam.hint_t = lv_timer_create(cam_hint, 1000, NULL);
+    cam_hint(NULL);
     /* the countdown: one big digit (or two), the ring running out */
     lv_obj_t *k = cam.count = th_box(scr, 0, 0, SCR, SCR, 0, 0);
     lv_obj_set_style_bg_opa(k, LV_OPA_TRANSP, 0);
@@ -1050,6 +1064,7 @@ void phone_camera_open(lv_obj_t *scr)
 void phone_camera_close(void)
 {
     if (cam.timer) lv_timer_delete(cam.timer), cam.timer = NULL;
+    if (cam.hint_t) lv_timer_delete(cam.hint_t), cam.hint_t = NULL;
     ph.app = NULL;
 }
 

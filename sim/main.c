@@ -28,6 +28,7 @@
                                 feeling, is stroked, its mood, looks to be introduced (cold: an older Pip, no keys),
                                 the two were introduced before
                  I<mode>        notification privacy (PHONE_PRIV_*: what a banner may show)
+                 H<0|1>         the Android phone has not (1) switched Pip's keys on: the camera says so
                  t<title>       a notification with this title (%XX bytes, so Russian gets through any shell)
                  qi<k> qa qd qm<v> qr<r>  a game with Biba: it asks (k: 0 noughts, 1 rock paper scissors, 2 sea
                                 battle), takes Pip's invitation, says no or leaves, moves, answers Pip's move
@@ -168,7 +169,7 @@ static void run_event(const char *ev)
             weather_set_town(1, s);
         }
     }
-    else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
+    else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M' || ev[0] == 'H') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
     else if (ev[0] == 'F') pip_action(PIP_ACT_FEED);
     else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);

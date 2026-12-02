@@ -20,7 +20,8 @@ import java.util.Locale
 
 /**
  * «Спросить», step 2: what was understood goes to the Cloudflare Worker (worker/), which holds the Claude key; the answer
- * goes to Pip. The Worker lets in whoever has a password: it is typed once in the app. To Pip (ui/ask.h): "ask think"
+ * goes to Pip. The Worker lets in whoever has a key: each keychain carries its own, written at the factory (tools/askkey.py),
+ * and the app asks Pip for it ("askkey" -> "@A askkey <key>"), so nothing is typed. To Pip (ui/ask.h): "ask think"
  * (an answer will follow), "ask heard <question>", then "ask part <piece>"... "ask done", or "ask error <why>".
  * The last few exchanges go along for ten minutes, so "and why?" means something; they are kept in memory only.
  */
@@ -38,11 +39,17 @@ object PipAsk {
     private var talkedAt = 0L
 
     fun built() = WORKER.isNotEmpty()
-    fun hasPassword(ctx: Context) = !password(ctx).isNullOrEmpty()
-    private fun password(ctx: Context) = PipLink.prefs(ctx).getString("askPassword", null)
+    fun hasKey(ctx: Context) = !key(ctx).isNullOrEmpty()
 
-    fun setPassword(ctx: Context, p: String) {
-        PipLink.prefs(ctx).edit().putString("askPassword", p.filterNot { it.isWhitespace() }).apply()
+    /** The keychain's own key; a password typed in an older app still works when the keychain has none. */
+    private fun key(ctx: Context): String? {
+        val p = PipLink.prefs(ctx)
+        return p.getString("askKey", null)?.takeIf { it.isNotEmpty() } ?: p.getString("askPassword", null)
+    }
+
+    /** What Pip says it carries ("-": nothing). */
+    fun setKey(ctx: Context, k: String) {
+        PipLink.prefs(ctx).edit().putString("askKey", if (k == "-") "" else k).apply()
     }
 
     /** A new recording is coming: an answer still on its way is for nobody. */
@@ -53,8 +60,8 @@ object PipAsk {
         if (!built()) return PipLink.send("ask heard $shown")
         PipLink.send("ask think")
         PipLink.send("ask heard $shown")
-        val key = password(ctx)
-        if (key.isNullOrEmpty()) return PipLink.send("ask error впиши пароль в приложении «Пип»")
+        val key = key(ctx)
+        if (key.isNullOrEmpty()) return PipLink.send("ask error у этого брелока нет ключа для ответов")
         if (SystemClock.elapsedRealtime() - talkedAt > REMEMBER_MS) history.clear()
         val body = JSONObject()
             .put("text", question)
@@ -110,13 +117,13 @@ object PipAsk {
     }
 
     private fun why(code: Int, error: String) = when {
-        code == 401 -> "пароль не подходит: поправь в приложении «Пип»"
+        code == 401 -> "ключ этого брелока не подошёл"
         error == "user_limit" -> "на сегодня твои вопросы кончились"
         error == "total_limit" -> "на сегодня общие вопросы кончились"
         code == 429 -> "слишком много вопросов, подожди немного"
         error == "ai_busy" -> "ИИ занят, спроси чуть позже"
         error == "ai" -> "ИИ сейчас не отвечает"
-        error == "setup" -> "сервер ещё не настроен: нет ключа или пароля"
+        error == "setup" -> "сервер ещё не настроен"
         else -> "ошибка сервера ($code)"
     }
 

@@ -53,7 +53,7 @@ bool pip_mic_wanted(void);                 /* Pip listens: the host may switch t
 void pip_wake(void);                       /* something to look at: wake up */
 void pip_wake_up(void);                   /* power-on: eyes open out of black, sleepy, a shake, playful */
 void pip_shake_ok(bool ok);                /* false while an app wants the shakes for itself */
-void pip_battery(int pct, bool charging); /* plugged in he eats and cheers up; under 10% he is tired */
+void pip_battery(int pct, bool charging); /* plugged in he cheers up (not fed by it); under 10% he is tired */
 void pip_pet_rebase(int64_t now); /* the clock jumped (a made-up time replaced by the real one): do not age him for it */
 void pip_imu(float ax, float ay, float az, float dt); /* accelerometer in g, device axes, see imu.h */
 void pip_button(int id);                          /* short press of a side button */

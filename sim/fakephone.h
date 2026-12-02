@@ -3,7 +3,7 @@
 
 void fake_phone_init(void);
 /* kind: 'L' link (0 off, 1 pairing, 2 an iPhone, 3 the Android app), 'N' the next sample notification, 'C' call (1 rings, 0 hangs up),
-   'M' music (1 plays the sample album, 0 stops) */
+   'M' music (1 plays the sample album, 0 stops), 'H' (1) the Android phone has not switched Pip's keys on */
 void fake_phone(char kind, int arg);
 const char *fake_phone_last(void); /* the last command the keychain sent, "" if none */
 int fake_phone_shots(void);        /* photos taken with the shutter */

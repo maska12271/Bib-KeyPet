@@ -436,6 +436,7 @@ static bool app_line(char *line)
         ble_app_phone(true);
         ui_lock(), phone_link(PHONE_ON, 0), ui_unlock();
         put("@A hello\n");
+        ble_input_report();
         ble_relaxed();
         ble_bat = -2; /* the battery at once */
         return true;
@@ -472,9 +473,37 @@ static bool app_line(char *line)
     return false;
 }
 
+/* The key «Спросить» sends the server (worker/): written at the factory by tools/askkey.py, read by the app. "askkey" says
+   it ("@A askkey <key>", "-" none); "askkey <key>" keeps it, "askkey -" forgets it. */
+static void askkey(const char *set)
+{
+    char key[72] = "";
+    nvs_handle_t h;
+    if (nvs_open("keypet", set ? NVS_READWRITE : NVS_READONLY, &h) == ESP_OK) {
+        if (set && (*set == '-' ? nvs_erase_key(h, "askkey") : nvs_set_str(h, "askkey", set)) == ESP_OK) nvs_commit(h);
+        size_t n = sizeof key;
+        if (nvs_get_str(h, "askkey", key, &n) != ESP_OK) key[0] = 0;
+        nvs_close(h);
+    }
+    char t[96];
+    snprintf(t, sizeof t, "@A askkey %s\n", key[0] ? key : "-");
+    put(t);
+}
+
+static bool key_ok(const char *s) /* letters, digits, dots, dashes: it is a line to the server */
+{
+    size_t n = strlen(s);
+    if (!n || n > 64) return false;
+    for (; *s; s++)
+        if (!((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '.' || *s == '-' || *s == '_')) return false;
+    return true;
+}
+
 static void command(char *line)
 {
     if (!strncmp(line, "btname ", 7)) { ble_set_name(line + 7); config(); return; } /* the rest of the line, spaces and all */
+    if (!strcmp(line, "askkey")) { askkey(NULL); return; }
+    if (!strncmp(line, "askkey ", 7)) { if (key_ok(line + 7)) askkey(line + 7); return; }
     if (app_line(line)) return;
     char *arg[20];
     int n = 0;

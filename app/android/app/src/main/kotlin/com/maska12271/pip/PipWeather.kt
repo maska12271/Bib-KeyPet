@@ -50,7 +50,7 @@ object PipWeather {
     }
 
     fun cities(ctx: Context): List<Map<String, Any?>> = load(ctx).map {
-        mapOf("name" to it.getString("name"), "text" to it.optString("text", ""), "at" to it.optLong("at"))
+        mapOf("name" to it.getString("name"), "text" to it.optString("text", ""), "line" to it.optString("line", ""), "at" to it.optLong("at"))
     }
 
     fun error(ctx: Context): String? = PipLink.prefs(ctx).getString("wxError", null)

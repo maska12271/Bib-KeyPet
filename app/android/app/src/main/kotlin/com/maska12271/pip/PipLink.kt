@@ -79,6 +79,10 @@ object PipLink {
         private set
     private val bat = Regex("\"bat\":(-?\\d+),\"ch\":(\\d)")
 
+    /** Whether the phone listens to Pip's keys (the camera's shutter): "@A input <1|0>"; null unknown or not asked. */
+    @Volatile var input: Int? = null
+        private set
+
     /** Pip is ringing because «Найти» was pressed here (it gives up by itself after a minute). */
     @Volatile var pipFinding = false
         private set
@@ -150,6 +154,9 @@ object PipLink {
     /** Whether Pip has a friend at all (introduced to another Pip). */
     @Volatile var farFriend = false
         private set
+    /** The friend's name, as Pip knows it; "" none. */
+    @Volatile var friendName = ""
+        private set
 
     /** Something else the screen shows has changed. */
     fun changed() = set(state)
@@ -158,7 +165,7 @@ object PipLink {
         if (s != "on") { farCapable = null; PipFar.link(app, false) }
         if (s != "on" && logDone != null) main.post { logFinish(null) }
         if (s != "on") pipFinding = false
-        if (s != "on") { pipBattery = -1; pipCharging = false }
+        if (s != "on") { pipBattery = -1; pipCharging = false; input = null }
         state = s
         if (s != "on") night = null // whose it was: unknown until a Pip says so again
         if (s != "on") { settings = null; privacy = null }
@@ -290,7 +297,8 @@ object PipLink {
             try {
                 val c = JSONObject(l.substring(3))
                 farCapable = c.has("far")
-                farFriend = c.optString("friend").isNotEmpty()
+                friendName = c.optString("friend").trim()
+                farFriend = friendName.isNotEmpty()
                 // the secret the two Pips share, "" none (an older firmware says 1: no news)
                 (c.opt("far") as? String)?.let { code -> app?.let { PipFar.fromPip(it, code, farFriend) } }
                 val n = c.optJSONArray("night")
@@ -315,6 +323,8 @@ object PipLink {
         when (p[1]) {
             "far" -> p.getOrNull(2)?.let { PipFar.marker(it) }
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
+            "input" -> p.getOrNull(2)?.toIntOrNull()?.let { input = if (it < 0) null else it; set(state) }
+            "askkey" -> p.getOrNull(2)?.let { PipAsk.setKey(ctx, it); set(state) }
             "privacy" -> p.getOrNull(2)?.toIntOrNull()?.let { privacyIs(it); send("config") }
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { PipList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> PipList.send(ctx) // its ticks are in: now the list
@@ -474,6 +484,7 @@ object PipLink {
         send("app android")
         sendTime()
         send("ota info")
+        send("askkey")
         set("on")
         send("config")
         PipFar.link(app, true)

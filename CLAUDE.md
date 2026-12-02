@@ -152,8 +152,9 @@ volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-a
 or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
 
 **«Спросить»** (`ui/ask.c`, `PipVoice.kt`, `PipAsk.kt`, `worker/`): a finger held records, Pip sends `@V` lines (debug.c),
-the phone's recognizer makes text, the app sends it to the Cloudflare Worker (it holds the Claude key; a password per
-person, daily limits; `worker/README.md`), and answers Pip `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
+the phone's recognizer makes text, the app sends it to the Cloudflare Worker (it holds the Claude key; each keychain carries
+its own key `k1.<address>.<tag>`, written at the factory by `tools/askkey.py`, which the app asks Pip for (`askkey` ->
+`@A askkey <key>`), nothing is typed; daily limits per keychain; `worker/README.md`), and answers Pip `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
 or `ask error <why>` (ask.h; a line to Pip holds 399 bytes over Bluetooth, 199 over the cable). An app that never says
 `think` shows the question only. With the app closed the recognizer works only through a foreground service of the
 microphone's kind (`PipService`), which Android grants when it is started from the screen: after a phone restart, once
@@ -184,6 +185,12 @@ page "page") to the knock service `…000000000010`/`…11`, so Pip does not tak
 address is remembered (NVS `apps`) to give Android the mouse-only HID map (no hidden on-screen keyboard). Lines in: `app` (it stands in for the iPhone: `ble_app_phone`,
 `phone_link(PHONE_ON)`), `time <unix> <tz_min>`, `note <uid> <hh:mm> <quiet> app|title|text`, `notegone <uid>`;
 out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Pip (dismiss, calls, music).
+Also out: `@A input 0|1` (the phone listens to Pip's HID keys, the camera's shutter: Android only after «Ввод» is switched on
+for Pip in its Bluetooth settings; ble.c watches the subscription, Pip's camera page and the app's checklist say so) and
+`@A askkey <key>` (the answer to `askkey`). The app's screen (lib/main.dart): home = Pip's face, battery, «Где ты?», then the weather and the lists cards; the app's settings
+page holds the rest (Pip's own settings, the theme: system/light/dark in prefs `theme`, Спросить, камера, уведомления, друг,
+батарея, permissions, updates, version); a manual (common questions, guides). Colours come from the palette `P` (`Pal`,
+dark and light): never a fixed white or black for text; icons are drawn by `Ico` (no stock Material icons).
 
 ## Board constraints that bite
 
