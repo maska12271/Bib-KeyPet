@@ -685,6 +685,22 @@ ok &= check("torch: top changes the colour, bottom leaves", st["screen"] == "bib
 # the stopwatch starts with a tap (it said nothing and waited for the top button before)
 _, st = run("0.3:ostopwatch 0.7:d233,233 0.73:u", 1.6, name="sw")
 ok &= check("stopwatch: a tap starts it", st["screen"] == "stopwatch", st["screen"])
+# the handle at the top of a page: a slow or wobbly pull still closes it (LVGL's own swipe needs 3 px on every touch read)
+def _pull(app_, y0, y1, ms, wobble=0):
+    n = max(2, int(ms / 33))
+    ev = ["0.5:o%s" % app_, "1.0:d233,%d" % y0]
+    for k in range(1, n + 1):
+        y = y0 + (y1 - y0) * k / n - (4 if wobble and k % wobble == 0 else 0)
+        ev.append("%.3f:m233,%d" % (1.0 + 0.033 * k, int(y)))
+    ev.append("%.3f:u" % (1.0 + 0.033 * n + 0.03))
+    return " ".join(ev)
+for _app, _want in (("clock", "menu"), ("care", "bib"), ("noise", "menu")):
+    _, st = run(_pull(_app, 30, 180, 2500), 4.5)
+    ok &= check("%s: a slow pull down from the top closes it" % _app, st["screen"] == _want, st["screen"])
+    _, st = run(_pull(_app, 30, 180, 1000, 4), 3.0)
+    ok &= check("%s: a wobbly pull down from the top closes it" % _app, st["screen"] == _want, st["screen"])
+_, st = run(_pull("clock", 250, 400, 2000), 4.0)
+ok &= check("clock: a slow drag from the middle of the page does not close it", st["screen"] == "clock", st["screen"])
 # the timer's knob turned down the right side of the rim sets the time, it is no pull-down
 import math as _m
 _pts = [(int(233 + 193 * _m.cos(_m.radians(a))), int(233 + 193 * _m.sin(_m.radians(a)))) for a in range(270, 400, 6)]

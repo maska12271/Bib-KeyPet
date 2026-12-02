@@ -482,6 +482,32 @@ static void app_gesture(lv_event_t *e)
     if (d == LV_DIR_BOTTOM) back_to_menu();
 }
 
+/* LVGL's own swipe only counts when the finger moves 3 px or more on every touch read, so a slow or wobbly pull down
+   (the handle at the top of a page invites exactly that) never closed anything. The pull is also judged by distance when
+   the finger lifts, the way the menu's is: down 80 px or more, steeply, from the top of a page that is not working
+   vertical drags itself. */
+static struct { lv_point_t from; bool on; } pull;
+
+static void pull_watch(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_indev_t *in = lv_indev_active();
+    lv_point_t p;
+    lv_indev_get_point(in, &p);
+    if (code == LV_EVENT_PRESSED) {
+        pull.from = p;
+        pull.on = sh.open >= 0 && !apps[sh.open].vertical && !apps[sh.open].panel && p.y < 130;
+    } else if (code == LV_EVENT_PRESSING) {
+        if (lv_indev_get_scroll_obj(in)) pull.on = false; /* a list or page is being scrolled: the finger is its */
+    } else if (code == LV_EVENT_RELEASED && pull.on) {
+        pull.on = false;
+        int dx = p.x - pull.from.x, dy = p.y - pull.from.y;
+        if (sh.open < 0 || dy < 80 || abs(dx) * 2 > dy) return;
+        if (apps[sh.open].gesture && apps[sh.open].gesture(LV_DIR_BOTTOM)) return; /* it takes the pull itself */
+        back_to_menu();
+    }
+}
+
 static void close_app(void)
 {
     if (sh.open < 0) return;
@@ -502,6 +528,8 @@ static void open_app(int i)
     sh.next_came = 0;
     close_app();
     sh.open = i, sh.came = came;
+    static bool watching;
+    if (!watching && lv_indev_get_next(NULL)) watching = true, lv_indev_add_event_cb(lv_indev_get_next(NULL), pull_watch, LV_EVENT_ALL, NULL);
     sh.app_scr = lv_obj_create(NULL);
     th_screen(sh.app_scr);
     lv_obj_remove_flag(sh.app_scr, LV_OBJ_FLAG_SCROLLABLE);
