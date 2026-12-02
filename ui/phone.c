@@ -16,7 +16,8 @@
 #define MAX_NOTES 16
 #define ROW_H 100 /* notification list: px between rows */
 #define NOTE_H 80 /* and the height of one */
-#define LIST_TOP 112 /* the list shows between the privacy chip and the footer */
+#define NOTE_W 412 /* its width: as wide as the glass allows round the middle row */
+#define LIST_TOP 84 /* the list shows between the header and the footer */
 #define LIST_BOTTOM 384
 
 typedef struct {
@@ -200,9 +201,6 @@ static void height_exec(void *o, int32_t v) { lv_obj_set_height(o, v); }
 
 /* ---------- privacy ---------- */
 static int privacy = PHONE_PRIV_HIDE;
-static void (*privacy_cb)(int);
-static const char *const privacy_word[PHONE_PRIV_COUNT] = {"открыто", "скрыто", "выкл"};
-void phone_on_privacy(void (*cb)(int)) { privacy_cb = cb; }
 int phone_privacy(void) { return privacy; }
 
 static void lower(char *d, size_t n, const char *s) /* UTF-8 lower case for Latin and Russian, to search in */
@@ -447,30 +445,6 @@ static void nt_read(lv_event_t *e) /* "прочитано": gone here and on the
     else nt.detail = false, nt_build();
 }
 
-static void privacy_tap(lv_event_t *e)
-{
-    (void)e;
-    phone_set_privacy((privacy + 1) % PHONE_PRIV_COUNT);
-    if (privacy_cb) privacy_cb(privacy);
-}
-
-static void privacy_chip(lv_obj_t *scr) /* under the header: what the screen shows; a tap changes it */
-{
-    char t[48];
-    snprintf(t, sizeof t, "приватность: %s", privacy_word[privacy]);
-    lv_obj_t *c = lv_obj_create(scr);
-    lv_obj_remove_style_all(c);
-    lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(c, 12, 0), lv_obj_set_style_pad_ver(c, 4, 0);
-    lv_obj_set_style_radius(c, th->radius, 0);
-    lv_obj_set_style_border_width(c, 2, 0);
-    lv_obj_set_style_border_color(c, lv_color_hex(privacy == PHONE_PRIV_OPEN ? th->accent : th->faint), 0);
-    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(c, privacy_tap, LV_EVENT_CLICKED, NULL);
-    th_text(c, th->tiny_bold, privacy == PHONE_PRIV_OPEN ? th->accent : th->dim, t);
-    lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 72);
-}
-
 static void nt_build(void)
 {
     lv_obj_t *scr = nt.scr;
@@ -511,8 +485,7 @@ static void nt_build(void)
         return;
     }
     nt.detail = false;
-    th_header(scr, "уведомления", 40);
-    privacy_chip(scr);
+    th_header(scr, "уведомления", 40); /* what a note shows is chosen in the app (and the panel), not here */
     if (privacy == PHONE_PRIV_OFF) {
         th_text_at(scr, th->body, th->dim, "выключены", -1, 196);
         lv_obj_set_style_text_letter_space(th_text_at(scr, th->tiny, th->dim, "с телефона ничего не берём", -1, 240), 2, 0);
@@ -533,30 +506,30 @@ static void nt_build(void)
         note_t *n = &ph.notes[i];
         lv_obj_t *r = nt.rows[i] = lv_obj_create(nt.list);
         lv_obj_remove_style_all(r);
-        lv_obj_set_size(r, 353, NOTE_H);
-        lv_obj_set_x(r, 50);
+        lv_obj_set_size(r, NOTE_W, NOTE_H);
+        lv_obj_set_x(r, (SCR - NOTE_W) / 2);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
-        th_box(r, 13, 0, 340, NOTE_H, 14, th->panel); /* child 0 */
-        th_box(r, 27, 19, 10, 10, LV_RADIUS_CIRCLE, th->accent); /* child 1: unread, inside the plate */
+        th_box(r, 0, 0, NOTE_W, NOTE_H, 16, th->panel); /* child 0 */
+        th_box(r, 18, 19, 10, 10, LV_RADIUS_CIRCLE, th->accent); /* child 1: unread, inside the plate */
         if (!n->unread) lv_obj_add_flag(lv_obj_get_child(r, 1), LV_OBJ_FLAG_HIDDEN);
         char t[64];
         snprintf(t, sizeof t, "%s // %02d:%02d", n->app, n->hour, n->min);
         const lv_font_t *tf = note_font(true), *bf = note_font(false);
-        lv_obj_t *top = th_text_at(r, tf, th->dim, t, 45, 8); /* child 2 */
-        lv_obj_set_size(top, 286, lv_font_get_line_height(note_font(true))), lv_label_set_long_mode(top, LV_LABEL_LONG_DOT);
-        lv_obj_t *bottom = th_text_at(r, bf, th->dim, glance_title(n), 45, 8 + lv_font_get_line_height(tf) + 4); /* child 3 */
-        lv_obj_set_size(bottom, 286, lv_font_get_line_height(bf)), lv_label_set_long_mode(bottom, LV_LABEL_LONG_DOT);
+        lv_obj_t *top = th_text_at(r, tf, th->dim, t, 36, 8); /* child 2 */
+        lv_obj_set_size(top, NOTE_W - 36 - 18, lv_font_get_line_height(note_font(true))), lv_label_set_long_mode(top, LV_LABEL_LONG_DOT);
+        lv_obj_t *bottom = th_text_at(r, bf, th->dim, glance_title(n), 36, 8 + lv_font_get_line_height(tf) + 4); /* child 3 */
+        lv_obj_set_size(bottom, NOTE_W - 36 - 18, lv_font_get_line_height(bf)), lv_label_set_long_mode(bottom, LV_LABEL_LONG_DOT);
     }
     nt.clear = NULL;
     if (ph.n >= 2) { /* the last row: every one gone, here and on the phone */
         lv_obj_t *r = nt.clear = lv_obj_create(nt.list);
         lv_obj_remove_style_all(r);
-        lv_obj_set_size(r, 353, NOTE_H);
-        lv_obj_set_x(r, 50);
+        lv_obj_set_size(r, NOTE_W, NOTE_H);
+        lv_obj_set_x(r, (SCR - NOTE_W) / 2);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
-        th_box(r, 13, 0, 340, NOTE_H, 14, th->panel); /* child 0: the plate */
+        th_box(r, 0, 0, NOTE_W, NOTE_H, 16, th->panel); /* child 0: the plate */
         lv_obj_t *l = th_text(r, note_font(false), th->dim, th_label("удалить все")); /* child 1 */
-        lv_obj_align(l, LV_ALIGN_CENTER, 6, 0);
+        lv_obj_center(l);
     }
     nt.pos = (float)(nt.focus < nt_items() ? nt.focus : nt_items() - 1);
     nt.tick = (int)nt.pos;
@@ -1254,7 +1227,7 @@ void phone_remote_close(void)
     ph.app = NULL;
 }
 
-bool phone_remote_button(int id) /* top: the right click; bottom (or with no computer, either): back */
+bool phone_remote_button(int id) /* top: the right click (nothing with no computer); bottom: back */
 {
     if (ph.host != HOST_ON || id != PIP_BTN_PWR) return false;
     host_send(HOST_RIGHT, 0, 0), rm_flash("правый клик");

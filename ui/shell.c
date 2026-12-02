@@ -754,8 +754,8 @@ void shell_home(void)
     go(sh.pip_scr, anim, 250, app); /* an app screen is deleted after */
 }
 
-/* Top (PWR): Pip -> menu -> the app in the middle; apps may use it. Bottom (BOOT): "meet" on Pip,
-   back to Pip from the menu, back to the menu from an app unless the app uses it. */
+/* Top (PWR): Pip -> menu -> the app in the middle -> the app's main action (nothing where it has none). Bottom (BOOT):
+   "meet" on Pip, back to Pip from the menu, back to the menu from an app unless the app uses it. */
 void shell_button(int id)
 {
     bool dark = !pip_display_on();
@@ -774,7 +774,8 @@ void shell_button(int id)
         else if (sh.group) group_leave(); /* out of the games first */
         else shell_home();
     } else if (sh.open >= 0) {
-        if (!(apps[sh.open].button && apps[sh.open].button(id))) back_to_menu();
+        /* the top one is an app's main action, never a way out: an app that has none just ignores it */
+        if (!(apps[sh.open].button && apps[sh.open].button(id)) && id != PIP_BTN_PWR) back_to_menu();
     }
 }
 

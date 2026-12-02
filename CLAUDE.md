@@ -89,7 +89,9 @@ him (`sh.came`), the way they came (a side page by the opposite flick, unless th
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g; the QMI8658's gyroscope is left
 off on the board) while it is open. The maze's physics is plain C in `ui/maze.c`
-(`maze_test` checks it). The menu is a list wheel.
+(`maze_test` checks it). The menu is a list wheel. Side buttons in an app: top = its main action (an app with
+none ignores it, it never leaves), bottom = back. A page worked by tilting, shaking or a tap anywhere says so with
+`how_to()` (apps.c, a line that fades); the stopwatch's hint follows its state.
 List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
 text live, it costs ~45 ms a frame on the board.
 
@@ -176,7 +178,9 @@ fakephone.c), keep 10 bytes of secret
 and tell the phone as `far` in `@C` (`@A friend` when it changes). A friendship from before keeps the code typed in then. The iPhone side works only while the panel is open. pipsim events `y0|1|2`.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
-format in weather.h), kept in NVS `wx`, `wx1`, `wx2`;
+format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,
+then the hours), a flick sideways the next town; LVGL keeps a drag down at the top for the page, so weather.c
+catches that pull-down itself. Notification privacy is chosen in the app and the panel, not on Pip.
 pipsim `w1|w2` loads a sample, status `wx=`.
 
 **The Pip app** (`app/`, Flutter; Android first): it talks over the same debug link. That link takes only a paired,

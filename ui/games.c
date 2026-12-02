@@ -567,6 +567,37 @@ void sea_close(void)
     sea.scr = NULL;
 }
 
+/* ================= small effects for the games ================= */
+static void fx_x(void *o, int32_t v) { lv_obj_set_style_translate_x(o, v, 0); }
+static void fx_y(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+static void fx_opa(void *o, int32_t v) { lv_obj_set_style_opa(o, (lv_opa_t)v, 0); }
+static void fx_anim(lv_obj_t *o, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uint32_t ms, bool last)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, cb);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    if (last) lv_anim_set_completed_cb(&a, lv_obj_delete_anim_completed_cb); /* gone with its fade */
+    lv_anim_start(&a);
+}
+
+/* a few dots fly out from (x, y) and fade: a crash, a perfect landing */
+static void burst(lv_obj_t *scr, int x, int y, uint32_t color, int n, int reach)
+{
+    for (int i = 0; i < n; i++) {
+        float a = i * 2 * PI_F / n + lv_rand(0, 50) / 100.0f;
+        int r = reach * (60 + (int)lv_rand(0, 40)) / 100, s = 5 + (int)lv_rand(0, 4);
+        lv_obj_t *d = th_box(scr, x - s / 2, y - s / 2, s, s, LV_RADIUS_CIRCLE, color);
+        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
+        fx_anim(d, fx_x, 0, (int32_t)(r * cosf(a)), 480, false);
+        fx_anim(d, fx_y, 0, (int32_t)(r * sinf(a)), 480, false);
+        fx_anim(d, fx_opa, 255, 0, 480, true);
+    }
+}
+
 /* ================= tower: a block swings over the tower; tap to drop it, what hangs over is cut off ================= */
 #define TW_H 26
 #define TW_FLOOR 400 /* the base's bottom edge */
@@ -633,6 +664,12 @@ static void tw_cut(float x, int w) /* a piece falls away */
     lv_obj_remove_flag(tw.piece, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void tw_glow(void *o, int32_t v) /* 0..255: the ring grows out and fades */
+{
+    lv_obj_set_style_outline_pad(o, v * 14 / 255, 0);
+    lv_obj_set_style_outline_opa(o, (lv_opa_t)(255 - v), 0);
+}
+
 static void tw_drop(void)
 {
     if (tw.state) {
@@ -674,6 +711,22 @@ static void tw_drop(void)
     if (perfect) lv_label_set_text(tw.hint, th_label("идеально!"));
     tw_layout();
     tw_text();
+    if (perfect) { /* a ring of light round the block, and sparks off its ends */
+        lv_obj_t *b = tw.blk[k];
+        lv_obj_set_style_outline_color(b, lv_color_white(), 0);
+        lv_obj_set_style_outline_width(b, 3, 0);
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, b);
+        lv_anim_set_exec_cb(&a, tw_glow);
+        lv_anim_set_values(&a, 0, 255);
+        lv_anim_set_duration(&a, 450);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_start(&a);
+        int y = (int)lroundf(TW_FLOOR - (tw.level + 1) * TW_H + tw.cam + TW_H / 2.0f);
+        burst(tw.scr, (int)lroundf(SCR / 2 + nx - nw / 2.0f), y, 0xFFFFFF, 5, 34);
+        burst(tw.scr, (int)lroundf(SCR / 2 + nx + nw / 2.0f), y, 0xFFFFFF, 5, 34);
+    }
 }
 
 static void tw_tick(lv_timer_t *t)
@@ -729,25 +782,75 @@ bool tower_button(int id)
     return true;
 }
 
-/* ================= rim runner: Pip runs round the edge of the screen; tap to jump the stones ================= */
-#define RR_R 214   /* the ground: px from the middle to Pip's feet */
+/* ================= rim runner: Pip stays at the bottom of the rim and the world turns under him; tap to jump the
+   spikes, and from 15 on stay down under the birds ================= */
+#define RR_R 214     /* the ground: px from the middle to Pip's feet */
 #define RR_PIP 30
-#define RR_ROCK 20
+#define RR_SPIKE 22  /* a spike's base and height */
 #define RR_N 8
 #define RR_JUMP 560.0f
 #define RR_FALL 1900.0f
+#define RR_BIRDS 15  /* from this score some of what comes flies */
+#define RR_BIRD_H 48 /* a bird's middle above the ground: standing clears it, a jump flies into it */
+#define RR_STEPS 64  /* turned copies of each shape */
+#define RR_MASK 30
+#define RR_SEEN 4.9f /* rad ahead where things come into view, fading in */
+#define RR_GONE 0.8f /* rad behind where they go */
+#define RR_DOTS 30   /* the ground's pebbles, turning with it */
 
 static struct {
-    lv_obj_t *scr, *pip, *score_l, *best_l, *hint, *rock[RR_N];
+    lv_obj_t *scr, *pip, *eye[2], *score_l, *best_l, *hint, *thing[RR_N], *dot[RR_DOTS];
     lv_timer_t *t;
-    float a, h, v, speed, ahead; /* Pip's angle (clockwise from the top), how high he is and going up, px/s round */
-    float rock_a[RR_N];
-    bool rock_on[RR_N];
-    int score, best, state;      /* state 0 ready, 1 running, 2 over */
+    float a, h, v, speed, ahead; /* how far the world has turned (rad), Pip's height and climb, px/s along the ground */
+    float thing_a[RR_N];
+    bool on[RR_N], bird[RR_N], passed[RR_N];
+    int score, best, state; /* state 0 ready, 1 running, 2 over */
     uint32_t last, over_at;
 } rr;
 
-static void rr_at(lv_obj_t *o, float a, float r, int size)
+static lv_draw_buf_t *rr_masks; /* [2][RR_STEPS]: spikes, then birds; one block, as are their pixels */
+
+static float rr_edge(float px, float py, float ax, float ay, float bx, float by) /* > 0 left of a->b (y up) */
+{
+    return ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+}
+static float rr_arc(float x, float y, float cx) /* from the upper half of a 6.5 px circle round (cx, -2): a wing */
+{
+    if (y >= -2) return fabsf(sqrtf((x - cx) * (x - cx) + (y + 2) * (y + 2)) - 6.5f);
+    return fminf(sqrtf((x - cx + 6.5f) * (x - cx + 6.5f) + (y + 2) * (y + 2)), sqrtf((x - cx - 6.5f) * (x - cx - 6.5f) + (y + 2) * (y + 2)));
+}
+
+/* how much of a pixel a shape covers, in its own frame: x along the ground, y up away from it */
+static float rr_cover(int bird, float x, float y)
+{
+    float d;
+    if (!bird) d = fminf(rr_edge(x, y, -8, -12, 8, -12), fminf(rr_edge(x, y, 8, -12, 0, 13), rr_edge(x, y, 0, 13, -8, -12))); /* narrow: the point reads whichever way it turns */
+    else d = fmaxf(2.6f - fminf(rr_arc(x, y, -6.5f), rr_arc(x, y, 6.5f)), 3.2f - sqrtf(x * x + (y + 1) * (y + 1))); /* a gull */
+    return d + 0.5f > 1 ? 1 : d + 0.5f < 0 ? 0 : d + 0.5f;
+}
+
+/* Every shape at every turn, drawn once (on the board ~20 ms): turning images live costs every frame. */
+static void rr_masks_make(void)
+{
+    if (rr_masks) return;
+    uint32_t stride = lv_draw_buf_width_to_stride(RR_MASK, LV_COLOR_FORMAT_A8), size = stride * RR_MASK;
+    uint8_t *px = lv_malloc(2 * RR_STEPS * size);
+    lv_draw_buf_t *m = lv_malloc(2 * RR_STEPS * sizeof *m);
+    if (!px || !m) { lv_free(px), lv_free(m); return; }
+    for (int i = 0; i < 2 * RR_STEPS; i++) {
+        lv_draw_buf_init(&m[i], RR_MASK, RR_MASK, LV_COLOR_FORMAT_A8, stride, px + (size_t)i * size, size);
+        float th = (i % RR_STEPS) * 2 * PI_F / RR_STEPS; /* where on the rim: clockwise from the top */
+        float ux = -sinf(th), uy = cosf(th), tx = cosf(th), ty = sinf(th); /* up (to the middle) and along, on the glass */
+        for (int y = 0; y < RR_MASK; y++)
+            for (int x = 0; x < RR_MASK; x++) {
+                float sx = x + 0.5f - RR_MASK / 2.0f, sy = y + 0.5f - RR_MASK / 2.0f;
+                px[(size_t)i * size + y * stride + x] = (uint8_t)(255 * rr_cover(i >= RR_STEPS, sx * tx + sy * ty, sx * ux + sy * uy));
+            }
+    }
+    rr_masks = m;
+}
+
+static void rr_at(lv_obj_t *o, float a, float r, int size) /* a: clockwise from the top */
 {
     lv_obj_set_pos(o, (int32_t)lroundf(SCR / 2 + r * sinf(a) - size / 2.0f), (int32_t)lroundf(SCR / 2 - r * cosf(a) - size / 2.0f));
 }
@@ -761,26 +864,61 @@ static void rr_text(void)
     lv_label_set_text(rr.best_l, th_label(s));
 }
 
-static void rr_spawn(void) /* stones ahead, most of the way round */
+/* a thing `ahead` rad in front of Pip: on the glass at PI - ahead (he stands at the bottom, the world comes round
+   from his right) */
+static void rr_show(int k)
 {
-    while (rr.ahead < rr.a + 4.2f) {
+    float d = rr.thing_a[k] - rr.a, th = PI_F - d;
+    int step = ((int)lroundf(th / (2 * PI_F) * RR_STEPS) % RR_STEPS + RR_STEPS) % RR_STEPS;
+    if (rr_masks) {
+        lv_draw_buf_t *m = &rr_masks[(rr.bird[k] ? RR_STEPS : 0) + step];
+        if (lv_image_get_src(rr.thing[k]) != m) lv_image_set_src(rr.thing[k], m);
+    }
+    rr_at(rr.thing[k], th, rr.bird[k] ? RR_R - RR_BIRD_H + 3 * sinf(rr.a * 9 + k) : RR_R - RR_SPIKE / 2.0f, RR_MASK);
+    float fade = (RR_SEEN - d) / 0.5f;
+    lv_obj_set_style_opa(rr.thing[k], (lv_opa_t)(255 * (fade > 1 ? 1 : fade < 0 ? 0 : fade)), 0);
+}
+
+static void rr_spawn(void)
+{
+    while (rr.ahead < rr.a + RR_SEEN) {
         int k = 0;
-        while (k < RR_N && rr.rock_on[k]) k++;
+        while (k < RR_N && rr.on[k]) k++;
         if (k == RR_N) return;
-        rr.ahead += (lv_rand(170, 290) + rr.speed * 0.3f) / RR_R;
-        rr.rock_a[k] = rr.ahead, rr.rock_on[k] = true;
-        rr_at(rr.rock[k], rr.ahead, RR_R - RR_ROCK / 2.0f, RR_ROCK);
-        lv_obj_remove_flag(rr.rock[k], LV_OBJ_FLAG_HIDDEN);
+        bool bird = rr.score >= RR_BIRDS && lv_rand(0, 99) < 35;
+        float gap = lv_rand(170, 290) + rr.speed * 0.3f;
+        if (bird || (k > 0 && rr.bird[(k + RR_N - 1) % RR_N])) gap += 70; /* room to land before a bird, and after it */
+        rr.ahead += gap / RR_R;
+        rr.thing_a[k] = rr.ahead, rr.on[k] = true, rr.bird[k] = bird, rr.passed[k] = false;
+        lv_obj_set_style_image_recolor(rr.thing[k], lv_color_hex(bird ? 0x9FD3FF : 0xC8CDD6), 0);
+        lv_obj_remove_flag(rr.thing[k], LV_OBJ_FLAG_HIDDEN);
+        rr_show(k);
+    }
+}
+
+static void rr_ground(void) /* the pebbles go by: the world turns, Pip stays */
+{
+    for (int i = 0; i < RR_DOTS; i++) rr_at(rr.dot[i], PI_F - (i * 2 * PI_F / RR_DOTS - fmodf(rr.a, 2 * PI_F / RR_DOTS)), RR_R + 9, 5);
+}
+
+static void rr_eyes(bool dazed) /* round, or squeezed shut when he hits */
+{
+    for (int i = 0; i < 2; i++) {
+        lv_obj_set_size(rr.eye[i], 6, dazed ? 3 : 9);
+        lv_obj_set_y(rr.eye[i], dazed ? 13 : 10);
     }
 }
 
 static void rr_new(void)
 {
     rr.a = 0, rr.h = rr.v = 0, rr.speed = 150, rr.score = 0, rr.state = 0;
-    rr.ahead = 1.2f; /* the first stone well ahead */
-    for (int k = 0; k < RR_N; k++) rr.rock_on[k] = false, lv_obj_add_flag(rr.rock[k], LV_OBJ_FLAG_HIDDEN);
+    rr.ahead = 1.4f; /* the first spike well ahead */
+    for (int k = 0; k < RR_N; k++) rr.on[k] = false, lv_obj_add_flag(rr.thing[k], LV_OBJ_FLAG_HIDDEN);
     rr_spawn();
-    rr_at(rr.pip, rr.a, RR_R - RR_PIP / 2.0f, RR_PIP);
+    rr_ground();
+    rr_eyes(false);
+    lv_obj_set_style_translate_x(rr.pip, 0, 0);
+    rr_at(rr.pip, PI_F, RR_R - RR_PIP / 2.0f, RR_PIP);
     lv_label_set_text(rr.hint, th_label("нажми — прыжок"));
     rr_text();
 }
@@ -795,6 +933,32 @@ static void rr_jump(void)
     if (rr.h <= 0) rr.v = RR_JUMP, voice_say(VOICE_TICK);
 }
 
+static void rr_shake(void *o, int32_t v) { lv_obj_set_style_translate_x(o, v, 0); }
+
+static void rr_over(void)
+{
+    rr.state = 2, rr.over_at = lv_tick_get();
+    bool record = rr.score > rr.best && rr.best > 0;
+    if (rr.score > rr.best) rr.best = rr.score;
+    if (record) pip_game(PIP_GAME_RECORD);
+    else voice_say(VOICE_POKE);
+    rr_eyes(true);
+    int py = (int)(SCR / 2 + RR_R - RR_PIP / 2.0f - rr.h); /* bits fly off him */
+    burst(rr.scr, SCR / 2, py, 0xFFFFFF, 9, 62);
+    burst(rr.scr, SCR / 2, py, th->accent, 7, 44);
+    lv_anim_t s; /* and he wobbles */
+    lv_anim_init(&s);
+    lv_anim_set_var(&s, rr.pip);
+    lv_anim_set_exec_cb(&s, rr_shake);
+    lv_anim_set_values(&s, -6, 6);
+    lv_anim_set_duration(&s, 60);
+    lv_anim_set_reverse_duration(&s, 60);
+    lv_anim_set_repeat_count(&s, 3);
+    lv_anim_start(&s);
+    lv_label_set_text(rr.hint, th_label("бум! нажми — заново"));
+    rr_text();
+}
+
 static void rr_tick(lv_timer_t *t)
 {
     (void)t;
@@ -807,25 +971,22 @@ static void rr_tick(lv_timer_t *t)
         if (rr.h <= 0) rr.h = rr.v = 0;
     }
     for (int k = 0; k < RR_N; k++) {
-        if (!rr.rock_on[k]) continue;
-        float d = (rr.rock_a[k] - rr.a) * RR_R; /* along the ground, px: > 0 ahead */
-        if (d < -RR_PIP) { /* cleared */
-            rr.rock_on[k] = false, lv_obj_add_flag(rr.rock[k], LV_OBJ_FLAG_HIDDEN);
+        if (!rr.on[k]) continue;
+        float d = (rr.thing_a[k] - rr.a) * RR_R; /* along the ground, px: > 0 ahead */
+        bool near = fabsf(d) < (RR_PIP + RR_SPIKE) / 2.0f - 6;
+        /* a spike gets him low, a bird high: he spans h .. h + RR_PIP, a bird RR_BIRD_H -/+ 7 */
+        if (near && (rr.bird[k] ? rr.h + RR_PIP - 4 > RR_BIRD_H - 7 : rr.h < RR_SPIKE - 6)) { rr_over(); return; }
+        if (d < -RR_PIP && !rr.passed[k]) { /* cleared */
+            rr.passed[k] = true;
             rr.score++, rr.speed = fminf(150 + rr.score * 7.0f, 330);
             rr_text();
-        } else if (fabsf(d) < (RR_PIP + RR_ROCK) / 2.0f - 5 && rr.h < RR_ROCK - 3) { /* bump */
-            rr.state = 2, rr.over_at = lv_tick_get();
-            bool record = rr.score > rr.best && rr.best > 0;
-            if (rr.score > rr.best) rr.best = rr.score;
-            if (record) pip_game(PIP_GAME_RECORD);
-            else voice_say(VOICE_POKE);
-            lv_label_set_text(rr.hint, th_label("бум! нажми — заново"));
-            rr_text();
-            return;
         }
+        if (d < -RR_GONE * RR_R) rr.on[k] = false, lv_obj_add_flag(rr.thing[k], LV_OBJ_FLAG_HIDDEN);
+        else rr_show(k);
     }
     rr_spawn();
-    rr_at(rr.pip, rr.a, RR_R - RR_PIP / 2.0f - rr.h, RR_PIP);
+    rr_ground();
+    rr_at(rr.pip, PI_F, RR_R - RR_PIP / 2.0f - rr.h, RR_PIP);
 }
 
 static void rr_tap(lv_event_t *e) { (void)e; rr_jump(); }
@@ -833,16 +994,22 @@ static void rr_tap(lv_event_t *e) { (void)e; rr_jump(); }
 void runner_open(lv_obj_t *scr)
 {
     rr.scr = scr;
+    rr_masks_make();
+    for (int i = 0; i < RR_DOTS; i++) {
+        rr.dot[i] = th_box(scr, 0, 0, 5, 5, LV_RADIUS_CIRCLE, th->faint);
+        lv_obj_remove_flag(rr.dot[i], LV_OBJ_FLAG_CLICKABLE);
+    }
     for (int k = 0; k < RR_N; k++) {
-        rr.rock[k] = th_box(scr, 0, 0, RR_ROCK, RR_ROCK, LV_RADIUS_CIRCLE, th->accent);
-        lv_obj_remove_flag(rr.rock[k], LV_OBJ_FLAG_CLICKABLE);
+        rr.thing[k] = lv_image_create(scr);
+        lv_obj_set_style_image_recolor_opa(rr.thing[k], LV_OPA_COVER, 0);
+        lv_obj_remove_flag(rr.thing[k], LV_OBJ_FLAG_CLICKABLE);
     }
     rr.pip = th_box(scr, 0, 0, RR_PIP, RR_PIP, LV_RADIUS_CIRCLE, 0xFFFFFF); /* a little Pip: white, two eyes */
     lv_obj_remove_flag(rr.pip, LV_OBJ_FLAG_CLICKABLE);
-    for (int i = 0; i < 2; i++) th_box(rr.pip, 7 + i * 10, 10, 6, 9, 3, 0x1C1C1C);
-    rr.score_l = th_text_at(scr, th->title, th->text, "", -1, 176);
-    rr.best_l = th_text_at(scr, th->tiny, th->dim, "", -1, 228);
-    rr.hint = th_text_at(scr, th->small, th->dim, "", -1, 262);
+    for (int i = 0; i < 2; i++) rr.eye[i] = th_box(rr.pip, 7 + i * 10, 10, 6, 9, 3, 0x1C1C1C);
+    rr.score_l = th_text_at(scr, th->title, th->text, "", -1, 150);
+    rr.best_l = th_text_at(scr, th->tiny, th->dim, "", -1, 202);
+    rr.hint = th_text_at(scr, th->small, th->dim, "", -1, 236);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, rr_tap, LV_EVENT_PRESSED, NULL);
     rr.last = lv_tick_get();

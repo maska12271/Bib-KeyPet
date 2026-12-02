@@ -2,7 +2,6 @@
 // so it keeps going with the screen closed; this screen picks the keychain, asks for the permissions and shows how
 // it is going. Channels: "pip/link" (methods), "pip/events" (status, keychains found, Pip's lines).
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -238,8 +237,13 @@ class _HomePageState extends State<HomePage> {
   List<Widget> _nightRows(String state) {
     final n = (st['night'] as List?)?.map((e) => (e as num).toInt()).toList();
     if (n == null) {
-      return [Text(state == 'on' ? 'Читаю настройку с Пипа…' : 'Настраивается, когда Пип на связи.',
-          style: TextStyle(color: P.sub))];
+      return [
+        _Row(
+            icon: 'moon',
+            tint: _nightTint,
+            title: 'Ночной режим',
+            sub: state == 'on' ? 'Читаю настройку с Пипа…' : 'Настраивается, когда Пип на связи'),
+      ];
     }
     final on = n[0] != 0, from = n[1], to = n[2];
     Future<void> set(bool on, int from, int to) async {
@@ -247,36 +251,53 @@ class _HomePageState extends State<HomePage> {
       if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
     }
 
-    Widget hour(String label, int value, void Function(int) pick) => Expanded(
-          child: Row(children: [
-            Text(label, style: TextStyle(color: P.sub)),
-            const SizedBox(width: 12),
-            DropdownButton<int>(
-              value: value,
-              menuMaxHeight: 320,
-              items: [
-                for (var h = 0; h < 24; h++) DropdownMenuItem(value: h, child: Text('${h.toString().padLeft(2, '0')}:00')),
-              ],
-              onChanged: (h) => h == null ? null : pick(h),
-            ),
-          ]),
+    Widget hour(int value, void Function(int) pick) => DropdownButton<int>(
+          value: value,
+          menuMaxHeight: 320,
+          underline: const SizedBox(),
+          borderRadius: BorderRadius.circular(14),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text),
+          items: [
+            for (var h = 0; h < 24; h++) DropdownMenuItem(value: h, child: Text('${h.toString().padLeft(2, '0')}:00')),
+          ],
+          onChanged: (h) => h == null ? null : pick(h),
         );
 
     return [
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        value: on,
-        onChanged: (v) => set(v, from, to),
-        title: const Text('Включать ночью'),
-        subtitle: Text('Экран тусклый, без звуков; уведомления не всплывают, но ждут тебя.',
-            style: TextStyle(color: P.sub)),
+      _Row(
+        icon: 'moon',
+        tint: _nightTint,
+        title: 'Ночной режим',
+        sub: 'Экран тусклый, без звуков; уведомления ждут утра',
+        onTap: () => set(!on, from, to),
+        trailing: _toggle(on, (v) => set(v, from, to)),
       ),
-      Row(children: [
-        hour('С', from, (h) => set(on, h, to)),
-        hour('До', to, (h) => set(on, from, h)),
-      ]),
-      if (from == to)
-        Text('Начало и конец совпадают: ночной режим не включится.', style: TextStyle(color: P.accentText, fontSize: 12)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: _nightTint.withAlpha(P.dark ? 40 : 30), borderRadius: BorderRadius.circular(11)),
+              child: const Center(child: Ico('clock', size: 20, color: _nightTint)),
+            ),
+            const SizedBox(width: 14),
+            Text('с', style: TextStyle(fontSize: 16, color: P.sub)),
+            const SizedBox(width: 10),
+            hour(from, (h) => set(on, h, to)),
+            const SizedBox(width: 18),
+            Text('до', style: TextStyle(fontSize: 16, color: P.sub)),
+            const SizedBox(width: 10),
+            hour(to, (h) => set(on, from, h)),
+          ]),
+          if (from == to)
+            Padding(
+              padding: const EdgeInsets.only(left: 50, bottom: 4),
+              child: Text('Начало и конец совпадают: ночной режим не включится.', style: TextStyle(color: P.accentText, fontSize: 12)),
+            ),
+        ]),
+      ),
     ];
   }
 
@@ -1120,16 +1141,21 @@ Widget _choice(String label, int value, Map<int, String> choices, void Function(
       ],
     );
 
-/// What Pip notices, as the web panel lists it: the feature's number (ui/pip.h PIP_F_*), its name, what it does.
+/// What Pip notices, as the web panel lists it: the feature's number (ui/pip.h PIP_F_*), its name, what it does, its icon.
 const _features = [
-  (0, 'Тряска', 'встряхнёшь — закружится голова'),
-  (1, 'Подуть', 'подуешь в микрофон — зажмурится'),
-  (2, 'Сон экраном вниз', 'положишь экраном вниз — уснёт и погасит экран'),
-  (3, 'Звук', 'Пип пищит, мурчит и ворчит'),
-  (4, 'Зарядка', 'на зарядке радуется (но не наедается)'),
-  (6, 'Громкие звуки', 'хлопок рядом его пугает'),
-  (7, 'Друг рядом', 'замечает второго Пипа и получает от него чувства'),
+  (0, 'Тряска', 'Встряхнёшь — закружится голова', 'shake', Color(0xFFE0A630)),
+  (1, 'Подуть', 'Подуешь в микрофон — зажмурится', 'wind', Color(0xFF4FB8D8)),
+  (2, 'Сон экраном вниз', 'Положишь экраном вниз — уснёт и погасит экран', 'facedown', Color(0xFF6F96F2)),
+  (3, 'Звук', 'Пищит, мурчит и ворчит', 'sound', _accent),
+  (4, 'Зарядка', 'На зарядке радуется (но не наедается)', 'bolt', Color(0xFF3FBF7F)),
+  (6, 'Громкие звуки', 'Хлопок рядом его пугает', 'bang', Color(0xFFE5607A)),
+  (7, 'Друг рядом', 'Замечает второго Пипа и получает его чувства', 'friend', Color(0xFFB27FE8)),
 ];
+
+const _nightTint = Color(0xFF8A7FF0);
+
+/// A switch at the end of a row.
+Widget _toggle(bool on, void Function(bool) set) => Switch(value: on, onChanged: set);
 
 /// Pip's own settings, kept on the keychain (the web panel has the same), then the phone's: what it may do, the update.
 class _SettingsPage extends StatefulWidget {
@@ -1167,68 +1193,143 @@ class _SettingsPageState extends State<_SettingsPage> {
     super.dispose();
   }
 
+  /// Latin only: other letters show as squares on some phones and computers.
+  static final _latin = RegExp(r'[^A-Za-z0-9 ._-]');
+
   void _rename() {
-    var name = btName.text.replaceAll(RegExp(r'["\\|\n\r]'), '').trim();
+    var name = btName.text.replaceAll(_latin, '').trim();
+    if (name.length > 18) name = name.substring(0, 18).trim();
     if (name.isEmpty) name = 'Pip';
-    while (utf8.encode(name).length > 18) {
-      name = String.fromCharCodes(name.runes.take(name.runes.length - 1)); // whole letters
-    }
     FocusScope.of(context).unfocus();
     btName.text = name;
     h._pipSet('btname $name');
   }
 
-  List<Widget> _pipRows(Map<String, dynamic> p) {
+  static const _sleeps = {
+    15: 'Через 15 секунд',
+    30: 'Через 30 секунд',
+    60: 'Через 1 минуту',
+    120: 'Через 2 минуты',
+    300: 'Через 5 минут',
+    0: 'Никогда (батарея сядет быстро)',
+  };
+
+  /// One of a few, from a sheet that slides up.
+  Future<void> _choose(String title, int value, Map<int, String> choices, void Function(int) pick) async {
+    final v = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: P.card,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: P.text)),
+          ),
+          for (final c in choices.entries)
+            InkWell(
+              onTap: () => Navigator.pop(ctx, c.key),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
+                child: Row(children: [
+                  Expanded(child: Text(c.value, style: TextStyle(fontSize: 16, color: P.text))),
+                  if (c.key == value) Ico('check', size: 20, color: P.accentText),
+                ]),
+              ),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v != null) pick(v);
+  }
+
+  List<Widget> _pipGroups(Map<String, dynamic> p) {
     final bright = dragged ?? (p['bright'] as num).toDouble().clamp(10, 100);
     final feat = (p['feat'] as List?) ?? const [];
+    final power = (p['power'] as num).toInt();
+    final eco = p['eco'] == true;
     return [
-      _Section(title: 'Экран и сон', children: [
-        Text('Яркость: ${bright.round()}%', style: TextStyle(color: P.sub)),
-        Slider(
-          value: bright.toDouble(),
-          min: 10,
-          max: 100,
-          divisions: 18,
-          onChanged: (v) => setState(() => dragged = v),
-          onChangeEnd: (v) async {
-            await h._call('pipSetting', {'line': 'bright ${v.round()}'});
-            if (mounted) setState(() => dragged = null);
-          },
+      _Group('Экран и сон', [
+        Column(children: [
+          _Row(
+            icon: 'sun',
+            tint: const Color(0xFFE0A630),
+            title: 'Яркость',
+            trailing: Text('${bright.round()}%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: P.sub)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(42, 0, 2, 6),
+            child: Slider(
+              value: bright.toDouble(),
+              min: 10,
+              max: 100,
+              divisions: 18,
+              onChanged: (v) => setState(() => dragged = v),
+              onChangeEnd: (v) async {
+                await h._call('pipSetting', {'line': 'bright ${v.round()}'});
+                if (mounted) setState(() => dragged = null);
+              },
+            ),
+          ),
+        ]),
+        _Row(
+          icon: 'clock',
+          tint: const Color(0xFF6F96F2),
+          title: 'Засыпать, если не трогать',
+          sub: _sleeps[power] ?? '$power с',
+          onTap: () => _choose('Засыпать, если Пипа не трогать', power, _sleeps, (v) => h._pipSet('power $v')),
         ),
-        _choice('Засыпать, если Пипа не трогать', (p['power'] as num).toInt(), const {
-          15: 'через 15 секунд',
-          30: 'через 30 секунд',
-          60: 'через 1 минуту',
-          120: 'через 2 минуты',
-          300: 'через 5 минут',
-          0: 'никогда (батарея сядет быстро)',
-        }, (v) => h._pipSet('power $v')),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: p['eco'] == true,
-          onChanged: (v) => h._pipSet('eco ${v ? 1 : 0}'),
-          title: const Text('Энергосбережение'),
-          subtitle: Text('Меньше плавности, микрофон выключен, во сне выключается Bluetooth.', style: TextStyle(color: P.sub)),
+        _Row(
+          icon: 'leaf',
+          tint: const Color(0xFF3FBF7F),
+          title: 'Энергосбережение',
+          sub: 'Меньше плавности, без микрофона, во сне без Bluetooth',
+          onTap: () => h._pipSet('eco ${eco ? 0 : 1}'),
+          trailing: _toggle(eco, (v) => h._pipSet('eco ${v ? 1 : 0}')),
         ),
       ]),
-      _Section(title: 'Ночью', children: h._nightRows(h._state())),
-      _Section(title: 'Что Пип замечает', children: [
-        for (final (i, title, note) in _features)
+      _Group('Ночью', h._nightRows(h._state())),
+      _Group('Что Пип замечает', [
+        for (final (i, title, note, icon, tint) in _features)
           if (i < feat.length)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: feat[i] == true,
-              onChanged: (v) => h._pipSet('feat $i ${v ? 1 : 0}'),
-              title: Text(title),
-              subtitle: Text(note, style: TextStyle(color: P.sub)),
+            _Row(
+              icon: icon,
+              tint: tint,
+              title: title,
+              sub: note,
+              onTap: () => h._pipSet('feat $i ${feat[i] == true ? 0 : 1}'),
+              trailing: _toggle(feat[i] == true, (v) => h._pipSet('feat $i ${v ? 1 : 0}')),
             ),
       ]),
-      _Section(title: 'Имя в Bluetooth', children: [
-        Row(children: [
-          Expanded(child: TextField(controller: btName, onSubmitted: (_) => _rename())),
-          TextButton(onPressed: _rename, child: const Text('Сохранить')),
-        ]),
-        Text('До 18 латинских букв или 9 русских.', style: TextStyle(color: P.faint, fontSize: 12)),
+      _Group('Имя в Bluetooth', [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: _accent.withAlpha(P.dark ? 40 : 30), borderRadius: BorderRadius.circular(11)),
+                child: const Center(child: Ico('tag', size: 20, color: _accent)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: TextField(
+                  controller: btName,
+                  onSubmitted: (_) => _rename(),
+                  inputFormatters: [FilteringTextInputFormatter.deny(_latin), LengthLimitingTextInputFormatter(18)],
+                  style: TextStyle(fontSize: 16, color: P.text),
+                  decoration: InputDecoration.collapsed(hintText: 'Pip', hintStyle: TextStyle(color: P.faint)),
+                ),
+              ),
+              _SmallPill('Сохранить', _rename),
+            ]),
+            const SizedBox(height: 10),
+            Text('Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Так Пипа видят телефон и компьютер.',
+                style: TextStyle(fontSize: 12, height: 1.4, color: P.faint)),
+          ]),
+        ),
       ]),
     ];
   }
@@ -1240,17 +1341,16 @@ class _SettingsPageState extends State<_SettingsPage> {
           listenable: Listenable.merge([h.changes, h.pip]),
           builder: (_, __) {
             final p = h.pip.value;
-            return ListView(padding: const EdgeInsets.all(18), children: [
+            return ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
               if (p != null)
-                ..._pipRows(p)
-              else
-                _Section(title: 'Пип', children: [
-                  Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text('Яркость, сон и имя настраиваются, когда Пип на связи.', style: TextStyle(color: P.sub)),
-                  ),
-                  ...h._nightRows(h._state()),
-                ]),
+                ..._pipGroups(p)
+              else ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+                  child: Text('Яркость, сон и имя настраиваются, когда Пип на связи.', style: TextStyle(color: P.sub)),
+                ),
+                _Group('Ночью', h._nightRows(h._state())),
+              ],
             ]);
           },
         ),
@@ -2237,15 +2337,20 @@ class _IcoPainter extends CustomPainter {
         line(7, 19, 17, 19);
         line(8, 9.5, 16, 9.5);
         line(8, 12.5, 13, 12.5);
-      case 'friend':
-        ring(6, 12, 3);
-        ring(18, 12, 3);
-        c.drawPath(
-            Path()
-              ..moveTo(9, 12)
-              ..cubicTo(10, 10, 11, 10, 12, 12)
-              ..cubicTo(13, 14, 14, 14, 15, 12),
-            s);
+      case 'friend': // two Pips side by side, their eyes cut out of the discs
+        final cut = Paint()..blendMode = BlendMode.clear;
+        void eyes(double x, double y, double gap, double w, double h) {
+          for (final dx in [-gap, gap]) {
+            c.drawOval(Rect.fromCenter(center: Offset(x + dx, y), width: w, height: h), cut);
+          }
+        }
+        c.saveLayer(const Rect.fromLTWH(-2, -2, 28, 28), Paint());
+        c.drawCircle(const Offset(8, 14.6), 7.6, f);
+        eyes(8, 14.2, 2.5, 2.8, 4);
+        c.drawCircle(const Offset(17.2, 8.6), 8.2, cut);
+        c.drawCircle(const Offset(17.2, 8.6), 6.6, f);
+        eyes(17.2, 8.3, 2.2, 2.5, 3.5);
+        c.restore();
       case 'battery':
         c.drawRRect(RRect.fromLTRBR(2.5, 7, 19.5, 17, const Radius.circular(3)), s);
         line(22, 10.5, 22, 13.5);
@@ -2292,17 +2397,84 @@ class _IcoPainter extends CustomPainter {
         c.drawRRect(RRect.fromLTRBR(13.5, 3.5, 20.5, 10.5, const Radius.circular(2.5)), s);
         c.drawRRect(RRect.fromLTRBR(3.5, 13.5, 10.5, 20.5, const Radius.circular(2.5)), s);
         ring(17, 17, 3.5);
-      case 'mood':
-        for (final x in [7.5, 16.5]) {
+      case 'mood': // Pip's own happy eyes: round, the cheeks pushing their bottoms up
+        for (final x in [6.5, 17.5]) {
           c.drawPath(
-              Path()
-                ..moveTo(x - 3.5, 13)
-                ..cubicTo(x - 3.5, 8.5, x + 3.5, 8.5, x + 3.5, 13)
-                ..cubicTo(x + 1.5, 11.5, x - 1.5, 11.5, x - 3.5, 13)
-                ..close(),
+              Path.combine(PathOperation.difference, Path()..addOval(Rect.fromCenter(center: Offset(x, 11.5), width: 10.4, height: 16)),
+                  Path()..addOval(Rect.fromCenter(center: Offset(x, 22.5), width: 20, height: 12))),
               f);
         }
-        c.drawArc(Rect.fromCircle(center: const Offset(12, 13), radius: 5.5), pi * 0.25, pi * 0.5, false, s);
+      case 'keys': // the round keychain and its two keys, as on the real one (_KeysPainter)
+        ring(11.5, 12, 8);
+        for (final (deg, half) in [(45.0, 2.6), (128.0, 1.4)]) {
+          c.save();
+          c.translate(11.5, 12);
+          c.rotate(deg * pi / 180);
+          c.drawLine(Offset(-half, -10.6), Offset(half, -10.6), s..strokeWidth = 2.4);
+          c.restore();
+        }
+        s.strokeWidth = 1.8;
+      case 'sun':
+        ring(12, 12, 4);
+        for (var i = 0; i < 8; i++) {
+          final a = i * pi / 4;
+          line(12 + 7 * cos(a), 12 + 7 * sin(a), 12 + 9.3 * cos(a), 12 + 9.3 * sin(a));
+        }
+      case 'moon':
+        c.drawPath(
+            Path.combine(PathOperation.difference, Path()..addOval(Rect.fromCircle(center: const Offset(12, 12.5), radius: 8)),
+                Path()..addOval(Rect.fromCircle(center: const Offset(17, 7.5), radius: 6.5))),
+            s);
+      case 'auto': // half light, half dark
+        ring(12, 12, 8.5);
+        c.drawArc(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5), pi / 2, pi, true, f);
+      case 'leaf':
+        c.drawPath(
+            Path()
+              ..moveTo(5.5, 18.5)
+              ..quadraticBezierTo(4, 6, 19.5, 4.5)
+              ..quadraticBezierTo(18, 20, 5.5, 18.5)
+              ..close(),
+            s);
+        line(5.5, 18.5, 13, 11);
+      case 'clock':
+        ring(12, 12, 8.5);
+        poly([12, 7.5, 12, 12, 15, 14]);
+      case 'shake': // the keychain with motion on both sides
+        c.drawRRect(RRect.fromLTRBR(8.5, 5, 15.5, 19, const Radius.circular(2.5)), s);
+        for (final (x, k) in [(5, -1.0), (19, 1.0)]) {
+          c.drawPath(Path()..moveTo(x.toDouble(), 8.5)..quadraticBezierTo(x + 1.8 * k, 12, x.toDouble(), 15.5), s);
+        }
+      case 'wind':
+        line(3, 9, 14, 9);
+        c.drawArc(Rect.fromCircle(center: const Offset(14, 6.5), radius: 2.5), pi / 2, -pi * 1.5, false, s);
+        line(3, 13.5, 17, 13.5);
+        c.drawArc(Rect.fromCircle(center: const Offset(17, 16), radius: 2.5), -pi / 2, pi * 1.5, false, s);
+        line(3, 18, 9, 18);
+      case 'facedown': // lying flat, asleep
+        line(3.5, 19.5, 20.5, 19.5);
+        c.drawRRect(RRect.fromLTRBR(6, 14.5, 18, 17.5, const Radius.circular(1.5)), s);
+        poly([12, 4.5, 17, 4.5, 12, 10.5, 17, 10.5]);
+      case 'bang': // a burst
+        c.drawPath(
+            Path()
+              ..addPolygon([
+                for (var i = 0; i < 16; i++)
+                  Offset(12 + (i.isEven ? 9 : 4.6) * cos(i * pi / 8 - pi / 2), 12 + (i.isEven ? 9 : 4.6) * sin(i * pi / 8 - pi / 2)),
+              ], true),
+            s);
+      case 'tag':
+        c.drawPath(
+            Path()
+              ..moveTo(4, 6)
+              ..quadraticBezierTo(4, 4, 6, 4)
+              ..lineTo(12, 4)
+              ..lineTo(20.5, 12.5)
+              ..lineTo(12.5, 20.5)
+              ..lineTo(4, 12)
+              ..close(),
+            s);
+        c.drawCircle(const Offset(8.5, 8.5), 1.5, f);
     }
   }
 
@@ -2427,16 +2599,21 @@ class _Pill extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  // The glow sits outside the Material: drawn as its ink it was clipped to the button's box, a square shadow.
   Widget build(BuildContext context) => Opacity(
         opacity: onTap == null ? 0.45 : 1,
-        child: Material(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: const [BoxShadow(color: Color(0x40FF5A1F), blurRadius: 24, offset: Offset(0, 8))],
+          ),
+          child: Material(
           color: Colors.transparent,
           child: Ink(
             height: 52,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(26),
               gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFF6A33), Color(0xFFF2521A)]),
-              boxShadow: const [BoxShadow(color: Color(0x40FF5A1F), blurRadius: 24, offset: Offset(0, 8))],
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(26),
@@ -2447,6 +2624,7 @@ class _Pill extends StatelessWidget {
               ]),
             ),
           ),
+        ),
         ),
       );
 }
@@ -2672,17 +2850,18 @@ class _Row extends StatelessWidget {
 
 /// One of a few, side by side.
 class _Seg extends StatelessWidget {
-  const _Seg({required this.options, required this.value, required this.onPick});
+  const _Seg({required this.options, required this.value, required this.onPick, this.icons});
   final List<(String, String)> options; // (value, label)
   final String value;
   final void Function(String) onPick;
+  final List<String>? icons; // one per option, before its label
 
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: P.seg, borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
-          for (final (v, label) in options)
+          for (final (i, (v, label)) in options.indexed)
             Expanded(
               child: Material(
                 color: v == value ? P.segOn : Colors.transparent,
@@ -2693,11 +2872,17 @@ class _Seg extends StatelessWidget {
                   onTap: () => onPick(v),
                   child: SizedBox(
                     height: 40,
-                    child: Center(
-                      child: Text(label,
-                          style: TextStyle(
-                              fontSize: 14, fontWeight: v == value ? FontWeight.w600 : FontWeight.w400, color: v == value ? P.text : P.sub)),
-                    ),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      if (icons != null) ...[Ico(icons![i], size: 17, color: v == value ? P.text : P.sub), const SizedBox(width: 6)],
+                      Flexible(
+                        child: Text(label,
+                            maxLines: 1,
+                            overflow: TextOverflow.fade,
+                            softWrap: false,
+                            style: TextStyle(
+                                fontSize: 14, fontWeight: v == value ? FontWeight.w600 : FontWeight.w400, color: v == value ? P.text : P.sub)),
+                      ),
+                    ]),
                   ),
                 ),
               ),
@@ -2723,7 +2908,7 @@ class _Big extends StatelessWidget {
               shape: BoxShape.circle,
               gradient: RadialGradient(colors: [tint.withAlpha(P.dark ? 70 : 50), tint.withAlpha(P.dark ? 18 : 12)]),
             ),
-            child: Center(child: Ico(icon, size: 40, color: tint)),
+            child: Center(child: Ico(icon, size: 46, color: tint)),
           ),
         ),
       );
@@ -2810,13 +2995,16 @@ class _AppSettingsPage extends StatelessWidget {
             Text('Тема', style: TextStyle(fontSize: 15, color: P.text)),
             const SizedBox(height: 10),
             _Seg(
-              options: const [('system', 'Как в системе'), ('light', 'Светлая'), ('dark', 'Тёмная')],
+              options: const [('system', 'Авто'), ('light', 'Светлая'), ('dark', 'Тёмная')],
+              icons: const ['auto', 'sun', 'moon'],
               value: appTheme.value,
               onPick: (v) {
                 appTheme.value = v;
                 h._call('setTheme', {'theme': v});
               },
             ),
+            const SizedBox(height: 8),
+            Text('«Авто» — как в настройках телефона', style: TextStyle(fontSize: 12, color: P.faint)),
           ]),
         ),
       ]),
@@ -2924,7 +3112,7 @@ class _Guide {
 }
 
 const _guides = [
-  _Guide('Кнопки и жесты', 'sliders', _accent, [
+  _Guide('Кнопки и жесты', 'keys', _accent, [
     ('Верхняя кнопка — открыть, выбрать', 'С лица Пипа открывает меню, в меню — приложение, в приложении делает главное: снимок, пауза, старт.'),
     ('Нижняя кнопка — назад', 'Возвращает на шаг назад. На лице Пипа — он здоровается.'),
     ('Свайп по лицу Пипа', 'Вверх — меню, вниз — настройки, вправо — уведомления, влево — его страница.'),
@@ -3071,10 +3259,10 @@ class _GuideCard extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(color: g.tint.withAlpha(P.dark ? 46 : 34), borderRadius: BorderRadius.circular(14)),
-                  child: Center(child: Ico(g.icon, size: 26, color: g.tint)),
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(color: g.tint.withAlpha(P.dark ? 46 : 34), borderRadius: BorderRadius.circular(15)),
+                  child: Center(child: Ico(g.icon, size: 32, color: g.tint)),
                 ),
                 Text(g.title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.25, color: P.text)),
               ]),
@@ -3106,6 +3294,35 @@ class _GuidePage extends StatelessWidget {
       );
 }
 
+/// The case round the face and its keys where the real one has them (Waveshare's drawing, USB-C down):
+/// a long one at half past one (top, PWR), a short one at about half past four (bottom, BOOT), both pills along the rim.
+class _KeysPainter extends CustomPainter {
+  _KeysPainter({required this.top, required this.bottom, required this.rim, required this.port});
+  final Color top, bottom, rim, port;
+  static const cx = 145.0, cy = 118.0, r = 109.0; // the case's centre and its outer edge
+
+  @override
+  void paint(Canvas c, Size size) {
+    void key(double deg, double length, Color color) {
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(deg * pi / 180);
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(0, -r - 1), width: length, height: 16), const Radius.circular(8)),
+          Paint()..color = color);
+      c.restore();
+    }
+
+    key(45, 40, top);
+    key(128, 24, bottom);
+    c.drawCircle(const Offset(cx, cy), r, Paint()..color = rim);
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(cx, cy + r - 3), width: 20, height: 5), const Radius.circular(2.5)),
+        Paint()..color = port); // USB-C, at the bottom
+  }
+
+  @override
+  bool shouldRepaint(_KeysPainter old) => old.top != top || old.bottom != bottom || old.rim != rim || old.port != port;
+}
+
 /// The keychain drawn with its two buttons, and the four swipes round its face.
 class _Buttons extends StatelessWidget {
   const _Buttons();
@@ -3123,7 +3340,7 @@ class _Buttons extends StatelessWidget {
           const SizedBox(height: 2),
           Text(label, style: TextStyle(fontSize: 13, color: P.sub)),
         ]);
-    final darkKey = P.dark ? const Color(0xFF55524D) : const Color(0xFF3A3733);
+    final darkKey = P.dark ? const Color(0xFF8A857E) : const Color(0xFF3A3733);
     return Column(children: [
       Container(
         margin: const EdgeInsets.only(bottom: 18),
@@ -3131,23 +3348,17 @@ class _Buttons extends StatelessWidget {
         decoration: BoxDecoration(color: P.card, borderRadius: BorderRadius.circular(24), border: Border.all(color: P.line)),
         child: Center(
           child: SizedBox(
-            width: 280,
-            height: 200,
+            width: 290,
+            height: 236,
             child: Stack(children: [
-              Positioned(
-                left: 40,
-                top: 0,
-                child: Container(
-                  width: 200,
-                  height: 200,
-                  decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: P.chip, spreadRadius: 8)]),
-                  child: const _MiniFace(200),
+              Positioned.fill(child: CustomPaint(painter: _KeysPainter(top: _accent, bottom: darkKey, rim: P.chip, port: P.line))),
+              const Positioned(left: 45, top: 18, child: _MiniFace(200)),
+              for (final (n, deg, bg, fg) in [('1', 45.0, _accent, _onAccent), ('2', 128.0, darkKey, Colors.white)])
+                Positioned(
+                  left: _KeysPainter.cx + 142 * sin(deg * pi / 180) - 13,
+                  top: _KeysPainter.cy - 142 * cos(deg * pi / 180) - 13,
+                  child: badge(n, bg, fg),
                 ),
-              ),
-              Positioned(left: 238, top: 48, child: Container(width: 12, height: 34, decoration: BoxDecoration(color: _accent, borderRadius: BorderRadius.circular(6)))),
-              Positioned(left: 238, top: 118, child: Container(width: 12, height: 34, decoration: BoxDecoration(color: darkKey, borderRadius: BorderRadius.circular(6)))),
-              Positioned(left: 254, top: 52, child: badge('1', _accent, _onAccent)),
-              Positioned(left: 254, top: 122, child: badge('2', darkKey, Colors.white)),
             ]),
           ),
         ),

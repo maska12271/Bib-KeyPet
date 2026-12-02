@@ -59,14 +59,7 @@ static void pet_load(void)
 }
 
 #define DEV_MODE 0 /* temporary, for the making-of video: the developer overlay over Pip from boot (debug page: dev 0/1) */
-/* what notifications may show (phone.h PHONE_PRIV_*): kept in NVS when it changes, read back at boot */
-static void privacy_save(int mode)
-{
-    nvs_handle_t h;
-    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_i8(h, "privacy", (int8_t)mode) == ESP_OK) nvs_commit(h);
-    nvs_close(h);
-}
+/* what notifications may show (phone.h PHONE_PRIV_*): read back at boot; settings_save() keeps it */
 
 static void privacy_load(void)
 {
@@ -76,7 +69,6 @@ static void privacy_load(void)
         if (nvs_get_i8(h, "privacy", &v) == ESP_OK) phone_set_privacy(v);
         nvs_close(h);
     }
-    phone_on_privacy(privacy_save);
 }
 
 /* The owner's settings, kept in NVS: what the panel changes */

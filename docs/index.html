@@ -241,7 +241,7 @@ details p{margin:8px 0 0}
           <div><label for="btname">Так брелок увидят телефоны и компьютеры</label>
             <input type="text" id="btname" maxlength="18" placeholder="Pip" autocomplete="off"></div>
           <div class="row"><button class="main" id="saveBt">Сохранить имя</button><span class="saved" id="savedBt">Сохранено</span></div>
-          <p class="muted" id="btNote">До 18 латинских букв или 9 русских. Уже подключённый телефон или компьютер может показывать старое имя,
+          <p class="muted" id="btNote">Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Уже подключённый телефон или компьютер может показывать старое имя,
             пока брелок не забудут в настройках Bluetooth и не подключат заново.</p>
         </div>
 
@@ -516,13 +516,11 @@ function showBtName(name) {
   localStorage.setItem('pip.btname', name); /* to find it by this name over Bluetooth next time */
 }
 const bytes = s => new TextEncoder().encode(s).length;
-$('btname').oninput = e => {
-  const ok = bytes(e.target.value.trim()) <= 18;
-  $('btNote').style.color = ok ? '' : 'var(--bad)';
-  $('saveBt').disabled = !ok;
+$('btname').oninput = e => { /* Latin only: other letters show as squares on some phones and computers */
+  e.target.value = e.target.value.replace(/[^A-Za-z0-9 ._-]/g, '');
 };
 $('saveBt').onclick = () => {
-  const name = $('btname').value.replace(/["\\|\n\r]/g, '').trim() || 'Pip';
+  const name = $('btname').value.replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 18) || 'Pip';
   const kept = localStorage.getItem(listKey());
   send('btname ' + name);
   showBtName(name);

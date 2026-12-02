@@ -212,6 +212,7 @@ static bool hours_ahead(void) { return wx.have && hours_from() < wx.hours; }
 #define HEAD_H 78
 #define ROW_H 50
 #define DAY_H 36 /* «завтра» */
+#define CELL_W 112
 
 static bool past_midnight(int i) { return i > hours_from() && wx.hour[i].h < wx.hour[i - 1].h; }
 
@@ -264,31 +265,81 @@ static void list_draw(lv_event_t *e)
     }
 }
 
-static void flip_event(lv_event_t *e);
-
-/* every hour to come: time, sky, temperature; «завтра» where midnight passes. A finger scrolls it (swipes stay in it);
-   a tap goes back */
-static void hours_page(void)
+/* The town's sky as a wash behind today: a colour at the top fading into black by the middle of the glass. Dark
+   colours in multiples of 8 a channel (RGB565 tints near-blacks green otherwise). */
+static uint32_t sky_tint(int code)
 {
-    lv_obj_t *list = lv_obj_create(app.body);
-    lv_obj_remove_style_all(list);
-    lv_obj_set_size(list, LIST_W, SCR);
-    lv_obj_set_pos(list, (SCR - LIST_W) / 2, 0);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_remove_flag(list, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_add_flag(list, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(list, flip_event, LV_EVENT_SHORT_CLICKED, NULL);
-    int h = HEAD_H + 120; /* room under the last: it can come up to the middle of the round screen */
-    for (int i = hours_from(); i < wx.hours; i++) h += ROW_H + (past_midnight(i) ? DAY_H : 0);
-    lv_obj_t *rows = th_box(list, 0, 0, LIST_W, h, 0, th->bg);
-    lv_obj_set_style_bg_opa(rows, LV_OPA_TRANSP, 0);
-    lv_obj_add_event_cb(rows, list_draw, LV_EVENT_DRAW_MAIN, NULL);
+    int sky = sky_of(code);
+    if (is_night(code)) return sky <= SKY_PARTLY ? 0x182048 : 0x182030;
+    switch (sky) {
+    case SKY_CLEAR: return 0x1850A8;
+    case SKY_PARTLY: return 0x285090;
+    case SKY_CLOUD: case SKY_FOG: return 0x384050;
+    case SKY_STORM: return 0x302848;
+    case SKY_SNOW: case SKY_BLIZZARD: case SKY_SLEET: return 0x385068;
+    default: return 0x203858; /* rain */
+    }
 }
 
+/* The wash as a picture, dithered: a plain gradient in RGB565 bands into visible stripes on the dark AMOLED. Made
+   again only when the tint changes; one buffer, in PSRAM. */
+#define WASH_H 300
+static lv_draw_buf_t *wash_buf;
+static uint32_t wash_tint = 1; /* what it holds now (1: nothing yet) */
+static lv_draw_buf_t *wash(uint32_t tint)
+{
+    if (!wash_buf && !(wash_buf = lv_draw_buf_create(SCR, WASH_H, LV_COLOR_FORMAT_RGB565, 0))) return NULL;
+    if (tint == wash_tint) return wash_buf;
+    wash_tint = tint;
+    static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    int r = tint >> 16 & 255, g = tint >> 8 & 255, b = tint & 255;
+    for (int y = 0; y < WASH_H; y++) {
+        uint16_t *row = (uint16_t *)(wash_buf->data + (size_t)y * wash_buf->header.stride);
+        int k = (WASH_H - y) * (WASH_H - y) * 256 / (WASH_H * WASH_H); /* 256 at the top, eased out to 0 */
+        for (int x = 0; x < SCR; x++) {
+            int d = bayer[y & 3][x & 3]; /* a sixteenth of a step: which way this pixel rounds */
+            int r5 = (r * k * 31 / 255 * 16 / 256 + d) / 16, g6 = (g * k * 63 / 255 * 16 / 256 + d) / 16, b5 = (b * k * 31 / 255 * 16 / 256 + d) / 16;
+            row[x] = (uint16_t)(r5 << 11 | g6 << 5 | b5);
+        }
+    }
+    return wash_buf;
+}
+
+/* one of the three plates under today: a word over a number, on a lighter glass */
+static void cell(int x, int y, const char *label, const char *value)
+{
+    lv_obj_t *c = th_box(app.body, x, y, CELL_W, 62, 18, 0xFFFFFF);
+    lv_obj_set_style_bg_opa(c, 28, 0);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(th_text(c, th->tiny, 0xB8C0D0, th_label(label)), LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_align(th_text(c, th->small, 0xFFFFFF, value), LV_ALIGN_TOP_MID, 0, 30);
+}
+
+static void deg(char *t, size_t n, int v) { snprintf(t, n, "%d\xC2\xB0", v); }
+static void span(char *t, size_t n, const day_t *d) { snprintf(t, n, "%d\xE2\x80\xA6%d\xC2\xB0", d->min, d->max); } /* "-6…0°" */
+
+static void scrolled(lv_event_t *e) { (void)e; app.page = lv_obj_get_scroll_y(app.body) > SCR / 2; }
+
+/* LVGL lets the page take a drag down even when it is at the top, so the shell never sees the pull-down that leaves:
+   watch for it here. */
+static struct { lv_point_t at; bool top; } pull;
+static void leave(void *p) { (void)p; shell_back(); }
+static void pulled(lv_event_t *e)
+{
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    if (lv_event_get_code(e) == LV_EVENT_PRESSED) { pull.at = p, pull.top = lv_obj_get_scroll_y(app.body) <= 0; return; }
+    int dx = p.x - pull.at.x, dy = p.y - pull.at.y;
+    if (pull.top && dy > 90 && abs(dx) < dy) pull.top = false, lv_async_call(leave, NULL); /* not from inside its own event */
+}
+
+/* A town is one page: today fills the glass, the hours follow under it (scroll down to them). A flick sideways is
+   the next town; at the top a pull down still leaves. */
 static void paint(void)
 {
     lv_obj_clean(app.body);
+    lv_obj_scroll_to_y(app.body, 0, LV_ANIM_OFF);
+    app.page = 0;
     app.rev = rev, app.days = wx.have ? days_old() : 0;
     char t[96];
     if (!wx.have || app.days > 1) {
@@ -301,27 +352,47 @@ static void paint(void)
         return;
     }
     const day_t *today = &wx.day[app.days];
-    if (app.page == 1 && hours_ahead()) { hours_page(); return; }
     bool fresh = app.days == 0 && shell_local_time() - wx.at < 3 * 3600;
     int code = fresh ? wx.now_code : today->code, sky = sky_of(code);
-    lv_obj_t *city = text_at(th->small, th->dim, wx.city, 40);
+    /* the wash, scrolling away with today */
+    lv_draw_buf_t *w = wash(sky_tint(code));
+    if (w) lv_image_set_src(lv_image_create(app.body), w);
+    lv_obj_t *city = text_at(th->small, 0xD0D8E8, wx.city, 40);
     lv_label_set_long_mode(city, LV_LABEL_LONG_DOT);
-    sky_draw(app.body, code, SCR / 2, 100, 78);
+    sky_draw(app.body, code, SCR / 2, 100, 76);
     big_temp(fresh ? wx.now_t : today->max, 162);
     snprintf(t, sizeof t, "%s%s", fresh ? "" : "днём, ", sky_word(sky));
-    text_at(th->small, th->text, t, 286);
-    snprintf(t, sizeof t, "\xE2\x86\x93%d\xC2\xB0  \xE2\x86\x91%d\xC2\xB0   осадки %d%%", today->min, today->max, today->rain);
-    text_at(th->small, th->dim, t, 318);
-    if (app.days == 0) {
-        sky_draw(app.body, wx.day[1].code, SCR / 2 - 108, 376, 40);
-        snprintf(t, sizeof t, "завтра %d\xC2\xB0\xE2\x80\xA6%d\xC2\xB0", wx.day[1].min, wx.day[1].max);
-        th_text_at(app.body, th->small, th->text, th_label(t), SCR / 2 - 80, 365);
-    }
+    text_at(th->small, 0xD0D8E8, t, 278);
+    /* in three hours, today, tomorrow: as the app's card has them */
+    int x = (SCR - 3 * CELL_W - 2 * 8) / 2, later = hours_from() + 2;
+    char when[16] = "позже";
+    if (later < wx.hours) deg(t, sizeof t, wx.hour[later].t), snprintf(when, sizeof when, "%02d:00", wx.hour[later].h);
+    else snprintf(t, sizeof t, "--");
+    cell(x, 312, when, t);
+    span(t, sizeof t, today), cell(x + CELL_W + 8, 312, "сегодня", t);
+    if (app.days == 0) span(t, sizeof t, &wx.day[1]), cell(x + 2 * (CELL_W + 8), 312, "завтра", t);
+    else snprintf(t, sizeof t, "%d%%", today->rain), cell(x + 2 * (CELL_W + 8), 312, "осадки", t); /* yesterday's tomorrow: no day after */
     fetched_line(t, sizeof t);
-    text_at(th->tiny, th->dim, t, 408);
+    text_at(th->tiny, th->dim, t, 386);
+    if (hours_ahead()) { /* more under it: a small chevron */
+        static const lv_point_precise_t v[3] = {{0, 0}, {9, 7}, {18, 0}};
+        lv_obj_t *l = lv_line_create(app.body);
+        lv_line_set_points(l, v, 3);
+        lv_obj_set_style_line_width(l, 3, 0), lv_obj_set_style_line_rounded(l, true, 0);
+        lv_obj_set_style_line_color(l, lv_color_hex(th->dim), 0);
+        lv_obj_set_pos(l, SCR / 2 - 9, 416);
+    }
     int n = town_count();
-    for (int i = 0; n > 1 && i < n; i++) /* which town of them: swipe sideways */
-        th_box(app.body, SCR / 2 - n * 9 + i * 18 + 4, 440, 10, 10, LV_RADIUS_CIRCLE, i == shown ? th->text : th->faint);
+    for (int i = 0; n > 1 && i < n; i++) /* which town of them: flick sideways */
+        th_box(app.body, SCR / 2 - n * 9 + i * 18 + 4, 438, 10, 10, LV_RADIUS_CIRCLE, i == shown ? th->text : th->faint);
+    if (!hours_ahead()) return;
+    /* every hour to come, under today: drawn by hand, only the rows on the glass */
+    int h = HEAD_H + 120; /* room under the last: it can come up to the middle of the round screen */
+    for (int i = hours_from(); i < wx.hours; i++) h += ROW_H + (past_midnight(i) ? DAY_H : 0);
+    lv_obj_t *rows = th_box(app.body, (SCR - LIST_W) / 2, SCR, LIST_W, h, 0, th->bg);
+    lv_obj_set_style_bg_opa(rows, LV_OPA_TRANSP, 0);
+    lv_obj_remove_flag(rows, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(rows, list_draw, LV_EVENT_DRAW_MAIN, NULL);
 }
 
 static void tick(lv_timer_t *timer)
@@ -330,13 +401,13 @@ static void tick(lv_timer_t *timer)
     if (app.rev != rev || (wx.have && app.days != days_old())) paint();
 }
 
+/* the top button and a tap: down to the hours, and back up to today */
 static void flip(void)
 {
-    app.page = !app.page && hours_ahead();
-    paint();
+    if (!wx.have || app.days > 1 || !hours_ahead()) return;
+    app.page = !app.page;
+    lv_obj_scroll_to_y(app.body, app.page ? SCR : 0, LV_ANIM_ON);
 }
-static void flip_later(void *p) { (void)p; if (app.timer) flip(); } /* not from inside the list being rebuilt */
-static void flip_event(lv_event_t *e) { (void)e; lv_async_call(flip_later, NULL); }
 static void tapped(lv_event_t *e) { (void)e; flip(); }
 
 const char *weather_report(void)
@@ -352,14 +423,14 @@ const char *weather_report(void)
 bool weather_gesture(int dir)
 {
     int n = town_count();
-    if (app.page || n < 2 || (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT)) return false;
+    if (n < 2 || (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT)) return false;
     shown = (shown + (dir == LV_DIR_LEFT ? 1 : n - 1)) % n;
-    lv_indev_wait_release(lv_indev_active()); /* the swipe is no tap: the hours stay closed */
+    lv_indev_wait_release(lv_indev_active()); /* the flick is no tap */
     paint();
     return true;
 }
 
-bool weather_button(int id) /* top: the hours and back; bottom: back from the hours, else leave */
+bool weather_button(int id) /* top: to the hours and back up; bottom: up from the hours, else leave */
 {
     if (id != PIP_BTN_PWR && !app.page) return false;
     flip();
@@ -374,10 +445,16 @@ void weather_close(void)
 void weather_open(lv_obj_t *scr)
 {
     app.scr = scr, app.page = 0, shown = 0;
-    app.body = th_box(scr, 0, 0, SCR, SCR, 0, 0);
+    app.body = th_box(scr, 0, 0, SCR, SCR, 0, 0); /* scrolls: today, then the hours */
     lv_obj_set_style_bg_opa(app.body, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(scr, tapped, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_set_scroll_dir(app.body, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(app.body, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_flag(app.body, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(app.body, LV_OBJ_FLAG_SCROLL_ELASTIC); /* at the top a pull down is the way out, not a stretch */
+    lv_obj_add_event_cb(app.body, scrolled, LV_EVENT_SCROLL_END, NULL);
+    lv_obj_add_event_cb(app.body, tapped, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(app.body, pulled, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(app.body, pulled, LV_EVENT_RELEASED, NULL);
     paint();
     app.timer = lv_timer_create(tick, 1000, NULL);
 }

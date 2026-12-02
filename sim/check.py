@@ -306,8 +306,10 @@ _, st = run("0.3:odice 0.6:B", 1.4)
 ok &= check("back out of a game lands in the list menu (on the games)", st["screen"] == "menu", st)
 _, st = run("0.1:L2 0.4:N", 0.9)
 ok &= check("a notification shows a banner (its text hidden by default)", st["screen"] == "banner", st)
-_, st = run("0.1:L2 0.3:onotify 0.6:d233,86 0.65:u 0.9:B 1.3:N", 1.7)
+_, st = run("0.1:L2 0.3:I2 1.3:N", 1.7)
 ok &= check("privacy off: no banner, nothing kept", st["screen"] != "banner", st)
+_, st = run("0.1:L2 0.3:onotify 0.6:d233,86 0.65:u", 1.0)
+ok &= check("notifications: no privacy switch on Pip any more (the app has it): a tap under the title changes nothing", st["screen"] == "notify", st)
 _, st = run("", 33)
 ok &= check("left alone 30 s: the screen sleeps", st["display"] == "0", st)
 _, st = run("34:d233,233 34.1:u", 36)
@@ -674,6 +676,24 @@ ok &= check("reaction: the top button after the green -> a time in ms", st["rt"]
 _, st = run("0.3:oreaction 0.6:P 5.6:P 5.8:B", 6.2)
 ok &= check("reaction: the bottom button leaves", st["screen"] == "menu", st["screen"])
 
+# the top button is an app's main action, never a way out; the bottom one goes back
+for app_ in ("clock", "noise", "care", "xo"):
+    _, st = run("0.3:o%s 0.7:P" % app_, 1.1)
+    ok &= check("%s: the top button does not leave" % app_, st["screen"] == app_, st["screen"])
+_, st = run("0.3:otorch 0.7:P 0.9:B", 1.3)
+ok &= check("torch: top changes the colour, bottom leaves", st["screen"] == "pip", st["screen"])
+# the stopwatch starts with a tap (it said nothing and waited for the top button before)
+_, st = run("0.3:ostopwatch 0.7:d233,233 0.73:u", 1.6, name="sw")
+ok &= check("stopwatch: a tap starts it", st["screen"] == "stopwatch", st["screen"])
+# the timer's knob turned down the right side of the rim sets the time, it is no pull-down
+import math as _m
+_pts = [(int(233 + 193 * _m.cos(_m.radians(a))), int(233 + 193 * _m.sin(_m.radians(a)))) for a in range(270, 400, 6)]
+_ev = ["0.5:otimer", "1.0:d%d,%d" % _pts[0]] + ["%.2f:m%d,%d" % (1.0 + 0.02 * (k + 1), x, y) for k, (x, y) in enumerate(_pts[1:])] + ["%.2f:u" % (1.04 + 0.02 * len(_pts))]
+_, st = run(" ".join(_ev), 2.2)
+ok &= check("timer: turning the knob down the rim does not close it", st["screen"] == "timer", st["screen"])
+_, st = run("0.5:otimer 1.0:d233,20 1.02:m233,60 1.04:m233,100 1.06:m233,140 1.08:m233,180 1.1:m233,220 1.12:u", 1.5)
+ok &= check("timer: a pull down from the top still leaves", st["screen"] == "menu", st["screen"])
+
 # weather: the forecast from the phone; a tap or the top button shows the hours; the next day shows its "tomorrow"
 _, st = run("0.3:oweather", 0.9)
 ok &= check("weather: without a forecast it says so", st["wx"] == "none" and st["screen"] == "weather", st["wx"])
@@ -684,7 +704,11 @@ ok &= check("weather: a tap shows the hours", st["wx"].endswith("page=1"), st["w
 _, st = run("0.2:w1 0.3:oweather 0.7:P 1.0:P", 1.4)
 ok &= check("weather: the top button flips there and back", st["wx"].endswith("page=0"), st["wx"])
 _, st = run("0.2:w1 0.3:oweather 0.7:P 1.0:d233,150 1.05:m233,220 1.1:m233,290 1.15:m233,380 1.2:u", 1.8)
-ok &= check("weather: swiping the hours scrolls them, does not leave", (st["screen"], st["wx"][-6:]) == ("weather", "page=1"), (st["screen"], st["wx"]))
+ok &= check("weather: swiping the hours scrolls them, does not leave", st["screen"] == "weather", (st["screen"], st["wx"]))
+_, st = run("0.2:w1 0.3:oweather 0.7:d233,400 0.73:m233,330 0.76:m233,250 0.79:m233,170 0.82:m233,90 0.85:u", 2.0)
+ok &= check("weather: today and the hours are one page: a drag up scrolls down to the hours", (st["screen"], st["wx"][-6:]) == ("weather", "page=1"), (st["screen"], st["wx"]))
+_, st = run("0.2:w1 0.3:oweather 0.7:d233,60 0.72:m233,120 0.74:m233,180 0.76:m233,240 0.78:m233,300 0.8:u", 1.4)
+ok &= check("weather: at the top a pull down still leaves", st["screen"] == "menu", st["screen"])
 _, st = run("0.2:w1 0.3:oweather 0.7:P 1.0:B", 1.5)
 ok &= check("weather: the bottom button goes back from the hours first", (st["screen"], st["wx"][-6:]) == ("weather", "page=0"), (st["screen"], st["wx"]))
 _, st = run("0.2:w1 0.3:oweather 0.7:P 1.1:d233,233 1.15:u", 1.6)
@@ -754,7 +778,9 @@ ok &= check("camera: the Android phone has not switched the keys on -> the page 
 _, st = run("0.3:oremote", 0.8)
 ok &= check("remote without a computer: shows how to pair, the computer gets nothing", st["screen"] == "remote" and st["host"] == "off", st)
 _, st = run("0.3:oremote 0.6:P", 1.0)
-ok &= check("remote without a computer: a button goes back to the menu, nothing is sent", st["screen"] == "menu" and st["clicks"] == "0", st)
+ok &= check("remote without a computer: the top button does nothing, nothing is sent", st["screen"] == "remote" and st["clicks"] == "0", st)
+_, st = run("0.3:oremote 0.6:B", 1.0)
+ok &= check("remote without a computer: the bottom button goes back to the menu", st["screen"] == "menu", st)
 _, st = run("0.2:X1", 0.6)
 ok &= check("remote: a computer asks to pair -> the code on top", st["screen"] == "pair" and st["host"] == "pairing", st)
 _, st = run("0.2:X1 0.5:P", 0.9)

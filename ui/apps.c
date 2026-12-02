@@ -28,6 +28,23 @@ static lv_obj_t *dot(lv_obj_t *parent, int x, int y, int size, uint32_t color)
 
 static void recolor(lv_obj_t *o, uint32_t color) { lv_obj_set_style_bg_color(o, lv_color_hex(color), 0); }
 
+/* How a page is worked when nothing on it says so (tilting, shaking, a tap anywhere): a line that fades after a few
+   seconds. y < 0: in the middle, on a plate, over what is there. */
+static void how_to(lv_obj_t *scr, const char *text, int y)
+{
+    lv_obj_t *l = th_text(scr, y < 0 ? th->small : th->tiny, y < 0 ? th->text : th->dim, th_label(text));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(l, 4, 0);
+    if (y < 0) {
+        lv_obj_set_style_bg_color(l, lv_color_hex(th->panel), 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_90, 0);
+        lv_obj_set_style_pad_all(l, 16, 0);
+        lv_obj_set_style_radius(l, 22, 0);
+        lv_obj_center(l);
+    } else lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y);
+    lv_obj_fade_out(l, 600, 3500);
+}
+
 /* what the settings panel needs from the device: apps_settings_host() in shell.h */
 static int own_bright = 80;
 static int own_brightness(void) { return own_bright; }
@@ -229,6 +246,18 @@ static void timer_reset(lv_event_t *e)
     timer_ui(NULL);
 }
 
+/* Turning the knob round the rim is setting the time, never a flick that leaves (down the right side it looked like a
+   pull-down): while the finger that holds the ring is still out on it, flicks are the knob's. A pull that starts at the
+   top and heads into the middle still goes back. */
+static bool timer_gesture(int dir)
+{
+    (void)dir;
+    if (!tm_.arc || !lv_obj_has_state(tm_.arc, LV_STATE_PRESSED)) return false;
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    return hypotf(p.x - SCR / 2.0f, p.y - SCR / 2.0f) > 165; /* the ring runs at ~193 px */
+}
+
 /* top: start and pause; bottom: reset a used timer, or leave a fresh one */
 static bool timer_button(int id)
 {
@@ -259,6 +288,7 @@ static void timer_open(lv_obj_t *scr)
     lv_obj_set_style_radius(tm_.arc, th->radius, LV_PART_KNOB);
     lv_obj_set_style_pad_all(tm_.arc, 6, LV_PART_KNOB);
     lv_obj_add_event_cb(tm_.arc, timer_set, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_flag(tm_.arc, LV_OBJ_FLAG_ADV_HITTEST); /* only the ring itself is the knob's: the middle belongs to the page */
     tm_.time = th_text(scr, th->digits, th->text, "");
     lv_obj_align(tm_.time, LV_ALIGN_CENTER, 0, -30);
     tm_.start = th_button(scr, LV_SYMBOL_PLAY, true, timer_start);
@@ -357,6 +387,14 @@ static void torch_open(lv_obj_t *scr)
 }
 
 static void torch_close(void) { torch_lit = false, bright_apply(); }
+
+static bool torch_button(int id) /* top: the next colour, as a tap; bottom leaves */
+{
+    if (id != PIP_BTN_PWR) return false;
+    tc.color = (tc.color + 1) % 3;
+    torch_paint();
+    return true;
+}
 
 /* ================= Pip: needs, feed and play ================= */
 
@@ -578,6 +616,7 @@ static void game_open(lv_obj_t *scr)
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, game_tap, LV_EVENT_CLICKED, NULL);
     game_restart();
+    how_to(scr, "наклоняй Пипа:\nкати шарик к сердечкам", -1);
     gm.timer = lv_timer_create(game_tick, 16, NULL);
 }
 
@@ -706,6 +745,7 @@ static void mz_open(lv_obj_t *scr)
     mz.ball = dot(scr, 0, 0, 10, th->text);
     lv_obj_remove_flag(mz.ball, LV_OBJ_FLAG_CLICKABLE);
     mz_new();
+    how_to(scr, "наклоняй Пипа:\nшарик — к точке", -1);
     mz.last = lv_tick_get();
     mz.timer = lv_timer_create(mz_tick, 16, NULL);
 }
@@ -716,7 +756,7 @@ static void mz_close(void)
     if (mz.solved) pip_action(PIP_ACT_PLAY); /* playing with him counts */
 }
 
-/* ================= stopwatch: top button starts and marks laps, bottom resets; tap pauses ================= */
+/* ================= stopwatch: a tap starts and pauses, the top button marks laps, the bottom one resets ================= */
 
 #define MAX_LAPS 99
 static struct {
@@ -724,8 +764,9 @@ static struct {
     uint32_t start, acc; /* ms: when it last started, and what came before */
     uint32_t laps[MAX_LAPS];
     int n;
-    lv_obj_t *time, *cs, *list;
+    lv_obj_t *time, *cs, *list, *hint;
     lv_timer_t *ui;
+    int said; /* what the hint says now: 0 fresh, 1 running, 2 paused */
 } sw;
 
 static uint32_t sw_elapsed(void) { return sw.acc + (sw.running ? lv_tick_elaps(sw.start) : 0); }
@@ -746,11 +787,19 @@ static void sw_draw(lv_timer_t *t)
     }
     lv_label_set_text(sw.list, th_label(buf));
     lv_obj_set_style_text_color(sw.time, lv_color_hex(sw.running || !e ? th->text : th->dim), 0);
+    /* how to work it, for what it is doing now: a stopwatch is tapped, the buttons do the rest */
+    int now = sw.running ? 1 : e ? 2 : 0;
+    if (now != sw.said) {
+        static const char *const say[3] = {"нажми — старт", "нажми — пауза\nверхняя кнопка — круг",
+                                           "нажми — дальше\nнижняя кнопка — сброс"};
+        sw.said = now;
+        lv_label_set_text(sw.hint, th_label(say[now]));
+    }
 }
 
 static bool sw_button(int id)
 {
-    if (id == PIP_BTN_PWR) { /* start, then a lap mark every press */
+    if (id == PIP_BTN_PWR) { /* start (or go on), then a lap mark every press */
         if (!sw.running) sw.start = lv_tick_get(), sw.running = true;
         else if (sw.n < MAX_LAPS) sw.laps[sw.n++] = sw_elapsed();
     } else { /* reset, or leave once there is nothing to reset */
@@ -761,11 +810,11 @@ static bool sw_button(int id)
     return true;
 }
 
-static void sw_tap(lv_event_t *e) /* pause and go on */
+static void sw_tap(lv_event_t *e) /* start, pause and go on */
 {
     (void)e;
     if (sw.running) sw.acc = sw_elapsed(), sw.running = false;
-    else if (sw.acc) sw.start = lv_tick_get(), sw.running = true;
+    else sw.start = lv_tick_get(), sw.running = true;
     sw_draw(NULL);
 }
 
@@ -777,6 +826,10 @@ static void sw_open(lv_obj_t *scr)
     lv_obj_align(sw.cs, LV_ALIGN_CENTER, 0, 4);
     sw.list = th_text(scr, th->small, th->text, "");
     lv_obj_align(sw.list, LV_ALIGN_CENTER, 0, 74);
+    sw.hint = th_text(scr, th->tiny, th->dim, "");
+    lv_obj_set_style_text_align(sw.hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(sw.hint, LV_ALIGN_TOP_MID, 0, 370);
+    sw.said = -1;
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, sw_tap, LV_EVENT_SHORT_CLICKED, NULL);
     sw_draw(NULL);
@@ -889,6 +942,7 @@ static void nz_open(lv_obj_t *scr)
     lv_obj_align(nz.span, LV_ALIGN_TOP_MID, 0, 364);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE); /* a tap starts the min/max and the bars over */
     lv_obj_add_event_cb(scr, nz_tap, LV_EVENT_SHORT_CLICKED, NULL);
+    how_to(scr, "нажми — считать заново", 396);
     nz.timer = lv_timer_create(nz_update, 100, NULL);
     nz_update(NULL);
 }
@@ -1623,6 +1677,7 @@ static void e8_open(lv_obj_t *scr)
     lv_obj_add_flag(e8.tri, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, e8_tap, LV_EVENT_CLICKED, NULL);
+    how_to(scr, "задумай вопрос\nи встряхни или нажми", -1);
 }
 
 /* ================= heads or tails: tossed up, turning over, lands on one side ================= */
@@ -1711,6 +1766,7 @@ static void cn_open(lv_obj_t *scr)
     lv_obj_align(cn.tally, LV_ALIGN_TOP_MID, 0, 374);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, cn_tap, LV_EVENT_CLICKED, NULL);
+    how_to(scr, "нажми или подбрось Пипа", 60);
 }
 
 /* ================= dice: a D&D set in a cup ================= */
@@ -2574,6 +2630,7 @@ static void dc_open(lv_obj_t *scr)
     lv_obj_align(dc.tally_list, LV_ALIGN_BOTTOM_MID, 0, -6);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE); /* a tap in the cup throws too */
     lv_obj_add_event_cb(scr, dc_tap, LV_EVENT_CLICKED, NULL);
+    how_to(scr, "нажми или встряхни — бросок", 78);
     dc_apply();
     dc.timer = lv_timer_create(dc_step, 16, NULL);
 }
@@ -2613,7 +2670,7 @@ const app_t apps[] = {
      .button = ask_button, .awake = true, .vertical = true},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "timer", .name = "Таймер", .icon = ICON_TIMER, .open = timer_open, .close = timer_close,
-     .button = timer_button, .awake = true, .horizontal = true},
+     .button = timer_button, .awake = true, .horizontal = true, .gesture = timer_gesture},
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .open = sw_open, .close = sw_close,
      .button = sw_button, .awake = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .open = games_open},
@@ -2657,7 +2714,7 @@ const app_t apps[] = {
     /* a flick left on Pip (care) and the settings panel (torch): not in the menu */
     {.id = "care", .name = "Пип", .icon = ICON_PIP, .open = care_open, .close = care_close},
     {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .open = torch_open, .close = torch_close,
-     .awake = true, .vertical = true},
+     .button = torch_button, .awake = true, .vertical = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
 const int app_count = app_total - 17; /* not in the menu: the games (11), settings, notifications, find, bt, care, torch */

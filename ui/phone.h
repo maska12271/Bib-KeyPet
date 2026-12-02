@@ -108,7 +108,6 @@ void phone_hush(bool hush);   /* night: notifications are kept, but no banner an
 int phone_privacy(void);
 int phone_note_count(void); /* notifications kept */
 int phone_secret_count(void); /* of them, those whose words were not kept */
-void phone_on_privacy(void (*cb)(int mode)); /* the host keeps the choice */
 void phone_remote_open(lv_obj_t *scr);
 void phone_remote_close(void);
 bool phone_remote_button(int id);
