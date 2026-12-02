@@ -1,7 +1,7 @@
 // node --test: the Worker's logic against a pretend Claude and an in-memory counter; no key, no network.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clean, giveBack, handle, MODEL, passwords, take } from '../src/ask.js';
+import { clean, giveBack, handle, keyTag, MODEL, passwords, take, whoseKey } from '../src/ask.js';
 
 const env = { ANTHROPIC_API_KEY: 'test', PIP_PASSWORDS: 'one:aaaaaaaaaaaaaaaaaaaa,two:bbbbbbbbbbbbbbbbbbbb', USER_LIMIT: '3', TOTAL_LIMIT: '4' };
 const ONE = 'aaaaaaaaaaaaaaaaaaaa', TWO = 'bbbbbbbbbbbbbbbbbbbb';
@@ -98,4 +98,43 @@ test('the answer is made drawable: no emoji, no markdown, one line, not too long
   assert.equal(clean('2 * 2 = 4'), '2 * 2 = 4');
   const long = clean('Это предложение. '.repeat(40));
   assert.ok(long.length <= 400 && long.endsWith('.'), long);
+});
+
+/* tools/askkey.py makes the same tags: this one is its test vector too (python tools/askkey.py key 7c0c5f480b44 with this master) */
+const MASTER = 'm'.repeat(40);
+const ID = '7c0c5f480b44';
+
+test('a keychain key: made from the master and the keychain id, the same in Python', async () => {
+  assert.equal(await keyTag(MASTER, ID), 'b1dcd17e4ada8e7e04049f47fa216fde'); // Python's hmac.new(master, b"pip-ask:" + id, sha256)
+  assert.notEqual(await keyTag(MASTER, ID), await keyTag(MASTER, '7c0c5f49b588'));
+});
+
+test('a keychain with its own key asks without any password', async () => {
+  const w = world();
+  const e = { ANTHROPIC_API_KEY: 'test', PIP_MASTER: MASTER, USER_LIMIT: '2', TOTAL_LIMIT: '9' }; // no passwords at all
+  const key = `k1.${ID}.${await keyTag(MASTER, ID)}`;
+  assert.equal((await w.ask(key, { text: 'привет' }, e)).status, 200);
+  assert.equal(await whoseKey(e, key), `pip-${ID}`);
+  assert.equal((await w.ask(key, { text: 'привет' }, e)).status, 200);
+  assert.equal((await w.ask(key, { text: 'привет' }, e)).error, 'user_limit'); // its own count, per keychain
+  const other = `k1.7c0c5f49b588.${await keyTag(MASTER, '7c0c5f49b588')}`;
+  assert.equal((await w.ask(other, { text: 'привет' }, e)).status, 200);
+});
+
+test('a wrong, borrowed or revoked key reaches nobody', async () => {
+  const w = world();
+  const e = { ANTHROPIC_API_KEY: 'test', PIP_MASTER: MASTER };
+  const tag = await keyTag(MASTER, ID);
+  assert.equal((await w.ask(`k1.${ID}.${'0'.repeat(32)}`, { text: 'x' }, e)).status, 401); // a made-up tag
+  assert.equal((await w.ask(`k1.7c0c5f49b588.${tag}`, { text: 'x' }, e)).status, 401);      // another keychain's tag
+  assert.equal((await w.ask(`k1.${ID}.${tag}`, { text: 'x' }, { ...e, PIP_MASTER: 'n'.repeat(40) })).status, 401); // another master
+  assert.equal((await w.ask(`k1.${ID}.${tag}`, { text: 'x' }, { ...e, PIP_REVOKED: `7c0c5f49b588, ${ID}` })).status, 401);
+  assert.equal((await w.ask(`k1.${ID}.${tag}`, { text: 'x' }, { ...e, PIP_MASTER: 'short' })).status, 401); // a weak master is none
+  assert.equal(w.asked.length, 0);
+});
+
+test('passwords still work next to the keys', async () => {
+  const w = world();
+  const e = { ...env, PIP_MASTER: MASTER };
+  assert.equal((await w.ask(ONE, { text: 'привет' }, e)).status, 200);
 });

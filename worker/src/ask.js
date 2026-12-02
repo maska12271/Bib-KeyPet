@@ -65,6 +65,33 @@ export async function whose(secret, given) {
   return user;
 }
 
+/* A keychain's own key, written into it at the factory (tools/askkey.py): "k1.<id>.<tag>", the id the keychain's address
+   (12 hex digits), the tag the first 16 bytes of HMAC-SHA256(PIP_MASTER, "pip-ask:<id>") in hex. The Worker needs no list
+   of keychains: it makes the tag again. PIP_REVOKED ("id,id") turns single keychains off. */
+const KEY = /^k1\.([0-9a-f]{12})\.([0-9a-f]{32})$/;
+
+export async function keyTag(master, id) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(master), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`pip-ask:${id}`)));
+  return [...mac.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* the keychain this key belongs to ("pip-<id>", a user like any other), or null */
+export async function whoseKey(env, given) {
+  const m = KEY.exec(given);
+  if (!m || !env.PIP_MASTER || env.PIP_MASTER.length < 32) return null;
+  const [, id, tag] = m;
+  if ((env.PIP_REVOKED || '').split(',').map((s) => s.trim()).includes(id)) return null;
+  const want = await keyTag(env.PIP_MASTER, id);
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ tag.charCodeAt(i);
+  return diff ? null : `pip-${id}`;
+}
+
+async function whoIs(env, given) {
+  return (await whoseKey(env, given)) || (await whose(env.PIP_PASSWORDS, given));
+}
+
 /* the day's counts; take() before the call (so two at once cannot slip past), giveBack() if it failed */
 export function take(state, user, day, userLimit, totalLimit) {
   const s = state && state.day === day ? state : { day, total: 0, users: {} };
@@ -102,9 +129,9 @@ const reply = (status, body) => new Response(JSON.stringify(body), { status, hea
    today() = "2026-12-01" (UTC, so a day starts at midnight UTC) */
 export async function handle(request, env, { create, counter, today }) {
   if (new URL(request.url).pathname !== '/ask' || request.method !== 'POST') return reply(404, { error: 'not_found' });
-  if (!env.ANTHROPIC_API_KEY || !passwords(env.PIP_PASSWORDS).length) return reply(500, { error: 'setup' });
+  if (!env.ANTHROPIC_API_KEY || (!passwords(env.PIP_PASSWORDS).length && !env.PIP_MASTER)) return reply(500, { error: 'setup' });
   const auth = request.headers.get('authorization') || '';
-  const user = auth.startsWith('Bearer ') ? await whose(env.PIP_PASSWORDS, auth.slice(7).trim()) : null;
+  const user = auth.startsWith('Bearer ') ? await whoIs(env, auth.slice(7).trim()) : null;
   if (!user) return reply(401, { error: 'password' });
 
   let body;
