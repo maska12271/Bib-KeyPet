@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -16,10 +16,10 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * «Найти телефон» from Pip: the alarm sound at full volume, heard even with the phone on silent, for half a minute or
- * until «Нашёл» (the notification), the app is opened, or Pip says stop.
+ * «Найти телефон» from Bib: the alarm sound at full volume, heard even with the phone on silent, for half a minute or
+ * until «Нашёл» (the notification), the app is opened, or Bib says stop.
  */
-object PipRing {
+object BibRing {
     private const val CHANNEL = "find"
     private const val ID = 7
     private val main = Handler(Looper.getMainLooper())
@@ -56,7 +56,7 @@ object PipRing {
         show(c)
     }
 
-    /** `tell`: Pip should know it is over (not when Pip itself said stop). */
+    /** `tell`: Bib should know it is over (not when Bib itself said stop). */
     fun stop(ctx: Context, tell: Boolean): Boolean = main.post {
         val c = ctx.applicationContext
         main.removeCallbacks(giveUp)
@@ -68,7 +68,7 @@ object PipRing {
             (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_ALARM, volumeBefore, 0)
         } catch (_: SecurityException) {}
         c.getSystemService(NotificationManager::class.java).cancel(ID)
-        if (tell) PipLink.send("findover")
+        if (tell) BibLink.send("findover")
     }
 
     private fun show(c: Context) {
@@ -80,7 +80,7 @@ object PipRing {
         val found = PendingIntent.getBroadcast(c, 2, Intent(c, StopRingReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(c)
         @Suppress("DEPRECATION")
-        nm.notify(ID, b.setContentTitle("Пип ищет телефон")
+        nm.notify(ID, b.setContentTitle("Биб ищет телефон")
             .setContentText("Нажми «Нашёл», чтобы выключить")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setCategory(Notification.CATEGORY_ALARM)
@@ -93,6 +93,6 @@ object PipRing {
 
 class StopRingReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        PipRing.stop(ctx, true)
+        BibRing.stop(ctx, true)
     }
 }

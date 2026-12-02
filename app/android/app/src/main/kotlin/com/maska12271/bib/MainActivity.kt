@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -21,8 +21,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * The screen's side of the link: "pip/link" (methods) and "pip/events" (status, found keychains, Pip's lines).
- * The link itself lives in PipLink and PipService, so it goes on with the screen closed.
+ * The screen's side of the link: "bib/link" (methods) and "bib/events" (status, found keychains, Bib's lines).
+ * The link itself lives in BibLink and BibService, so it goes on with the screen closed.
  */
 class MainActivity : FlutterActivity() {
     private val PICK = 42 // the firmware file picker
@@ -32,34 +32,34 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        EventChannel(engine.dartExecutor.binaryMessenger, "pip/events").setStreamHandler(object : EventChannel.StreamHandler {
+        EventChannel(engine.dartExecutor.binaryMessenger, "bib/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(args: Any?, sink: EventChannel.EventSink?) {
                 events = sink
-                PipLink.watchers.add(watch)
-                PipUpdate.onChange = { emit(PipUpdate.state()) }
-                PipList.onChange = { emit(mapOf("type" to "list", "lists" to PipList.all(this@MainActivity))) }
-                emit(mapOf("type" to "list", "lists" to PipList.all(this@MainActivity)))
-                PipReleases.onChange = { emit(PipReleases.state(this@MainActivity)) }
-                emit(PipReleases.state(this@MainActivity))
-                PipReleases.check(false)
+                BibLink.watchers.add(watch)
+                BibUpdate.onChange = { emit(BibUpdate.state()) }
+                BibList.onChange = { emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity))) }
+                emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity)))
+                BibReleases.onChange = { emit(BibReleases.state(this@MainActivity)) }
+                emit(BibReleases.state(this@MainActivity))
+                BibReleases.check(false)
                 emit(status())
-                emit(PipUpdate.state())
+                emit(BibUpdate.state())
             }
 
             override fun onCancel(args: Any?) {
                 events = null
-                PipLink.watchers.remove(watch)
-                PipUpdate.onChange = null
-                PipList.onChange = null
-                PipReleases.onChange = null
+                BibLink.watchers.remove(watch)
+                BibUpdate.onChange = null
+                BibList.onChange = null
+                BibReleases.onChange = null
             }
         })
-        MethodChannel(engine.dartExecutor.binaryMessenger, "pip/link").setMethodCallHandler { call, result ->
+        MethodChannel(engine.dartExecutor.binaryMessenger, "bib/link").setMethodCallHandler { call, result ->
             when (call.method) {
                 "status" -> result.success(status())
                 "permissions" -> { askPermissions(); result.success(null) }
                 "micPermission" -> { askMic(); result.success(null) }
-                "setTheme" -> { PipLink.prefs(this).edit().putString("theme", call.argument<String>("theme") ?: "system").apply(); result.success(null) }
+                "setTheme" -> { BibLink.prefs(this).edit().putString("theme", call.argument<String>("theme") ?: "system").apply(); result.success(null) }
                 "bluetoothSettings" -> { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); result.success(null) }
                 "notificationAccess" -> { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
                 "battery" -> { askBattery(); result.success(null) }
@@ -67,73 +67,73 @@ class MainActivity : FlutterActivity() {
                 "stopScan" -> { stopScan(); result.success(null) }
                 "choose" -> {
                     stopScan()
-                    PipLink.disconnect()
-                    PipLink.prefs(this).edit().putString("address", call.argument<String>("address"))
+                    BibLink.disconnect()
+                    BibLink.prefs(this).edit().putString("address", call.argument<String>("address"))
                         .putString("name", call.argument<String>("name")).apply()
-                    PipService.start(this)
+                    BibService.start(this)
                     result.success(status())
                 }
                 "forget" -> {
-                    PipService.stop(this)
-                    PipLink.disconnect()
-                    PipLink.prefs(this).edit().remove("address").remove("name").remove("farCode").apply()
+                    BibService.stop(this)
+                    BibLink.disconnect()
+                    BibLink.prefs(this).edit().remove("address").remove("name").remove("farCode").apply()
                     result.success(status())
                 }
                 "forward" -> {
-                    PipLink.prefs(this).edit().putBoolean("forward", call.argument<Boolean>("on") ?: true).apply()
+                    BibLink.prefs(this).edit().putBoolean("forward", call.argument<Boolean>("on") ?: true).apply()
                     result.success(status())
                 }
-                "citySearch" -> PipWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
+                "citySearch" -> BibWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
                 "addCity" -> {
-                    PipWeather.add(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
-                    PipWeather.refresh(this, true) { emit(status()) }
+                    BibWeather.add(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
+                    BibWeather.refresh(this, true) { emit(status()) }
                     result.success(status())
                 }
-                "removeCity" -> { PipWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
-                "listAdd" -> { PipList.add(this, call.argument<Int>("list") ?: 0, call.argument<String>("text") ?: ""); result.success(PipList.all(this)) }
-                "listToggle" -> { PipList.toggle(this, call.argument<Int>("id") ?: 0); result.success(PipList.all(this)) }
-                "listRemove" -> { PipList.remove(this, call.argument<Int>("id") ?: 0); result.success(PipList.all(this)) }
-                "listClear" -> { PipList.clearDone(this, call.argument<Int>("list") ?: 0); result.success(PipList.all(this)) }
-                "listNew" -> { PipList.newList(this, call.argument<String>("name") ?: ""); result.success(PipList.all(this)) }
-                "listRename" -> { PipList.rename(this, call.argument<Int>("list") ?: 0, call.argument<String>("name") ?: ""); result.success(PipList.all(this)) }
-                "listDelete" -> { PipList.deleteList(this, call.argument<Int>("list") ?: 0); result.success(PipList.all(this)) }
-                "weatherRefresh" -> PipWeather.refresh(this, true) { result.success(status()) }
+                "removeCity" -> { BibWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
+                "listAdd" -> { BibList.add(this, call.argument<Int>("list") ?: 0, call.argument<String>("text") ?: ""); result.success(BibList.all(this)) }
+                "listToggle" -> { BibList.toggle(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
+                "listRemove" -> { BibList.remove(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
+                "listClear" -> { BibList.clearDone(this, call.argument<Int>("list") ?: 0); result.success(BibList.all(this)) }
+                "listNew" -> { BibList.newList(this, call.argument<String>("name") ?: ""); result.success(BibList.all(this)) }
+                "listRename" -> { BibList.rename(this, call.argument<Int>("list") ?: 0, call.argument<String>("name") ?: ""); result.success(BibList.all(this)) }
+                "listDelete" -> { BibList.deleteList(this, call.argument<Int>("list") ?: 0); result.success(BibList.all(this)) }
+                "weatherRefresh" -> BibWeather.refresh(this, true) { result.success(status()) }
                 "pickFirmware" -> {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
                     result.success(null)
                 }
                 "night" -> {
-                    PipLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
+                    BibLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
                     result.success(status())
                 }
-                "pipSetting" -> {
+                "bibSetting" -> {
                     val line = call.argument<String>("line") ?: ""
-                    if (line.startsWith("btname ") && PipLink.state == "on") {
-                        PipLink.prefs(this).edit().putString("name", line.substring(7)).apply()
+                    if (line.startsWith("btname ") && BibLink.state == "on") {
+                        BibLink.prefs(this).edit().putString("name", line.substring(7)).apply()
                     }
-                    PipLink.setting(line)
+                    BibLink.setting(line)
                     result.success(status())
                 }
-                "batteryLog" -> PipLink.batteryLog { result.success(it) }
-                "findPip" -> { PipLink.findPip(call.argument<Boolean>("on") ?: true); result.success(status()) }
+                "batteryLog" -> BibLink.batteryLog { result.success(it) }
+                "findBib" -> { BibLink.findBib(call.argument<Boolean>("on") ?: true); result.success(status()) }
                 "apps" -> Thread {
-                    val list = PipNotifications.apps(applicationContext)
+                    val list = BibNotifications.apps(applicationContext)
                     main.post { result.success(list) }
                 }.start()
                 "muteApp" -> {
-                    PipNotifications.setMuted(this, call.argument<String>("pkg")!!, call.argument<Boolean>("off") ?: false)
+                    BibNotifications.setMuted(this, call.argument<String>("pkg")!!, call.argument<Boolean>("off") ?: false)
                     result.success(status())
                 }
-                "checkReleases" -> { PipReleases.check(true); result.success(null) }
-                "updatePip" -> { PipReleases.updatePip(this); result.success(null) }
-                "updateApp" -> { PipReleases.updateApp(this, call.argument<Boolean>("thenPip") ?: false); result.success(null) }
-                "startUpdate" -> { PipUpdate.start(); result.success(null) }
-                "cancelUpdate" -> { PipUpdate.cancel(); result.success(null) }
-                "send" -> { PipLink.send(call.argument<String>("line") ?: ""); result.success(null) }
+                "checkReleases" -> { BibReleases.check(true); result.success(null) }
+                "updateBib" -> { BibReleases.updateBib(this); result.success(null) }
+                "updateApp" -> { BibReleases.updateApp(this, call.argument<Boolean>("thenBib") ?: false); result.success(null) }
+                "startUpdate" -> { BibUpdate.start(); result.success(null) }
+                "cancelUpdate" -> { BibUpdate.cancel(); result.success(null) }
+                "send" -> { BibLink.send(call.argument<String>("line") ?: ""); result.success(null) }
                 else -> result.notImplemented()
             }
         }
-        PipService.start(this) // a keychain chosen before: back on the link
+        BibService.start(this) // a keychain chosen before: back on the link
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -146,7 +146,7 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {
                 null
             }
-            main.post { PipUpdate.load(bytes ?: ByteArray(0)) }
+            main.post { BibUpdate.load(bytes ?: ByteArray(0)) }
         }.start()
     }
 
@@ -163,11 +163,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        PipRing.stop(this, true) // the app is open: the phone is found
-        PipService.start(this) // on the screen now: the service may take the microphone's kind (PipService)
+        BibRing.stop(this, true) // the app is open: the phone is found
+        BibService.start(this) // on the screen now: the service may take the microphone's kind (BibService)
         emit(status()) // back from the settings: the permissions may have changed
-        PipReleases.check(false)
-        if (PipLink.state == "on") PipLink.send("config") // night mode may have been switched on Pip itself
+        BibReleases.check(false)
+        if (BibLink.state == "on") BibLink.send("config") // night mode may have been switched on Bib itself
     }
 
     private fun emit(m: Map<String, Any?>) = main.post { events?.success(m) }
@@ -180,7 +180,7 @@ class MainActivity : FlutterActivity() {
 
     private fun notificationAccess(): Boolean {
         val all = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
-        val me = ComponentName(this, PipNotifications::class.java).flattenToString()
+        val me = ComponentName(this, BibNotifications::class.java).flattenToString()
         return all.split(':').any { it == me }
     }
 
@@ -188,32 +188,32 @@ class MainActivity : FlutterActivity() {
 
     private fun status(): Map<String, Any?> = mapOf(
         "type" to "status",
-        "state" to PipLink.state,
-        "address" to PipLink.address(this),
-        "name" to PipLink.name(this),
+        "state" to BibLink.state,
+        "address" to BibLink.address(this),
+        "name" to BibLink.name(this),
         "bluetooth" to btPermissions().all { granted(it) },
         "notify" to (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)),
         "access" to notificationAccess(),
         "battery" to batteryFree(),
         "mic" to granted(Manifest.permission.RECORD_AUDIO),
-        "askBuilt" to PipAsk.built(),
-        "askReady" to PipAsk.hasKey(this),
-        "input" to PipLink.input,
-        "forward" to PipLink.prefs(this).getBoolean("forward", true),
-        "night" to PipLink.night,
-        "pip" to PipLink.settings,
-        "farReady" to PipFar.code(this).isNotEmpty(),
-        "farFriend" to PipLink.farFriend,
-        "friendName" to PipLink.friendName,
-        "theme" to PipLink.prefs(this).getString("theme", "system"),
-        "farState" to PipFar.state(),
-        "farCapable" to PipLink.farCapable,
-        "pipFinding" to PipLink.pipFinding,
-        "muted" to PipNotifications.muted(this).size,
-        "pipBattery" to PipLink.pipBattery,
-        "pipCharging" to PipLink.pipCharging,
-        "cities" to PipWeather.cities(this),
-        "weatherError" to PipWeather.error(this),
+        "askBuilt" to BibAsk.built(),
+        "askReady" to BibAsk.hasKey(this),
+        "input" to BibLink.input,
+        "forward" to BibLink.prefs(this).getBoolean("forward", true),
+        "night" to BibLink.night,
+        "bib" to BibLink.settings,
+        "farReady" to BibFar.code(this).isNotEmpty(),
+        "farFriend" to BibLink.farFriend,
+        "friendName" to BibLink.friendName,
+        "theme" to BibLink.prefs(this).getString("theme", "system"),
+        "farState" to BibFar.state(),
+        "farCapable" to BibLink.farCapable,
+        "bibFinding" to BibLink.bibFinding,
+        "muted" to BibNotifications.muted(this).size,
+        "bibBattery" to BibLink.bibBattery,
+        "bibCharging" to BibLink.bibCharging,
+        "cities" to BibWeather.cities(this),
+        "weatherError" to BibWeather.error(this),
     )
 
     private fun askPermissions() {
@@ -222,14 +222,14 @@ class MainActivity : FlutterActivity() {
         requestPermissions(want.filter { !granted(it) }.toTypedArray(), 1)
     }
 
-    private fun askMic() { // «Спросить»: Android's recognizer wants it, though the sound comes from Pip
+    private fun askMic() { // «Спросить»: Android's recognizer wants it, though the sound comes from Bib
         if (!granted(Manifest.permission.RECORD_AUDIO)) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
         emit(status())
-        PipService.start(this)
+        BibService.start(this)
     }
 
     @SuppressLint("BatteryLife")

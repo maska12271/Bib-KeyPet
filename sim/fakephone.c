@@ -3,7 +3,7 @@
 #include "phone.h"
 #include "friend.h"
 #include "ask.h"
-#include "pip.h"
+#include "bib.h"
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
@@ -34,7 +34,7 @@ static struct {
     int host;                          /* the fake computer: HOST_* */
     int clicks, rclicks, mx, my, moves, scroll, drags, held; /* what the remote sent it */
     const char *media;                 /* the last media key */
-    bool noinput;                      /* the Android phone has not switched Pip's keys on */
+    bool noinput;                      /* the Android phone has not switched Bib's keys on */
 } fp = {.vol = 0.5f, .last = ""};
 
 static float pos_now(void) { return fp.pos + (fp.playing ? lv_tick_elaps(fp.at) / 1000.0f : 0); }
@@ -86,7 +86,7 @@ static void on_host(int what, int dx, int dy)
 static void bt_query(phone_bt_t *s) /* the Bluetooth page: the pretend phone and computer */
 {
     s->n = 0;
-    snprintf(s->name, sizeof s->name, "Pip");
+    snprintf(s->name, sizeof s->name, "Bib");
     if (fp.link == PHONE_ON) s->peer[s->n++] = (phone_peer_t){.role = fp.app ? PEER_APP : PEER_PHONE, .encrypted = true, .ready = true, .ancs = true};
     if (fp.host == HOST_ON) s->peer[s->n++] = (phone_peer_t){.role = PEER_COMPUTER, .encrypted = true};
 }
@@ -127,7 +127,7 @@ void fake_phone(char kind, int arg)
         phone_link(fp.link, 482913);
         if (fp.link == PHONE_ON) phone_volume(fp.vol), send_track();
     } else if (kind == 'H') {
-        fp.noinput = arg != 0; /* the Android phone has (0) or has not (1) switched Pip's keys on */
+        fp.noinput = arg != 0; /* the Android phone has (0) or has not (1) switched Bib's keys on */
     } else if (fp.link != PHONE_ON) {
         return; /* a phone that is not connected tells us nothing */
     } else if (kind == 'N') {
@@ -143,35 +143,35 @@ void fake_phone(char kind, int arg)
     }
 }
 
-/* ---------- the other Pip ---------- */
+/* ---------- the other Bib ---------- */
 static const uint8_t self_id[3] = {0xB0, 0xBA, 0x01}, biba_id[3] = {0xB1, 0xBA, 0x02};
 static struct {
     bool here;
     int rssi, mood, flags, out, seq, got, got_seq;
     int phase, num, moves, cell, kind, reply, ack; /* its side of a game: 1 inviting, 2 playing, 3 off */
-    int phase2, num2, moves2, cell2, reply2;       /* Pip's, as last heard */
-    float since; /* ms since Pip last listened */
+    int phase2, num2, moves2, cell2, reply2;       /* Bib's, as last heard */
+    float since; /* ms since Bib last listened */
     int far;     /* the phones' relay: 0 none, 1 up, 2 the friend on it too */
     uint8_t far_said[FRIEND_MARKER];
     float far_since;
-    bool old;     /* a Pip from before the keys: none of its own */
-    int pip_key;  /* which parts of Pip's key it has heard */
-} ff = {.mood = PIP_HAPPY, .since = 1e9f}; /* Pip listens at once */
+    bool old;     /* a Bib from before the keys: none of its own */
+    int bib_key;  /* which parts of Bib's key it has heard */
+} ff = {.mood = BIB_HAPPY, .since = 1e9f}; /* Bib listens at once */
 
 static void biba_hears(const uint8_t *ours);
 /* a pretend key exchange, as symmetric as the real one: the secret is both public keys XORed */
-static uint8_t pip_pub[FRIEND_KEY];
+static uint8_t bib_pub[FRIEND_KEY];
 static bool fake_keypair(uint8_t pub[FRIEND_KEY])
 {
-    for (int i = 0; i < FRIEND_KEY; i++) pub[i] = pip_pub[i] = 0x11;
+    for (int i = 0; i < FRIEND_KEY; i++) pub[i] = bib_pub[i] = 0x11;
     return true;
 }
 static bool fake_agree(const uint8_t their[FRIEND_KEY], uint8_t secret[FRIEND_SECRET])
 {
-    for (int i = 0; i < FRIEND_SECRET; i++) secret[i] = pip_pub[i] ^ their[i];
+    for (int i = 0; i < FRIEND_SECRET; i++) secret[i] = bib_pub[i] ^ their[i];
     return true;
 }
-static void biba_far_hears(const uint8_t *ours) /* Pip's marker, through the phones */
+static void biba_far_hears(const uint8_t *ours) /* Bib's marker, through the phones */
 {
     if (ff.far == 2) biba_hears(ours);
 }
@@ -183,16 +183,16 @@ void fake_friend(char kind, const char *arg)
     if (kind == 'b') ff.here = *arg != 0, ff.rssi = atoi(arg);
     else if (kind == 'e') ff.out = atoi(arg), ff.seq = ff.seq % 15 + 1;
     else if (kind == 'i') ff.flags = atoi(arg) ? ff.flags | FRIEND_F_PETTED : ff.flags & ~FRIEND_F_PETTED;
-    else if (kind == 'j' && pip_find_mood(arg) >= 0) ff.mood = pip_find_mood(arg);
+    else if (kind == 'j' && bib_find_mood(arg) >= 0) ff.mood = bib_find_mood(arg);
     else if (kind == 'c') ff.flags |= FRIEND_F_MEETING, ff.old = !strcmp(arg, "old");
     else if (kind == 'z') friend_pair(biba_id, "Biba");
     else if (kind == 'y') ff.far = atoi(arg), ff.far_said[0] = 0, friend_on_far(biba_far_hears), friend_far(ff.far > 0, ff.far == 2);
-    else if (kind == 'q') { /* a game: i it asks, a it takes Pip's invitation, d says no or leaves, m<cell> moves */
+    else if (kind == 'q') { /* a game: i it asks, a it takes Bib's invitation, d says no or leaves, m<cell> moves */
         if (*arg == 'i') ff.phase = 1, ff.num = ff.num % 15 + 1, ff.moves = ff.cell = ff.reply = ff.ack = 0, ff.kind = atoi(arg + 1);
         else if (*arg == 'a') ff.phase = 2, ff.num = ff.num2, ff.moves = ff.cell = ff.reply = ff.ack = 0;
         else if (*arg == 'd') ff.phase = 3, ff.num = ff.num2 ? ff.num2 : ff.num;
         else if (*arg == 'm') ff.moves = (ff.moves + 1) & 15, ff.cell = atoi(arg + 1);
-        else if (*arg == 'r') ff.reply = atoi(arg + 1); /* its answer to Pip's newest move (a shot: 1 miss 2 hit 3 sunk) */
+        else if (*arg == 'r') ff.reply = atoi(arg + 1); /* its answer to Bib's newest move (a shot: 1 miss 2 hit 3 sunk) */
     }
 }
 
@@ -201,7 +201,7 @@ static void biba_marker(uint8_t m[FRIEND_MARKER])
     const uint8_t plain[FRIEND_MARKER] = {'p', biba_id[0], biba_id[1], biba_id[2], (uint8_t)ff.mood, (uint8_t)ff.flags,
                                           (uint8_t)(ff.out ? ff.seq << 4 | ff.out : 0), (uint8_t)(ff.got_seq << 4)};
     memcpy(m, plain, sizeof plain);
-    if (ff.phase == 1 && ff.phase2 == 2 && ff.num2 == ff.num) ff.phase = 2; /* Pip took its invitation */
+    if (ff.phase == 1 && ff.phase2 == 2 && ff.num2 == ff.num) ff.phase = 2; /* Bib took its invitation */
     if (ff.phase) {
         m[0] = 'g', m[4] = (uint8_t)(ff.phase << 4 | ff.num), m[5] = (uint8_t)(ff.moves << 4 | ff.reply);
         m[6] = (uint8_t)(ff.kind << 4 | ff.ack), m[7] = (uint8_t)ff.cell;
@@ -213,8 +213,8 @@ static void biba_hears(const uint8_t *ours)
     if (ours[0] == 'g') {
         int was = ff.moves2;
         ff.phase2 = ours[4] >> 4, ff.num2 = ours[4] & 15, ff.moves2 = ours[5] >> 4, ff.reply2 = ours[5] & 15, ff.cell2 = ours[7];
-        if (ff.phase == 1 && ff.phase2 != 2) ff.kind = ours[6] >> 4; /* Pip's invitation names the game */
-        if (ff.moves2 != was && ff.phase == 2) ff.ack = ff.moves2, ff.reply = 0; /* it takes each of Pip's moves at once */
+        if (ff.phase == 1 && ff.phase2 != 2) ff.kind = ours[6] >> 4; /* Bib's invitation names the game */
+        if (ff.moves2 != was && ff.phase == 2) ff.ack = ff.moves2, ff.reply = 0; /* it takes each of Bib's moves at once */
         if (ff.phase == 1 && ff.phase2 == 2 && ff.num2 == ff.num) ff.phase = 2;
         if (ff.phase == 1 && ff.phase2 == 3 && ff.num2 == ff.num) ff.phase = 0; /* turned down */
         if (ff.phase == 1 && ff.phase2 == 1) ff.phase = 2, ff.num = ff.num2; /* both asked: Biba's id is the higher */
@@ -246,7 +246,7 @@ void fake_friend_tick(float dt)
     friend_self(self_id);
     biba_far_tick(dt);
     friend_listen(&every, &window);
-    if (!phone_bt_on()) every = 0; /* the radio off: Pip hears nothing */
+    if (!phone_bt_on()) every = 0; /* the radio off: Bib hears nothing */
     ff.since += dt * 1000;
     if (!every || ff.since < every) return;
     ff.since = 0;
@@ -261,7 +261,7 @@ void fake_friend_tick(float dt)
             friend_heard(k, FRIEND_AIR, ff.rssi, "Biba");
         }
     uint8_t air[FRIEND_AIR];
-    if (friend_air(air) == FRIEND_AIR) ff.pip_key |= 1 << air[4];
+    if (friend_air(air) == FRIEND_AIR) ff.bib_key |= 1 << air[4];
     if (friend_marker(ours) == FRIEND_MARKER) biba_hears(ours);
     else ff.phase2 = 0;
 }
@@ -269,7 +269,7 @@ void fake_friend_tick(float dt)
 const char *fake_friend_report(void)
 {
     static char r[48];
-    snprintf(r, sizeof r, "peer=%d pg=%d.%d.%d.%d pk=%d", ff.got, ff.phase2, ff.moves2, ff.cell2, ff.reply2, ff.pip_key);
+    snprintf(r, sizeof r, "peer=%d pg=%d.%d.%d.%d pk=%d", ff.got, ff.phase2, ff.moves2, ff.cell2, ff.reply2, ff.bib_key);
     return r;
 }
 
@@ -296,7 +296,7 @@ static void fake_heard(lv_timer_t *t)
 {
     (void)t;
     if (fv.mode != 2) ask_line("think");
-    ask_line("heard привет, Пип, какая завтра погода");
+    ask_line("heard привет, Биб, какая завтра погода");
     if (fv.mode != 2 && fv.mode != 6) fake_later(fake_answer, 2000);
 }
 

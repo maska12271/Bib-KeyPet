@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.os.Handler
 import android.os.Looper
@@ -8,11 +8,11 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 
 /**
- * A firmware update for Pip over the link (firmware/main/ota.c): the picked file is checked to be Pip's, announced with
+ * A firmware update for Bib over the link (firmware/main/ota.c): the picked file is checked to be Bib's, announced with
  * its size and SHA-256, then sent as [offset][bytes] packets on the update characteristic, never more than a window
- * ahead of what Pip has said it has. Pip checks it all, writes it and restarts.
+ * ahead of what Bib has said it has. Bib checks it all, writes it and restarts.
  */
-object PipUpdate {
+object BibUpdate {
     private const val WINDOW = 24 * 1024
     private val main = Handler(Looper.getMainLooper())
 
@@ -22,15 +22,15 @@ object PipUpdate {
         private set
     private var sent = 0
     private var acked = 0
-    private var percent = 0 // sent to Pip
-    private var installed = 0 // written by Pip
+    private var percent = 0 // sent to Bib
+    private var installed = 0 // written by Bib
     private var note = ""
-    private var heard = 0L // the last time Pip answered
-    var pipVersion: String? = null // "1.2.0 · 1a2b3c4d", from "@O info"
+    private var heard = 0L // the last time Bib answered
+    var bibVersion: String? = null // "1.2.0 · 1a2b3c4d", from "@O info"
     var onChange: (() -> Unit)? = null
 
     fun state(): Map<String, Any?> = mapOf(
-        "type" to "update", "stage" to stage, "percent" to percent, "install" to installed, "note" to note, "file" to fileVersion, "pip" to pipVersion,
+        "type" to "update", "stage" to stage, "percent" to percent, "install" to installed, "note" to note, "file" to fileVersion, "bib" to bibVersion,
     )
 
     private fun set(s: String, why: String = note) {
@@ -39,13 +39,13 @@ object PipUpdate {
         main.post { onChange?.invoke() }
     }
 
-    /** The picked file: only Pip's firmware is taken. */
+    /** The picked file: only Bib's firmware is taken. */
     @Synchronized
     fun load(bytes: ByteArray) {
         data = null
         fileVersion = describe(bytes)
         if (fileVersion == null) {
-            set("error", "Это не прошивка Пипа (нужен файл keypet.bin)")
+            set("error", "Это не прошивка Биба (нужен файл keypet.bin)")
             return
         }
         data = bytes
@@ -66,57 +66,57 @@ object PipUpdate {
 
     fun start() {
         val d = data ?: return
-        if (PipReleases.appUpdating()) { set("error", "Сначала дождись обновления приложения"); return }
-        if (PipLink.state != "on") { set("error", "Брелок не на связи"); return }
-        if (!PipLink.canUpdate()) { set("error", "Этот Пип пока обновляется только по кабелю"); return }
+        if (BibReleases.appUpdating()) { set("error", "Сначала дождись обновления приложения"); return }
+        if (BibLink.state != "on") { set("error", "Брелок не на связи"); return }
+        if (!BibLink.canUpdate()) { set("error", "Этот Биб пока обновляется только по кабелю"); return }
         synchronized(this) { sent = 0; acked = 0; percent = 0; installed = 0 }
         heard = SystemClock.elapsedRealtime()
         val sha = MessageDigest.getInstance("SHA-256").digest(d).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         set("starting", "")
-        PipLink.fast(true)
-        PipLink.send("ota begin ${d.size} $sha")
+        BibLink.fast(true)
+        BibLink.send("ota begin ${d.size} $sha")
         main.removeCallbacks(watch)
         main.postDelayed(watch, 1000)
     }
 
     fun cancel() {
-        if (stage == "starting" || stage == "sending") PipLink.send("ota abort")
+        if (stage == "starting" || stage == "sending") BibLink.send("ota abort")
         finish("picked", "Отменено")
     }
 
     private fun finish(s: String, why: String) {
         main.removeCallbacks(watch)
-        PipLink.fast(false)
+        BibLink.fast(false)
         set(s, why)
     }
 
     fun busy() = stage == "starting" || stage == "sending" || stage == "installing"
 
     fun linkLost() {
-        pipVersion = null // whose it was: unknown until a Pip says so again
+        bibVersion = null // whose it was: unknown until a Bib says so again
         main.post { onChange?.invoke() }
         if (stage == "starting" || stage == "sending") finish("error", "Связь прервалась: попробуй ещё раз")
-        else if (stage == "installing") finish("done", "Пип перезагружается")
+        else if (stage == "installing") finish("done", "Биб перезагружается")
     }
 
     private val watch = object : Runnable { // a stalled window is sent again; silence ends it
         override fun run() {
             if (stage != "starting" && stage != "sending" && stage != "installing") return
             val quiet = SystemClock.elapsedRealtime() - heard
-            if (quiet > 30_000) { finish("error", "Пип не отвечает"); return }
+            if (quiet > 30_000) { finish("error", "Биб не отвечает"); return }
             if (stage == "sending" && quiet > 3000) {
-                synchronized(this@PipUpdate) { sent = acked }
-                PipLink.kick()
+                synchronized(this@BibUpdate) { sent = acked }
+                BibLink.kick()
             }
             main.postDelayed(this, 1000)
         }
     }
 
-    /** "@O …" from Pip. */
+    /** "@O …" from Bib. */
     fun onLine(p: List<String>) {
         if (p.size < 2) return
         if (p[1] == "info") {
-            pipVersion = p.drop(2).joinToString(" · ")
+            bibVersion = p.drop(2).joinToString(" · ")
             main.post { onChange?.invoke() }
             return
         }
@@ -124,17 +124,17 @@ object PipUpdate {
         heard = SystemClock.elapsedRealtime()
         val n = p.getOrNull(2)?.toIntOrNull() ?: 0
         when (p[1]) {
-            "ready" -> { set("sending", ""); PipLink.kick() }
-            "ack" -> { synchronized(this) { if (n > acked) acked = n }; report(n); PipLink.kick() }
-            "resend" -> { synchronized(this) { sent = n; acked = n }; PipLink.kick() }
+            "ready" -> { set("sending", ""); BibLink.kick() }
+            "ack" -> { synchronized(this) { if (n > acked) acked = n }; report(n); BibLink.kick() }
+            "resend" -> { synchronized(this) { sent = n; acked = n }; BibLink.kick() }
             "flash" -> { percent = 100; installed = n; set("installing", "") }
-            "done" -> { installed = 100; finish("done", "Готово! Пип перезагружается") }
+            "done" -> { installed = 100; finish("done", "Готово! Биб перезагружается") }
             "error" -> finish("error", when (p.getOrNull(2)) {
                 "battery" -> "Мало заряда: поставь на зарядку"
                 "damaged", "check" -> "Файл дошёл с ошибкой: попробуй ещё раз"
-                "not-pip" -> "Это не прошивка Пипа"
-                "memory" -> "Не хватило памяти: перезагрузи Пипа"
-                "busy" -> "Пип уже обновляется"
+                "not-bib" -> "Это не прошивка Биба"
+                "memory" -> "Не хватило памяти: перезагрузи Биба"
+                "busy" -> "Биб уже обновляется"
                 else -> "Не получилось (${p.getOrNull(2)})"
             })
         }

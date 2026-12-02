@@ -1,12 +1,12 @@
 /* The iPhone link over BLE (NimBLE), with nothing to install on the phone.
-   Pip advertises asking for Apple's notification and media services; the phone pairs once (numeric comparison: the
+   Bib advertises asking for Apple's notification and media services; the phone pairs once (numeric comparison: the
    same 6 digits on both screens) and bonds. Then, as a GATT client of the phone:
      ANCS  notifications and incoming calls -> phone_note / phone_call; dismiss, answer, decline go back
      AMS   now playing (title, artist, duration, position, volume) -> phone_track; play/pause, tracks, volume go back
-     CTS   the phone's clock and time zone -> the system clock (Pip's day and the clock app)
-   Pip is also a tiny Bluetooth keyboard with two media keys (HID): iOS lists keyboards in Settings -> Bluetooth
+     CTS   the phone's clock and time zone -> the system clock (Bib's day and the clock app)
+   Bib is also a tiny Bluetooth keyboard with two media keys (HID): iOS lists keyboards in Settings -> Bluetooth
    (a plain BLE device it would not show), and "volume up" is the Camera app's shutter.
-   To a computer Pip is a mouse, page keys and media keys (a second HID service, last in the table so the iPhone's
+   To a computer Bib is a mouse, page keys and media keys (a second HID service, last in the table so the iPhone's
    cached handles stay put): the remote app and the music app. Its report map has the keyboard only for the computer's
    connection; the phone reads a mouse alone, or iOS would hide its on-screen keyboard. Connections: the phone, the debug
    page and a computer; a second one that asks for encryption is the computer, a first one that turns out to have
@@ -234,7 +234,7 @@ static void ams_update(const uint8_t *d, int len) /* entity, attribute, flags, v
 }
 
 /* ---------- commands from the UI (called in the LVGL task) ---------- */
-static bool app_phone; /* the Pip app (Android) on the debug link stands in for the iPhone */
+static bool app_phone; /* the Bib app (Android) on the debug link stands in for the iPhone */
 void ble_app_phone(bool on) { app_phone = on; }
 bool ble_app_here(void) { return app_phone && ble_debug_on(); }
 
@@ -330,9 +330,9 @@ static bool addr_add(uint16_t conn, ble_addr_t *list, int *n, const char *key) /
 
 static bool phone_known(uint16_t conn) { return addr_in(conn, phones, phones_n); }
 
-/* ---------- guests: the Pip app and the web pages ----------
-   Their channel (the debug service) takes only a paired, encrypted link that the owner confirmed on Pip by the code. A
-   guest says so first, on the knock characteristic (no pairing needed for that), so that Pip does not take it for the
+/* ---------- guests: the Bib app and the web pages ----------
+   Their channel (the debug service) takes only a paired, encrypted link that the owner confirmed on Bib by the code. A
+   guest says so first, on the knock characteristic (no pairing needed for that), so that Bib does not take it for the
    iPhone or a computer and leaves the pairing to it. The app's phone is remembered by address: Android may connect to
    it by itself (it lists a HID service), and it must get the mouse-only map, or it would hide its on-screen keyboard. */
 static ble_addr_t guest_addrs[HOSTS_MAX];
@@ -584,7 +584,7 @@ static const struct ble_gatt_svc_def services[] = {
     {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &KNOCK.u,
      .characteristics = (struct ble_gatt_chr_def[]){
          {.uuid = &KNOCK_RX.u, .access_cb = knock_access, .flags = BLE_GATT_CHR_F_WRITE}, {0}}},
-    /* the update's data (ota.c): only the paired link, confirmed on Pip */
+    /* the update's data (ota.c): only the paired link, confirmed on Bib */
     {.type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &OTA.u,
      .characteristics = (struct ble_gatt_chr_def[]){
          {.uuid = &OTA_RX.u, .access_cb = ota_access,
@@ -625,7 +625,7 @@ static void host_remember(uint16_t conn) { addr_add(conn, hosts, &hosts_n, "host
 static void host_take(uint16_t conn)
 {
     host_conn = conn;
-    ESP_LOGI(TAG, "a computer connected: Pip is its remote");
+    ESP_LOGI(TAG, "a computer connected: Bib is its remote");
     host_remember(conn); /* next time it is known at once, before it reads the report map */
     /* 7.5..15 ms between packets: a pointer that keeps up with the hand */
     struct ble_gap_upd_params p = {.itvl_min = 6, .itvl_max = 12, .latency = 0, .supervision_timeout = 400};
@@ -846,8 +846,8 @@ static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     return 0;
 }
 
-/* Android keeps a link at 30..50 ms between wakeups. Ours may wait: 90..120 ms, and with nothing to say Pip skips up
-   to 3 of them. What the phone sends then arrives within half a second; Pip's own lines at the next one. An update
+/* Android keeps a link at 30..50 ms between wakeups. Ours may wait: 90..120 ms, and with nothing to say Bib skips up
+   to 3 of them. What the phone sends then arrives within half a second; Bib's own lines at the next one. An update
    asks the phone for speed itself, and gets this back by the "app" line of the next connection. */
 void ble_relaxed(void)
 {
@@ -861,7 +861,7 @@ void ble_relaxed(void)
    our HID service over that same link), else the iPhone's. */
 static uint16_t keys_to(void) { return ble_app_here() ? dbg_conn : b.connected ? b.conn : BLE_HS_CONN_HANDLE_NONE; }
 
-/* Does the phone listen to our keys? Android does only once "Input device" is switched on for Pip in its Bluetooth
+/* Does the phone listen to our keys? Android does only once "Input device" is switched on for Bib in its Bluetooth
    settings; it then subscribes to the HID report. -1: not asked (an iPhone does it by itself), 0 no, 1 yes. */
 static bool keys_on[8]; /* per connection: subscribed to the HID report */
 int ble_input_ready(void)
@@ -956,7 +956,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         ui(ui_link_off, NULL);
         advertise();
         break;
-    case BLE_GAP_EVENT_DISC: friend_seen(&e->disc); break; /* a short listen for the other Pip (friend.h) */
+    case BLE_GAP_EVENT_DISC: friend_seen(&e->disc); break; /* a short listen for the other Bib (friend.h) */
     case BLE_GAP_EVENT_SUBSCRIBE:
         if (e->subscribe.attr_handle == report_handle && e->subscribe.conn_handle < 8) {
             keys_on[e->subscribe.conn_handle] = e->subscribe.cur_notify;
@@ -1030,7 +1030,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     return 0;
 }
 
-/* As a keyboard (the HID service and the keyboard appearance) named Pip, which iOS lists in Settings -> Bluetooth;
+/* As a keyboard (the HID service and the keyboard appearance) named Bib, which iOS lists in Settings -> Bluetooth;
    the scan response asks for ANCS. */
 /* ---------- the Bluetooth switch and its page (phone.c phone_bt_*): who is on which link, forgetting everyone ---------- */
 static bool up, quiet, off; /* the host started; off the air: asleep in energy saving, or switched off in the settings */
@@ -1073,7 +1073,7 @@ static void bt_act(int what)
 /* The name phones and computers list. At most 18 bytes (18 Latin letters, 9 Cyrillic): the advertising packet holds it
    beside the flags, HID and the appearance, 31 bytes in all. */
 #define BT_NAME_MAX 18
-static char bt_name[BT_NAME_MAX + 1] = "Pip";
+static char bt_name[BT_NAME_MAX + 1] = "Bib";
 const char *ble_name(void) { return bt_name; }
 
 static void name_clean(char *out, const char *in) /* printable, no quotes (it goes into JSON), trimmed, cut whole letters */
@@ -1092,7 +1092,7 @@ static void name_clean(char *out, const char *in) /* printable, no quotes (it go
     }
     while (n > 0 && s[n - 1] == ' ') n--;
     s[n] = 0;
-    strcpy(out, *s ? s : "Pip");
+    strcpy(out, *s ? s : "Bib");
 }
 
 static void advertise(void);
@@ -1107,11 +1107,11 @@ void ble_set_name(const char *name)
     ESP_LOGI(TAG, "Bluetooth name: %s", bt_name);
 }
 
-/* ---------- Boba and Biba (friend.h): our marker in the scan response, the other Pip's heard in short listens ----------
+/* ---------- Boba and Biba (friend.h): our marker in the scan response, the other Bib's heard in short listens ----------
    No link between them: each answers scan requests with its marker, and listens (actively, so it gets the other's scan
    response) for a moment every few seconds, as friend_listen says; nothing at all unless they were introduced, the app
    is looking, and the feature is on. While every connection is taken we advertise without accepting one, so the other
-   Pip still sees us. */
+   Bib still sees us. */
 static uint8_t fmark[FRIEND_AIR]; /* the marker on the air (copied in the LVGL task, read when advertising) */
 static int fmark_n;
 static bool adv_nonconn;
@@ -1252,7 +1252,7 @@ static void on_sync(void)
 {
     ble_hs_id_infer_auto(0, &b.own_addr);
     uint8_t addr[6];
-    if (ble_hs_id_copy_addr(BLE_ADDR_PUBLIC, addr, NULL) == 0) friend_self(addr); /* the low 3 bytes: who this Pip is */
+    if (ble_hs_id_copy_addr(BLE_ADDR_PUBLIC, addr, NULL) == 0) friend_self(addr); /* the low 3 bytes: who this Bib is */
     ble_npl_callout_reset(&listen_co, ble_npl_time_ms_to_ticks32(2000));
     gatt_layout_check();
     advertise();

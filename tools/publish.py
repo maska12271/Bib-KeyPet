@@ -18,7 +18,7 @@ import shutil
 import sys
 import time
 
-REPO = "maska12271/Pip-KeyPet"
+REPO = "maska12271/Bib-KeyPet"
 APK = "app/build/app/outputs/flutter-apk/app-release.apk"
 
 
@@ -49,7 +49,7 @@ def main():
         version = re.search(r'PROJECT_VER "([^"]+)"', read("firmware/CMakeLists.txt")).group(1)
         info = {"version": version, "built": time.strftime("%Y-%m-%d"), "notes": notes("firmware", version), "parts": parts}
         with open("docs/firmware/firmware.js", "w", newline="\n") as f:
-            f.write("/* Pip's firmware for the panel: made by tools/publish.py, do not edit */\nwindow.PIP_FIRMWARE = ")
+            f.write("/* Bib's firmware for the panel: made by tools/publish.py, do not edit */\nwindow.BIB_FIRMWARE = ")
             json.dump(info, f)
             f.write(";\n")
         print("firmware", version)
@@ -62,12 +62,12 @@ def main():
         with open(APK, "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()
         os.makedirs("backup/release", exist_ok=True)
-        shutil.copyfile(APK, "backup/release/pip.apk")
+        shutil.copyfile(APK, "backup/release/bib.apk")
         latest["app"] = {"version": name, "code": int(code), "sha256": sha, "notes": notes("app", name),
-                         "url": f"https://github.com/{REPO}/releases/download/app-{name}/pip.apk"}
+                         "url": f"https://github.com/{REPO}/releases/download/app-{name}/bib.apk"}
         print("app", name, f"(build {code})")
-        print(f'gh release create app-{name} backup/release/pip.apk --repo {REPO} --target main '
-              f'--title "Приложение «Пип» {name}" --notes "Приложение для Android {name}"')
+        print(f'gh release create app-{name} backup/release/bib.apk --repo {REPO} --target main '
+              f'--title "Приложение «Биб» {name}" --notes "Приложение для Android {name}"')
     with open("docs/latest.json", "w", encoding="utf-8", newline="\n") as f:
         json.dump(latest, f, indent=1, ensure_ascii=False)
         f.write("\n")

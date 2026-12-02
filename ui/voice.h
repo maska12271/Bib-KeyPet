@@ -1,4 +1,4 @@
-/* Pip's voice: babbling chirps synthesized on the fly, no samples. Pure C.
+/* Bib's voice: babbling chirps synthesized on the fly, no samples. Pure C.
    The UI calls voice_say(); the audio side pulls PCM with voice_render() from its own task/callback. */
 #pragma once
 #include <stdbool.h>

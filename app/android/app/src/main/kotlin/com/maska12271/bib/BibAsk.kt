@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.content.Context
 import android.os.Handler
@@ -20,18 +20,18 @@ import java.util.Locale
 
 /**
  * «Спросить», step 2: what was understood goes to the Cloudflare Worker (worker/), which holds the Claude key; the answer
- * goes to Pip. The Worker lets in whoever has a key: each keychain carries its own, written at the factory (tools/askkey.py),
- * and the app asks Pip for it ("askkey" -> "@A askkey <key>"), so nothing is typed. To Pip (ui/ask.h): "ask think"
+ * goes to Bib. The Worker lets in whoever has a key: each keychain carries its own, written at the factory (tools/askkey.py),
+ * and the app asks Bib for it ("askkey" -> "@A askkey <key>"), so nothing is typed. To Bib (ui/ask.h): "ask think"
  * (an answer will follow), "ask heard <question>", then "ask part <piece>"... "ask done", or "ask error <why>".
  * The last few exchanges go along for ten minutes, so "and why?" means something; they are kept in memory only.
  */
-object PipAsk {
-    private const val TAG = "PipAsk"
+object BibAsk {
+    private const val TAG = "BibAsk"
 
-    /** The Worker's address (https://pip-ask.<name>.workers.dev): no secret. Empty: no AI, Pip shows the question only. */
+    /** The Worker's address (https://pip-ask.<name>.workers.dev): no secret. Empty: no AI, Bib shows the question only. */
     private const val WORKER = "https://pip-ask.misha12.workers.dev"
 
-    private const val PIECE = 180 // bytes: a line to Pip holds 399 over Bluetooth, 199 over the cable
+    private const val PIECE = 180 // bytes: a line to Bib holds 399 over Bluetooth, 199 over the cable
     private const val REMEMBER_MS = 10 * 60_000L
     private val main = Handler(Looper.getMainLooper())
     private var asked = 0 // only the newest question's answer counts
@@ -43,25 +43,25 @@ object PipAsk {
 
     /** The keychain's own key; a password typed in an older app still works when the keychain has none. */
     private fun key(ctx: Context): String? {
-        val p = PipLink.prefs(ctx)
+        val p = BibLink.prefs(ctx)
         return p.getString("askKey", null)?.takeIf { it.isNotEmpty() } ?: p.getString("askPassword", null)
     }
 
-    /** What Pip says it carries ("-": nothing). */
+    /** What Bib says it carries ("-": nothing). */
     fun setKey(ctx: Context, k: String) {
-        PipLink.prefs(ctx).edit().putString("askKey", if (k == "-") "" else k).apply()
+        BibLink.prefs(ctx).edit().putString("askKey", if (k == "-") "" else k).apply()
     }
 
     /** A new recording is coming: an answer still on its way is for nobody. */
     fun forget() { asked++ }
 
-    /** On the main thread: the whole question as understood, and the cut of it that Pip shows. */
+    /** On the main thread: the whole question as understood, and the cut of it that Bib shows. */
     fun heard(ctx: Context, question: String, shown: String) {
-        if (!built()) return PipLink.send("ask heard $shown")
-        PipLink.send("ask think")
-        PipLink.send("ask heard $shown")
+        if (!built()) return BibLink.send("ask heard $shown")
+        BibLink.send("ask think")
+        BibLink.send("ask heard $shown")
         val key = key(ctx)
-        if (key.isNullOrEmpty()) return PipLink.send("ask error у этого брелока нет ключа для ответов")
+        if (key.isNullOrEmpty()) return BibLink.send("ask error у этого брелока нет ключа для ответов")
         if (SystemClock.elapsedRealtime() - talkedAt > REMEMBER_MS) history.clear()
         val body = JSONObject()
             .put("text", question)
@@ -73,30 +73,30 @@ object PipAsk {
             main.post {
                 if (mine != asked) return@post
                 if (answer == null) {
-                    PipLink.send("ask error $why")
+                    BibLink.send("ask error $why")
                     return@post
                 }
                 history.add(question to answer)
                 while (history.size > 3) history.removeAt(0)
                 talkedAt = SystemClock.elapsedRealtime()
-                pieces(answer).forEach { PipLink.send("ask part $it") }
-                PipLink.send("ask done")
+                pieces(answer).forEach { BibLink.send("ask part $it") }
+                BibLink.send("ask done")
             }
         }.start()
     }
 
-    /** The answer, or null and why not, in words for Pip's screen. */
+    /** The answer, or null and why not, in words for Bib's screen. */
     private fun post(key: String, body: String): Pair<String?, String> {
         var c: HttpURLConnection? = null
         return try {
             c = URL("$WORKER/ask").openConnection() as HttpURLConnection
             c.requestMethod = "POST"
             c.connectTimeout = 8_000
-            c.readTimeout = 28_000 // Pip itself gives up at 40 s
+            c.readTimeout = 28_000 // Bib itself gives up at 40 s
             c.doOutput = true
             c.setRequestProperty("Authorization", "Bearer $key")
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            c.setRequestProperty("User-Agent", "PipApp")
+            c.setRequestProperty("User-Agent", "BibApp")
             c.outputStream.use { it.write(body.toByteArray()) }
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -127,7 +127,7 @@ object PipAsk {
         else -> "ошибка сервера ($code)"
     }
 
-    /** Cut into lines Pip can take, never inside a letter; the spaces stay, Pip puts the pieces back end to end. */
+    /** Cut into lines Bib can take, never inside a letter; the spaces stay, Bib puts the pieces back end to end. */
     private fun pieces(s: String): List<String> {
         val out = ArrayList<String>()
         val piece = StringBuilder()

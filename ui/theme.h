@@ -1,4 +1,4 @@
-/* The look of the menu and the apps, «Приборка» (Pip's face has its own). */
+/* The look of the menu and the apps, «Приборка» (Bib's face has its own). */
 #pragma once
 #include "lvgl.h"
 #include <stdbool.h>

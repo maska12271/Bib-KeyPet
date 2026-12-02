@@ -1,7 +1,7 @@
 """«Спросить» without a password: every keychain carries its own key, written into it at the factory.
    The key is "k1.<id>.<tag>": the id is the keychain's own address, the tag is made from a master secret that only the
    Worker (PIP_MASTER) and this computer know, so the Worker needs no list of keychains (worker/src/ask.js whoseKey).
-   The app asks Pip for the key over Bluetooth: nobody types anything.
+   The app asks Bib for the key over Bluetooth: nobody types anything.
 
    python tools/askkey.py new                make a master secret: put it in the Worker (wrangler secret put PIP_MASTER)
                                              and keep a copy in backup/ask-master.txt (that folder is not in the repository)
@@ -47,7 +47,7 @@ def board_id(port):
 
 
 def talk(port, line):
-    """One command to Pip over the cable and the "@A askkey ..." answer. The port is opened with the lines low: a board
+    """One command to Bib over the cable and the "@A askkey ..." answer. The port is opened with the lines low: a board
     reset by it would start over."""
     import serial
     s = serial.Serial()
@@ -64,7 +64,7 @@ def talk(port, line):
             m = re.search(rb"@A askkey (\S+)", buf)
             if m:
                 return m.group(1).decode()
-        sys.exit("Pip did not answer: an older firmware (it needs 1.13.0 or newer), or the debug page holds the port")
+        sys.exit("Bib did not answer: an older firmware (it needs 1.13.0 or newer), or the debug page holds the port")
     finally:
         s.close()
 

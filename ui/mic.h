@@ -1,4 +1,4 @@
-/* The microphone: a sound level meter in dB and "someone is blowing on Pip". Pure C, no platform code:
+/* The microphone: a sound level meter in dB and "someone is blowing on Bib". Pure C, no platform code:
    the host feeds it samples (firmware: the ES7210; simulator: made-up noise). */
 #pragma once
 #include <stdbool.h>

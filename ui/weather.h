@@ -1,4 +1,4 @@
-/* The forecast the phone sends (the Pip app), kept for the next day, and the «Погода» app that shows it.
+/* The forecast the phone sends (the Bib app), kept for the next day, and the «Погода» app that shows it.
    One line (all times are the phone's local time, temperatures in whole °C, codes are WMO weather codes):
      <fetched, local seconds> <now_t> <now_code> <min> <max> <code> <rain%> <min1> <max1> <code1> <rain1%>
      <hours "h,t,code;h,t,code;..." or "-"> <city, may have spaces>

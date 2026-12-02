@@ -9,19 +9,19 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- the weather and new versions -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- «Спросить»: Android's speech recognizer asks for it; the sound itself comes from Pip's microphone -->
+    <!-- «Спросить»: Android's speech recognizer asks for it; the sound itself comes from Bib's microphone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- the link kept with the app closed, and again after a restart -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
-    <!-- «Спросить» with the app closed: see PipService -->
+    <!-- «Спросить» with the app closed: see BibService -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>
     <application
-        android:label="Пип"
+        android:label="Биб"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -46,8 +46,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <service android:name=".PipService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone"/>
-        <service android:name=".PipNotifications" android:exported="true" android:label="Пип"
+        <service android:name=".BibService" android:exported="false" android:foregroundServiceType="connectedDevice|microphone"/>
+        <service android:name=".BibNotifications" android:exported="true" android:label="Биб"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>
@@ -73,7 +73,7 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
-        <!-- the apps to choose whose notifications reach Pip -->
+        <!-- the apps to choose whose notifications reach Bib -->
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>

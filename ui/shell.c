@@ -3,7 +3,7 @@
 #define APPS_MAX 32 /* apps[] may hold this many */
 #include "doodle.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "theme.h"
 #include "voice.h"
 #include <math.h>
@@ -16,7 +16,7 @@
 #define ROW_X 96           /* list: where the rows start */
 
 static struct {
-    lv_obj_t *pip_scr, *menu_scr, *app_scr;
+    lv_obj_t *bib_scr, *menu_scr, *app_scr;
     lv_obj_t *rows[APPS_MAX], *marker;
     lv_obj_t *bat, *bat_fill, *bat_text; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
@@ -30,7 +30,7 @@ static struct {
     int tick_row; /* the wheel clicks each time a new row reaches the middle */
     lv_draw_buf_t *sprites[ICON_COUNT];
     int open;  /* app index, -1 = none */
-    int came, next_came; /* PIP_SWIPE_* that brought the open app from Pip's face (0: from the menu); next: for open_app */
+    int came, next_came; /* BIB_SWIPE_* that brought the open app from Bib's face (0: from the menu); next: for open_app */
     /* the wheel */
     float pos, drag_from, anim_from, anim_to, vy;
     /* input */
@@ -79,7 +79,7 @@ static void bo_fill_exec(void *o, int32_t v) { lv_obj_set_width(o, v); }
 static void bo_show(bool charging, int pct)
 {
     bo_hide();
-    pip_wake();
+    bib_wake();
     uint32_t col = charging ? 0x30D158 : pct <= 10 ? 0xFF453A : 0xFF9F0A;
     lv_obj_t *o = bo.o = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
@@ -135,7 +135,7 @@ void shell_battery(int percent, bool charging)
 {
     bool first = bat.pct < 0, plugged = !first && percent >= 0 && charging && !bat.charging;
     bool changed = percent != bat.pct || charging != bat.charging;
-    bat.pct = percent, bat.charging = charging, pip_battery(percent, charging);
+    bat.pct = percent, bat.charging = charging, bib_battery(percent, charging);
     if (changed) bat_show();
     if (percent < 0) return;
     /* the warnings, once each on the way down; charging, or at power-on, only the next step down is still to come */
@@ -167,7 +167,7 @@ const char *shell_where(void)
     const char *over = phone_where(); /* a call, the pairing or a banner on top */
     if (over) return over;
     lv_obj_t *a = lv_screen_active();
-    return a == sh.pip_scr ? "pip" : a == sh.menu_scr ? "menu" : sh.open >= 0 ? apps[sh.open].id : "?";
+    return a == sh.bib_scr ? "bib" : a == sh.menu_scr ? "menu" : sh.open >= 0 ? apps[sh.open].id : "?";
 }
 
 static void open_app(int i);
@@ -380,7 +380,7 @@ static void list_input(lv_event_code_t code, lv_point_t p)
             else shell_home();
             return;
         }
-        if (dx > 90 && abs(dy) < dx) { /* swipe right: out of a group, or back to Pip */
+        if (dx > 90 && abs(dy) < dx) { /* swipe right: out of a group, or back to Bib */
             if (sh.group) group_leave();
             else snap_to((float)list_middle()), shell_home();
             return;
@@ -474,7 +474,7 @@ static void app_gesture(lv_event_t *e)
     if (apps[sh.open].gesture && apps[sh.open].gesture((int)d)) return; /* a page inside the app goes back first */
     if (apps[sh.open].panel) { if (d == LV_DIR_TOP) shell_home(); return; } /* pushed back up */
     /* a page flicked in from the side goes back the way it came, unless it takes sideways swipes itself */
-    if (((sh.came == PIP_SWIPE_RIGHT && d == LV_DIR_LEFT) || (sh.came == PIP_SWIPE_LEFT && d == LV_DIR_RIGHT)) && !apps[sh.open].horizontal) {
+    if (((sh.came == BIB_SWIPE_RIGHT && d == LV_DIR_LEFT) || (sh.came == BIB_SWIPE_LEFT && d == LV_DIR_RIGHT)) && !apps[sh.open].horizontal) {
         shell_home();
         return;
     }
@@ -509,10 +509,10 @@ static void open_app(int i)
     lv_obj_set_style_text_color(sh.app_scr, lv_color_hex(th->text), 0);
     lv_obj_add_event_cb(sh.app_scr, app_gesture, LV_EVENT_GESTURE, NULL);
     apps[i].open(sh.app_scr);
-    /* a page flicked in from Pip's face follows the finger; from the menu it fades in */
-    lv_screen_load_anim_t anim = apps[i].panel || came == PIP_SWIPE_DOWN ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM
-                                 : came == PIP_SWIPE_RIGHT              ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
-                                 : came == PIP_SWIPE_LEFT               ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
+    /* a page flicked in from Bib's face follows the finger; from the menu it fades in */
+    lv_screen_load_anim_t anim = apps[i].panel || came == BIB_SWIPE_DOWN ? LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM
+                                 : came == BIB_SWIPE_RIGHT              ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
+                                 : came == BIB_SWIPE_LEFT               ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
                                                                         : LV_SCREEN_LOAD_ANIM_FADE_IN;
     uint32_t ms = anim == LV_SCREEN_LOAD_ANIM_FADE_IN ? 200 : 250;
     if (apps[i].vertical) { lv_screen_load_anim(sh.app_scr, anim, ms, 0, old != NULL); return; } /* no pull-down */
@@ -529,7 +529,7 @@ static void open_app(int i)
 static void back_to_menu(void)
 {
     if (sh.open < 0) return;
-    /* what came from Pip's face, and the pages that are not in the menu (settings, notifications), go back to him */
+    /* what came from Bib's face, and the pages that are not in the menu (settings, notifications), go back to him */
     if (sh.came || (sh.open >= app_count && !apps[sh.open].group)) { shell_home(); return; }
     const char *group = apps[sh.open].group;
     int i = sh.open;
@@ -562,7 +562,7 @@ bool shell_open(const char *id)
     return false;
 }
 
-/* «Найти Пипа» from the phone: a loud song again and again and a blinking screen, so he is heard and seen. A touch or
+/* «Найти Биба» from the phone: a loud song again and again and a blinking screen, so he is heard and seen. A touch or
    any button means he is found (the app is told). */
 static void find_stop(bool found)
 {
@@ -594,7 +594,7 @@ static void find_tapped(lv_event_t *e) { (void)e; find_stop(true); }
 void shell_find(bool on)
 {
     if (!on) { find_stop(false); return; }
-    pip_wake();
+    bib_wake();
     sh.find_ticks = 0;
     if (sh.find) return;
     if (sh.lock) lv_obj_add_flag(sh.lock, LV_OBJ_FLAG_HIDDEN); /* to be found, a touch must reach him */
@@ -616,7 +616,7 @@ void shell_find(bool on)
 bool shell_finding(void) { return sh.find != NULL; }
 
 /* ---------- the pocket lock ----------
-   Over everything on the system layer, see-through: Pip and notifications still show, but no touch and no button does
+   Over everything on the system layer, see-through: Bib and notifications still show, but no touch and no button does
    anything. A touch or a button brings up a circle; holding a finger on it for 1.5 s unlocks. Two separate things are
    needed (a touch to show the circle, then a held press that starts on it), which a pocket hardly manages. */
 #define UNLOCK_MS 1500
@@ -624,7 +624,7 @@ bool shell_finding(void) { return sh.find != NULL; }
 
 static void lock_show(void)
 {
-    pip_seen(); /* lights a dark screen */
+    bib_seen(); /* lights a dark screen */
     sh.lock_idle = 0;
     lv_obj_remove_flag(sh.lock_face, LV_OBJ_FLAG_HIDDEN);
 }
@@ -637,7 +637,7 @@ static void lock_tick(lv_timer_t *t)
     if (lv_obj_has_flag(sh.lock_face, LV_OBJ_FLAG_HIDDEN)) return;
     if (lv_obj_has_state(sh.lock_circle, LV_STATE_PRESSED)) {
         sh.lock_idle = 0, sh.lock_held += 50;
-        pip_seen();
+        bib_seen();
     } else {
         sh.lock_held = 0, sh.lock_idle += 50;
         if (sh.lock_idle >= LOCK_FACE_MS) lv_obj_add_flag(sh.lock_face, LV_OBJ_FLAG_HIDDEN);
@@ -667,11 +667,11 @@ bool shell_locked(void) { return sh.lock != NULL; }
 void shell_lock(bool on)
 {
     if (on == (sh.lock != NULL)) return;
-    pip_lock(on);
+    bib_lock(on);
     if (!on) {
         lv_timer_delete(sh.lock_timer), sh.lock_timer = NULL;
         lv_obj_delete_async(sh.lock), sh.lock = NULL;
-        pip_seen();
+        bib_seen();
         return;
     }
     shell_home(); /* a pocket gets his face, not an app */
@@ -708,7 +708,7 @@ void shell_updating(void)
 {
     if (sh.updating) return;
     sh.updating = true;
-    pip_wake();
+    bib_wake();
     lv_obj_t *o = sh.upd = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, SCR, SCR);
@@ -742,49 +742,49 @@ void shell_updating_end(void)
 
 void shell_home(void)
 {
-    if (lv_screen_active() == sh.pip_scr) return;
+    if (lv_screen_active() == sh.bib_scr) return;
     if (sh.group) group_leave(); /* the menu comes back as the menu */
     bool app = sh.open >= 0;
     /* back the way it came: the settings up, a side page sideways, the menu and its apps down */
     lv_screen_load_anim_t anim = app && apps[sh.open].panel ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
-                                 : sh.came == PIP_SWIPE_RIGHT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
-                                 : sh.came == PIP_SWIPE_LEFT  ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
+                                 : sh.came == BIB_SWIPE_RIGHT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
+                                 : sh.came == BIB_SWIPE_LEFT  ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
                                                               : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM;
     close_app();
-    go(sh.pip_scr, anim, 250, app); /* an app screen is deleted after */
+    go(sh.bib_scr, anim, 250, app); /* an app screen is deleted after */
 }
 
-/* Top (PWR): Pip -> menu -> the app in the middle -> the app's main action (nothing where it has none). Bottom (BOOT):
-   "meet" on Pip, back to Pip from the menu, back to the menu from an app unless the app uses it. */
+/* Top (PWR): Bib -> menu -> the app in the middle -> the app's main action (nothing where it has none). Bottom (BOOT):
+   "meet" on Bib, back to Bib from the menu, back to the menu from an app unless the app uses it. */
 void shell_button(int id)
 {
-    bool dark = !pip_display_on();
-    pip_seen();
+    bool dark = !bib_display_on();
+    bib_seen();
     if (sh.find) { find_stop(true); return; } /* found, whatever the screen did */
     if (sh.lock) { lock_show(); return; }     /* in a pocket the buttons do nothing but ask */
     if (dark) return; /* the press that wakes the screen does nothing else */
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
     if (friend_card_button(id)) return; /* then the friend's invitation to play */
     lv_obj_t *now = lv_screen_active();
-    if (now == sh.pip_scr) {
-        if (id == PIP_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
-        else pip_meet();
+    if (now == sh.bib_scr) {
+        if (id == BIB_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
+        else bib_meet();
     } else if (now == sh.menu_scr) {
-        if (id == PIP_BTN_PWR) open_app(sh.lo + list_middle());
+        if (id == BIB_BTN_PWR) open_app(sh.lo + list_middle());
         else if (sh.group) group_leave(); /* out of the games first */
         else shell_home();
     } else if (sh.open >= 0) {
         /* the top one is an app's main action, never a way out: an app that has none just ignores it */
-        if (!(apps[sh.open].button && apps[sh.open].button(id)) && id != PIP_BTN_PWR) back_to_menu();
+        if (!(apps[sh.open].button && apps[sh.open].button(id)) && id != BIB_BTN_PWR) back_to_menu();
     }
 }
 
 /* like a phone: push up for the apps, pull down for the settings; right brings the notifications, left (the page to
    his right) how he is */
-static void from_pip(int dir)
+static void from_bib(int dir)
 {
-    if (dir == PIP_SWIPE_UP) { show_menu(LV_SCREEN_LOAD_ANIM_MOVE_TOP); return; }
-    const char *id = dir == PIP_SWIPE_DOWN ? "settings" : dir == PIP_SWIPE_RIGHT ? "notify" : "care";
+    if (dir == BIB_SWIPE_UP) { show_menu(LV_SCREEN_LOAD_ANIM_MOVE_TOP); return; }
+    const char *id = dir == BIB_SWIPE_DOWN ? "settings" : dir == BIB_SWIPE_RIGHT ? "notify" : "care";
     sh.next_came = dir;
     shell_open(id);
 }
@@ -793,7 +793,7 @@ void shell_time(int64_t unix_s, int tz_min)
 {
     sh.now = unix_s;
     sh.tz = tz_min;
-    pip_time(unix_s, tz_min);
+    bib_time(unix_s, tz_min);
 }
 
 void shell_button_up(int id)
@@ -805,20 +805,20 @@ void shell_imu(float ax, float ay, float az, float dt)
 {
     bool awake = sh.open >= 0 && apps[sh.open].awake;
     bool playing = friend_game() == FRIEND_GAME_INVITING || friend_game() == FRIEND_GAME_PLAYING; /* waiting for the other one */
-    pip_hold_awake(awake || playing || sh.updating || sh.find);
-    pip_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
-    if (!pip_display_on() && lv_screen_active() != sh.pip_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
-    pip_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
-    pip_imu(ax, ay, az, dt);
+    bib_hold_awake(awake || playing || sh.updating || sh.find);
+    bib_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
+    if (!bib_display_on() && lv_screen_active() != sh.bib_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
+    bib_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
+    bib_imu(ax, ay, az, dt);
     if (sh.open >= 0 && apps[sh.open].imu) apps[sh.open].imu(ax, ay, az, dt);
 }
 
 void shell_create(void)
 {
     LV_ASSERT_MSG(app_total <= APPS_MAX, "more apps than the menu holds: raise APPS_MAX");
-    sh.pip_scr = lv_screen_active();
-    pip_create(sh.pip_scr);
-    pip_on_swipe(from_pip);
+    sh.bib_scr = lv_screen_active();
+    bib_create(sh.bib_scr);
+    bib_on_swipe(from_bib);
 
     sh.menu_scr = lv_obj_create(NULL);
     lv_obj_remove_flag(sh.menu_scr, LV_OBJ_FLAG_SCROLLABLE);

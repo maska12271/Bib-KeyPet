@@ -21,8 +21,8 @@ enum {
     PHONE_PAIR_CANCEL,
     PHONE_FIND_PHONE,   /* only the Android app can: ring the phone */
     PHONE_FIND_STOP,
-    PHONE_FOUND,        /* Pip itself was found: the app's «Найти» is over */
-    PHONE_LIST_DONE,    /* «Список»: ticked, unticked on Pip (uid: the item) */
+    PHONE_FOUND,        /* Bib itself was found: the app's «Найти» is over */
+    PHONE_LIST_DONE,    /* «Список»: ticked, unticked on Bib (uid: the item) */
     PHONE_LIST_UNDONE,
     PHONE_CMD_COUNT
 };
@@ -62,9 +62,9 @@ const char *phone_find_state(void); /* "idle", "calling", "ringing" or "noapp" *
 void phone_camera_open(lv_obj_t *scr);
 void phone_camera_close(void);
 bool phone_camera_button(int id);
-void phone_on_input(int (*ready)(void)); /* host: does the phone listen to Pip's keys (the shutter): 1 yes, 0 not yet, -1 not asked */
+void phone_on_input(int (*ready)(void)); /* host: does the phone listen to Bib's keys (the shutter): 1 yes, 0 not yet, -1 not asked */
 
-/* ---------- a computer: Pip as a touchpad ----------
+/* ---------- a computer: Bib as a touchpad ----------
    The firmware is a second HID service to it (mouse, keys, media keys): a finger moves the pointer and scrolls, the top
    button is the right click. */
 enum { HOST_OFF, HOST_PAIRING, HOST_ON };
@@ -89,7 +89,7 @@ typedef struct {
     int role;
     bool encrypted, ready, ancs; /* ready, ancs: the iPhone's services looked up, and it lets notifications through */
 } phone_peer_t;
-typedef struct { int n; char name[20]; phone_peer_t peer[5]; } phone_bt_t; /* name: what Pip is listed as */
+typedef struct { int n; char name[20]; phone_peer_t peer[5]; } phone_bt_t; /* name: what Bib is listed as */
 enum { BT_FORGET_ALL, BT_ON, BT_OFF };
 void phone_on_bt(void (*query)(phone_bt_t *out), void (*act)(int what));
 void phone_set_bt(bool on); /* the host is told through act(); keeping it is the caller's (apps_save) */

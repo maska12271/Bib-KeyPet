@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.content.ComponentName
 import android.content.Context
@@ -14,12 +14,12 @@ import android.os.SystemClock
 import android.provider.Settings
 
 /**
- * What plays on the phone, for Pip's music screen: the track, its length and place, playing or not, and the volume
+ * What plays on the phone, for Bib's music screen: the track, its length and place, playing or not, and the volume
  * ("track <dur s> <pos s> <0|1> title|artist", "track none", "mvol <0..100>"). Read from the phone's media sessions,
- * which Android shows to a notification listener (the access the app already has). Pip's buttons drive the same
+ * which Android shows to a notification listener (the access the app already has). Bib's buttons drive the same
  * session (play, pause, next, previous); the volume is the phone's music volume.
  */
-object PipMedia {
+object BibMedia {
     private val main = Handler(Looper.getMainLooper())
     private var ctx: Context? = null
     private var sessions: MediaSessionManager? = null
@@ -45,7 +45,7 @@ object PipMedia {
         if (sessions != null) return
         ctx = c
         val m = c.getSystemService(MediaSessionManager::class.java)
-        val me = ComponentName(c, PipNotifications::class.java)
+        val me = ComponentName(c, BibNotifications::class.java)
         try {
             m.addOnActiveSessionsChangedListener(changed, me, main)
         } catch (_: SecurityException) {
@@ -65,7 +65,7 @@ object PipMedia {
         sessions = null
     }
 
-    /** The link came up: tell Pip everything again. */
+    /** The link came up: tell Bib everything again. */
     fun sendNow() = main.post {
         sent = ""
         sentVol = -1
@@ -77,7 +77,7 @@ object PipMedia {
     private fun pick() {
         val c = ctx ?: return
         val list = try {
-            sessions?.getActiveSessions(ComponentName(c, PipNotifications::class.java)) ?: emptyList()
+            sessions?.getActiveSessions(ComponentName(c, BibNotifications::class.java)) ?: emptyList()
         } catch (_: SecurityException) {
             emptyList()
         }
@@ -91,7 +91,7 @@ object PipMedia {
     }
 
     private fun send() {
-        if (PipLink.state != "on") return
+        if (BibLink.state != "on") return
         val mc = controller
         val md = mc?.metadata
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
@@ -107,21 +107,21 @@ object PipMedia {
         }
         if (line == sent) return
         sent = line
-        PipLink.send(line)
+        BibLink.send(line)
     }
 
     private fun sendVolume(force: Boolean) {
         val c = ctx ?: return
-        if (PipLink.state != "on") return
+        if (BibLink.state != "on") return
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val v = am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
         if (v == sentVol && !force) return
         sentVol = v
-        PipLink.send("mvol $v")
+        BibLink.send("mvol $v")
     }
 
-    /** Pip's buttons; false: no session here (the media keys go out instead). */
+    /** Bib's buttons; false: no session here (the media keys go out instead). */
     fun command(what: String): Boolean {
         val tc = controller?.transportControls ?: return false
         when (what) {
@@ -133,7 +133,7 @@ object PipMedia {
         return true
     }
 
-    /** One line, no field separator, within the bytes Pip keeps. */
+    /** One line, no field separator, within the bytes Bib keeps. */
     private fun clean(s: String, maxBytes: Int): String {
         val one = s.replace('|', '/').replace('\n', ' ').trim()
         val out = StringBuilder()

@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -9,11 +9,11 @@ import android.util.Log
 import java.util.concurrent.Executors
 
 /**
- * The friend far away: while Pip is on the link and has a code (the secret the two Pips swapped when introduced), a connection to the broker carries the two Pips'
- * markers (FarWire). Lines to Pip: "far on <friend there 0|1>", "far off", "far <marker>"; from Pip "@A far <marker>".
- * Its state lives on the main thread. Pip's status every 30 s calls `tick`, which also wakes a sleeping phone.
+ * The friend far away: while Bib is on the link and has a code (the secret the two Bibs swapped when introduced), a connection to the broker carries the two Bibs'
+ * markers (FarWire). Lines to Bib: "far on <friend there 0|1>", "far off", "far <marker>"; from Bib "@A far <marker>".
+ * Its state lives on the main thread. Bib's status every 30 s calls `tick`, which also wakes a sleeping phone.
  */
-object PipFar {
+object BibFar {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor() // writes to the broker, in order
     @SuppressLint("StaticFieldLeak") // the application's context
@@ -24,28 +24,28 @@ object PipFar {
     private var told = 0L
     private var pinged = 0L
 
-    fun code(ctx: Context): String = PipLink.prefs(ctx).getString("farCode", "") ?: ""
+    fun code(ctx: Context): String = BibLink.prefs(ctx).getString("farCode", "") ?: ""
 
-    /** "off" (no code, or Pip is not here), "connecting", "on" (the server), "peer" (the friend is there too). */
+    /** "off" (no code, or Bib is not here), "connecting", "on" (the server), "peer" (the friend is there too). */
     fun state(): String = if (wire == null) "off" else if (!up) "connecting" else if (peer) "peer" else "on"
 
     /**
-     * What Pip says it shares with its friend ("" nothing). A friend from before the secret keeps the code typed in
+     * What Bib says it shares with its friend ("" nothing). A friend from before the secret keeps the code typed in
      * then; with no friend any more, there is none.
      */
-    fun fromPip(ctx: Context, said: String, hasFriend: Boolean) {
+    fun fromBib(ctx: Context, said: String, hasFriend: Boolean) {
         val clean = FarWire.clean(said)
         main.post {
             val old = code(ctx)
             val now = if (clean.isNotEmpty()) clean else if (hasFriend) old else ""
             if (now == old) return@post
             stop(true) // what the broker keeps under the old one goes
-            PipLink.prefs(ctx).edit().putString("farCode", now).apply()
+            BibLink.prefs(ctx).edit().putString("farCode", now).apply()
             start()
         }
     }
 
-    /** Pip came onto the link, or left it. */
+    /** Bib came onto the link, or left it. */
     fun link(ctx: Context?, on: Boolean) {
         main.post {
             if (on) {
@@ -63,7 +63,7 @@ object PipFar {
         }
     }
 
-    /** Pip's marker, for the friend. */
+    /** Bib's marker, for the friend. */
     fun marker(m: String) {
         main.post {
             val w = wire ?: return@post
@@ -93,11 +93,11 @@ object PipFar {
 
     private fun tell() {
         told = SystemClock.elapsedRealtime()
-        PipLink.send(if (up) "far on ${if (peer) 1 else 0}" else "far off")
+        BibLink.send(if (up) "far on ${if (peer) 1 else 0}" else "far off")
     }
 
     private fun who(ctx: Context): String {
-        val p = PipLink.prefs(ctx)
+        val p = BibLink.prefs(ctx)
         return p.getString("farWho", null)
             ?: java.util.UUID.randomUUID().toString().take(8).also { p.edit().putString("farWho", it).apply() }
     }
@@ -112,28 +112,28 @@ object PipFar {
             private fun now(f: () -> Unit) { main.post { if (wire === mine) f() } }
             override fun up() = now {
                 up = true
-                PipLink.send("far off") // then on: Pip says where it is again, what it said into a broken link was lost
+                BibLink.send("far off") // then on: Bib says where it is again, what it said into a broken link was lost
                 tell()
-                PipLink.changed()
+                BibLink.changed()
             }
-            override fun peer(there: Boolean) = now { peer = there; tell(); PipLink.changed() }
-            override fun marker(hex: String) = now { PipLink.send("far $hex") }
+            override fun peer(there: Boolean) = now { peer = there; tell(); BibLink.changed() }
+            override fun marker(hex: String) = now { BibLink.send("far $hex") }
         })
         mine = w
         wire = w
         Thread {
-            try { w.run() } catch (e: Exception) { Log.w("PipFar", "the relay: $e") } // no network, the server gone: again soon
+            try { w.run() } catch (e: Exception) { Log.w("BibFar", "the relay: $e") } // no network, the server gone: again soon
             main.post {
                 if (wire !== w) return@post
                 wire = null
                 up = false
                 peer = false
                 tell()
-                PipLink.changed()
+                BibLink.changed()
                 main.postDelayed(again, 10_000)
             }
         }.start()
-        PipLink.changed()
+        BibLink.changed()
     }
 
     private fun stop(forget: Boolean) {
@@ -145,6 +145,6 @@ object PipFar {
         peer = false
         io.execute { w.close(forget) }
         if (was) tell()
-        PipLink.changed()
+        BibLink.changed()
     }
 }

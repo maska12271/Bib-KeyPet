@@ -1,6 +1,6 @@
 # «Спросить»: the Worker
 
-A small Cloudflare Worker between the Pip app and Claude (Haiku 5.5). It holds the API key, so the key is never in the
+A small Cloudflare Worker between the Bib app and Claude (Haiku 5.5). It holds the API key, so the key is never in the
 code or the app, and lets in only a keychain with its own key (or, for a few people, a password).
 
 - `POST /ask` with `Authorization: Bearer <key or password>` and `{"text": "...", "history": [{"q", "a"}], "time": "..."}`
@@ -24,10 +24,10 @@ All in this folder, in PowerShell.
 7. Every keychain carries its own key, so nobody types anything. Make the master secret once:
    `python tools/askkey.py new` (from the repository's folder), keep a copy in `backup/ask-master.txt` (not in the
    repository: lose it and every key made from it is lost), and `npx wrangler secret put PIP_MASTER` with the same text.
-8. Put the address into `WORKER` in `app/android/app/src/main/kotlin/com/maska12271/pip/PipAsk.kt` and build the app.
+8. Put the address into `WORKER` in `app/android/app/src/main/kotlin/com/maska12271/bib/BibAsk.kt` and build the app.
 9. Each keychain, once, with the cable in (firmware 1.13.0 or newer): `python tools/askkey.py write COM10`. It reads the
    board's address, makes `k1.<address>.<tag>`, writes it into the board (it survives updates, also over Bluetooth)
-   and checks it came back. The app asks Pip for the key when they connect. A keychain flashed from the web panel
+   and checks it came back. The app asks Bib for the key when they connect. A keychain flashed from the web panel
    has none until this is done.
 
    For a few people there are still passwords, at least 16 characters: `npx wrangler secret put PIP_PASSWORDS` with

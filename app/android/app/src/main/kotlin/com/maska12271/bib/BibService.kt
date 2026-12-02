@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.Manifest
 import android.app.Notification
@@ -20,19 +20,19 @@ import android.os.Looper
  * Keeps the link while the app is closed: a foreground service (its small notification is what lets Android keep it
  * alive). Started when a keychain is chosen, and again after the phone restarts.
  */
-class PipService : Service() {
+class BibService : Service() {
     companion object {
         private const val CHANNEL = "link"
         private const val ID = 1
 
         fun start(ctx: Context) {
-            if (PipLink.address(ctx) == null) return
-            val i = Intent(ctx, PipService::class.java)
+            if (BibLink.address(ctx) == null) return
+            val i = Intent(ctx, BibService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
 
         fun stop(ctx: Context) {
-            ctx.stopService(Intent(ctx, PipService::class.java))
+            ctx.stopService(Intent(ctx, BibService::class.java))
         }
     }
 
@@ -49,8 +49,8 @@ class PipService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        PipLink.watchers.add(watch)
-        PipLink.connect(this)
+        BibLink.watchers.add(watch)
+        BibLink.connect(this)
         main.removeCallbacks(weather)
         main.post(weather)
         return START_STICKY
@@ -60,7 +60,7 @@ class PipService : Service() {
      * «Спросить» with the app closed: Android lets an app in the background use speech recognition only through a
      * service of the microphone's kind, and gives that only to one started while the app is on the screen. So it is
      * asked for at every start, and done without if refused: after the phone restarts, until the app is opened once.
-     * The phone's own microphone is not recorded: the sound comes from Pip.
+     * The phone's own microphone is not recorded: the sound comes from Bib.
      */
     private fun foreground(n: Notification) {
         val link = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
@@ -78,21 +78,21 @@ class PipService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val weather = object : Runnable { // a fresh forecast about once an hour while linked
         override fun run() {
-            if (PipLink.state == "on") PipWeather.refresh(this@PipService, false)
+            if (BibLink.state == "on") BibWeather.refresh(this@BibService, false)
             main.postDelayed(this, 20 * 60 * 1000L)
         }
     }
 
     override fun onDestroy() {
         main.removeCallbacks(weather)
-        PipLink.watchers.remove(watch)
-        PipLink.disconnect()
+        BibLink.watchers.remove(watch)
+        BibLink.disconnect()
         super.onDestroy()
     }
 
     private fun notification(): Notification {
-        val name = PipLink.name(this) ?: "Пип"
-        val text = when (PipLink.state) {
+        val name = BibLink.name(this) ?: "Биб"
+        val text = when (BibLink.state) {
             "on" -> "$name на связи"
             "connecting" -> "Ищу $name…"
             "pairing" -> "Подтверди код на $name и здесь"
@@ -102,7 +102,7 @@ class PipService : Service() {
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setContentTitle("Пип")
+        return b.setContentTitle("Биб")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(open)
@@ -115,6 +115,6 @@ class PipService : Service() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         // after a restart of the phone, and after the app has updated itself
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) PipService.start(ctx)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) BibService.start(ctx)
     }
 }

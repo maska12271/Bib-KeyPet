@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.app.Notification
 import android.content.Context
@@ -14,21 +14,21 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The phone's notifications to Pip: Android has nothing like the iPhone's ANCS for accessories, so the app reads
+ * The phone's notifications to Bib: Android has nothing like the iPhone's ANCS for accessories, so the app reads
  * them (with the owner's leave: Settings -> notification access) and sends each as a "note" line. Gone here, gone on
- * Pip; marked read on Pip ("@A note_dismiss"), cleared here. Ongoing ones (music, downloads, navigation) and group
- * summaries are left out. Pip's own privacy setting still decides what its screen shows.
+ * Bib; marked read on Bib ("@A note_dismiss"), cleared here. Ongoing ones (music, downloads, navigation) and group
+ * summaries are left out. Bib's own privacy setting still decides what its screen shows.
  */
-class PipNotifications : NotificationListenerService() {
+class BibNotifications : NotificationListenerService() {
     companion object {
-        private var instance: PipNotifications? = null
+        private var instance: BibNotifications? = null
 
-        fun forwarding(svc: NotificationListenerService) = PipLink.prefs(svc).getBoolean("forward", true)
+        fun forwarding(svc: NotificationListenerService) = BibLink.prefs(svc).getBoolean("forward", true)
 
         /** Everything already in the shade, quietly (no banner): when the link comes up. */
         fun sendAll() {
             val s = instance ?: return
-            if (!forwarding(s) || PipLink.state != "on") return
+            if (!forwarding(s) || BibLink.state != "on") return
             try {
                 s.activeNotifications?.sortedBy { it.postTime }?.forEach { s.forward(it, true) }
             } catch (_: SecurityException) {}
@@ -36,30 +36,30 @@ class PipNotifications : NotificationListenerService() {
 
         fun dismiss(uid: Long) {
             val s = instance ?: return
-            val key = PipLink.keyByUid[uid] ?: return
+            val key = BibLink.keyByUid[uid] ?: return
             try { s.cancelNotification(key) } catch (_: SecurityException) {}
         }
 
         fun uid(sbn: StatusBarNotification): Long = sbn.key.hashCode().toLong() and 0xffffffffL
 
         // ---- which apps: all, but the ones switched off ("muted"); "seen" are those that have notified ----
-        private fun set(ctx: Context, key: String): Set<String> = PipLink.prefs(ctx).getStringSet(key, null) ?: emptySet()
+        private fun set(ctx: Context, key: String): Set<String> = BibLink.prefs(ctx).getStringSet(key, null) ?: emptySet()
 
         fun muted(ctx: Context): Set<String> = set(ctx, "muted")
 
         private fun saw(ctx: Context, pkg: String) {
             val seen = set(ctx, "seen")
-            if (pkg !in seen) PipLink.prefs(ctx).edit().putStringSet("seen", seen + pkg).apply()
+            if (pkg !in seen) BibLink.prefs(ctx).edit().putStringSet("seen", seen + pkg).apply()
         }
 
-        /** Off: its notifications leave Pip too. On again: what is in the shade comes back, quietly. */
+        /** Off: its notifications leave Bib too. On again: what is in the shade comes back, quietly. */
         fun setMuted(ctx: Context, pkg: String, off: Boolean) {
             val now = muted(ctx)
-            PipLink.prefs(ctx).edit().putStringSet("muted", if (off) now + pkg else now - pkg).apply()
+            BibLink.prefs(ctx).edit().putStringSet("muted", if (off) now + pkg else now - pkg).apply()
             if (!off) { sendAll(); return }
             try {
                 instance?.activeNotifications?.filter { it.packageName == pkg }?.forEach {
-                    if (PipLink.keyByUid.remove(uid(it)) != null) PipLink.send("notegone ${uid(it)}")
+                    if (BibLink.keyByUid.remove(uid(it)) != null) BibLink.send("notegone ${uid(it)}")
                 }
             } catch (_: SecurityException) {}
         }
@@ -140,22 +140,22 @@ class PipNotifications : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
-        PipMedia.start(this) // the phone's media sessions need this access too
+        BibMedia.start(this) // the phone's media sessions need this access too
         sendAll()
     }
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
-        PipMedia.stop()
+        BibMedia.stop()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (forwarding(this) && PipLink.state == "on") forward(sbn, false)
+        if (forwarding(this) && BibLink.state == "on") forward(sbn, false)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val uid = uid(sbn)
-        if (PipLink.keyByUid.remove(uid) != null) PipLink.send("notegone $uid")
+        if (BibLink.keyByUid.remove(uid) != null) BibLink.send("notegone $uid")
     }
 
     fun forward(sbn: StatusBarNotification, quiet: Boolean) {
@@ -164,20 +164,20 @@ class PipNotifications : NotificationListenerService() {
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0 || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         saw(this, sbn.packageName)
         if (sbn.packageName in muted(this)) return
-        if (PipLink.privacy == 2) return // off on Pip: their words do not leave the phone
+        if (BibLink.privacy == 2) return // off on Bib: their words do not leave the phone
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
         val app = label(this, sbn.packageName)
         val uid = uid(sbn)
-        PipLink.keyByUid[uid] = sbn.key
+        BibLink.keyByUid[uid] = sbn.key
         val at = SimpleDateFormat("HH:mm", Locale.US).format(Date(sbn.postTime))
-        // Pip keeps 23 bytes of the app's name, 47 of the title; the whole line must stay under its 400
-        PipLink.send("note $uid $at ${if (quiet) 1 else 0} ${clean(app, 23)}|${clean(title, 47)}|${clean(text, 280)}")
+        // Bib keeps 23 bytes of the app's name, 47 of the title; the whole line must stay under its 400
+        BibLink.send("note $uid $at ${if (quiet) 1 else 0} ${clean(app, 23)}|${clean(title, 47)}|${clean(text, 280)}")
     }
 
-    /** One line, no field separators, cut to whole characters within the bytes Pip keeps. */
+    /** One line, no field separators, cut to whole characters within the bytes Bib keeps. */
     private fun clean(s: String, maxBytes: Int): String {
         val one = s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').trim()
         val out = StringBuilder()

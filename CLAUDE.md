@@ -4,13 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 KeyPet: firmware for a Waveshare ESP32-S3-Touch-AMOLED-1.75C keychain (466×466 round AMOLED, CO5300 over QSPI,
 CST9217 touch, QMI8658 accelerometer, AXP2101 power, ES8311 speaker, ES7210 mics, 8 MB PSRAM, 32 MB flash).
-The character is **Pip** (white eyes, moods driven by a tamagotchi model), plus a menu of apps and an iPhone link
+The character is **Bib** (white eyes, moods driven by a tamagotchi model), plus a menu of apps and an iPhone link
 over BLE. The owner speaks Russian: UI text, commit messages and replies are in Russian.
+
+**The project was called Pip until 2026-12-02**; everything (code, files, the repo `maska12271/Bib-KeyPet`, the Android id
+`com.maska12271.bib`, `bibsim`, `ui/bib.c`, Russian «Биб») is Bib now. Kept on purpose, because they are live services or other people's:
+the Cloudflare Worker (`pip-ask`, its address in `BibAsk.kt`, its secrets `PIP_MASTER`/`PIP_PASSWORDS`/`PIP_REVOKED`, the HMAC context
+`pip-ask:`; redeploying it under a new name is the owner's step), `backup/pip-app-signing.keystore`, the BLE service UUIDs (ASCII
+"PIPDBGKEYPET" in hex: they are what a paired phone knows), and the upstream link NovikovVisuals/Pip-KeyPet. The panel copies a
+browser's old `pip.*` keys to `bib.*` once and still finds a keychain advertising as "Pip".
 
 ## Three targets, one UI
 
 `ui/` is portable C + LVGL 9.5 and is compiled unchanged into:
-- **headless recorder** `pipsim` (sim/main.c) — deterministic runs to PNG/GIF/MP4, used for every visual check;
+- **headless recorder** `bibsim` (sim/main.c) — deterministic runs to PNG/GIF/MP4, used for every visual check;
 - **web simulator** (sim/wasm.c → sim/web, Emscripten) — interactive, on a 3D model of the keychain;
 - **firmware** (firmware/main, ESP-IDF 5.5) — main.c is the board glue (display port, sensors, power, audio),
   ble.c the iPhone link, debug.c the debug link.
@@ -22,18 +29,18 @@ When adding a `ui/*.c` file, add it to both `sim/CMakeLists.txt` (`set(UI ...)`)
 ## Commands
 
 ```
-cmake -S sim -B build -G Ninja && cmake --build build          # pipsim + face_test/voice_test/pet_test
+cmake -S sim -B build -G Ninja && cmake --build build          # bibsim + face_test/voice_test/pet_test
 python3 sim/check.py                                           # the smoke suite (must stay all "ok")
-./build/pipsim --out out/x.png --secs 1.5 --events "0.3:oclock 0.6:B"   # one scenario; events listed at the top of sim/main.c
-emcmake cmake -S sim -B build-web -G Ninja && cmake --build build-web       # web sim -> sim/web/pip.{js,wasm}
+./build/bibsim --out out/x.png --secs 1.5 --events "0.3:oclock 0.6:B"   # one scenario; events listed at the top of sim/main.c
+emcmake cmake -S sim -B build-web -G Ninja && cmake --build build-web       # web sim -> sim/web/bib.{js,wasm}
 python3 sim/serve.py                                           # web sim on :8466 (also .claude/launch.json "keypet-sim")
 
 firmware/flash.sh [secs]          # idf.py build + flash + print the log for N s (finds /dev/cu.usbmodem* itself)
 python firmware/serlog.py 20 [--reset]   # just the log (needs the IDF env: . ~/esp/esp-idf/export.sh)
-tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or the page's Bluetooth button in Chrome)
+tools/bibdebug.sh                 # debug page http://localhost:8765 (USB, or the page's Bluetooth button in Chrome)
 ```
 
-- A single check is just a pipsim run: the last stdout line is `status: mood=… reaction=… screen=…`;
+- A single check is just a bibsim run: the last stdout line is `status: mood=… reaction=… screen=…`;
   `sim/check.py` is a list of such runs with asserts.
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
@@ -43,49 +50,49 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 ## The panel (what end users get)
 
 `docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), weather for up to three towns (Open-Meteo, the app's line),
-lists (kept in the browser per keychain name, sent only if made there), «Позвать Пипа», forgetting the friend, the update
+lists (kept in the browser per keychain name, sent only if made there), «Позвать Биба», forgetting the friend, the update
 over Bluetooth (the app part of `docs/firmware/firmware.js`, ota.c's protocol), settings (sleep timer,
 brightness, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
 pet, settings, bonds - survives). On a phone it is Bluetooth only (Bluefy on the iPhone, Chrome on Android). iOS keeps one link per device, so a page
 in Bluefy arrives on the iPhone's own link: ble.c leaves it the phone, and the page pings every 20 s (90 s quiet =
-gone, as that link stays up). Works as a plain file (`Pip-Windows.bat` / `Pip-Mac.command` / `Pip-Linux.sh` open it
+gone, as that link stays up). Works as a plain file (`Bib-Windows.bat` / `Bib-Mac.command` / `Bib-Linux.sh` open it
 in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (USB/Bluetooth buttons, or served by
-`tools/pipdebug.py`). Board commands for settings: `btname <name>` (the Bluetooth name, ≤ 18 bytes, NVS `btname`), `power s`,
+`tools/bibdebug.py`). Board commands for settings: `btname <name>` (the Bluetooth name, ≤ 18 bytes, NVS `btname`), `power s`,
 `bright %`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
-The device's own settings (apps.c `qs_*`, a phone-like control centre pulled down from Pip's face, `.panel` in
-`apps[]`, not in the menu) change brightness and volume (NVS `vol`) by sliders, eco, the sleep timer, Pip's voice
-(`PIP_F_VOICE`), do-not-disturb (notification privacy off) and Bluetooth (`phone_set_bt`, NVS `bt`: off, ble.c drops
+The device's own settings (apps.c `qs_*`, a phone-like control centre pulled down from Bib's face, `.panel` in
+`apps[]`, not in the menu) change brightness and volume (NVS `vol`) by sliders, eco, the sleep timer, Bib's voice
+(`BIB_F_VOICE`), do-not-disturb (notification privacy off) and Bluetooth (`phone_set_bt`, NVS `bt`: off, ble.c drops
 every link and neither advertises nor listens, the cable still works; the button held opens the `bt` page);
 it reaches the host through `apps_settings_host()` (main.c, and a pretend one in sim/main.c: `bright= vol= sleep= saves=`
-in the pipsim status). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
+in the bibsim status). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
 night mode's 20 % (`apps_night`, NVS `night`/`nfrom`/`nto`, debug `night 1 23 7`: dim, `voice_mute`, `phone_hush`);
-pipsim prints `bnow= night=`. The shell's battery screens (`bo_show`: low at 20/10/5 %, charging on plug-in) show as
-`screen=lowbat|charging`. `pm` dumps who holds the chip awake. Energy saving (`pip_eco`): ≤20 fps, no tilt in the gaze, no breath/bang listening (main.c closes the mic when `pip_mic_wanted()`
+bibsim prints `bnow= night=`. The shell's battery screens (`bo_show`: low at 20/10/5 %, charging on plug-in) show as
+`screen=lowbat|charging`. `pm` dumps who holds the chip awake. Energy saving (`bib_eco`): ≤20 fps, no tilt in the gaze, no breath/bang listening (main.c closes the mic when `bib_mic_wanted()`
 is false), BLE off the air while the screen sleeps (`ble_quiet`). `bat [clear]` dumps the battery log (`@B`, a row a minute
 in the `storage` partition at 64 KB) — the panel's dev tab saves it as CSV, for measuring what a charge lasts.
 
 ## Architecture worth knowing before editing
 
-**Pip** (`ui/pip.c`): moods are a table of eye shapes + behaviour (`moods[]`); every frame springs chase the
+**Bib** (`ui/bib.c`): moods are a table of eye shapes + behaviour (`moods[]`); every frame springs chase the
 target shape, `face.c` rasterizes the two eyes. Base mood comes from `pet.c` (`pet_mood_why`, first match wins:
 asleep → a rare card (stoned/pinkeye, ~once a month) → the body (battery) → an aftertaste of an event (won, lost,
 fright, notification flood, sulking…) → a need under its line (near-equal needs take turns, a long spell shows the
 urge's other face) → tired night → a situation (just woke, walking, charging) → the day's palette by valence, calmer
 in the evening, weighted, never the same twice running). `pet_settle()` remembers what it showed (palette hysteresis,
-how long an urge has held). Every threshold is a knob in `pet_tune`, named in `pet_knobs[]` (debug `set`, pipsim
+how long an urge has held). Every threshold is a knob in `pet_tune`, named in `pet_knobs[]` (debug `set`, bibsim
 `K<name>=<v>`). Reactions (`react()`) override it for seconds. Touch, IMU (`imu.c`: tilt, shake, face-down, upside
-down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `pip.c`), battery, the phone (`pip_phone`, `pip_note`),
-games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `pip_feature()` switches inputs off.
-Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
+down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `bib.c`), battery, the phone (`bib_phone`, `bib_note`),
+games (`bib_game`), `bib_seen()` and `bib_wake_up()` (power-on intro) feed it. `bib_feature()` switches inputs off.
+Left alone for `bib_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`bib_display_on()`: main.c turns the panel off, bib.c stops drawing, bibsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
-**Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Pip (`pip_on_swipe`,
-`PIP_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications, left the care page «Пип»
-(none of these three is in the menu, nor are the torch and «где телефон», which are buttons on the panel). Pages brought from Pip's face go back to
-him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Pip. `apps[]` in
+**Shell** (`ui/shell.c`): Bib ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Bib (`bib_on_swipe`,
+`BIB_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications, left the care page «Биб»
+(none of these three is in the menu, nor are the torch and «где телефон», which are buttons on the panel). Pages brought from Bib's face go back to
+him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Bib. `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g; the QMI8658's gyroscope is left
 off on the board) while it is open. The maze's physics is plain C in `ui/maze.c`
@@ -96,14 +103,14 @@ List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never 
 text live, it costs ~45 ms a frame on the board.
 
 **Pocket lock** (`shell_lock`, a panel button): a see-through layer on `lv_layer_sys` takes every touch; buttons only
-raise it; a press that starts on its circle and holds 1.5 s opens. `pip_lock`: no wake or keep-alive from motion or
+raise it; a press that starts on its circle and holds 1.5 s opens. `bib_lock`: no wake or keep-alive from motion or
 resting touches, the screen sleeps after 6 s. Not kept across a restart.
 
 **Look** (`ui/theme.c`): one, «Приборка»; `th->…` colours and fonts, `th_*` helpers for the pages (capitals by `th_label`,
 which stops at 92 bytes; `th_text` does not).
 
 **iPhone** (`ui/phone.c` UI model ↔ `firmware/main/ble.c`, `sim/fakephone.c` in the sim): NimBLE peripheral
-advertising as a HID keyboard "Pip"; ANCS notifications/calls, AMS music, CTS time, HID volume-up = camera shutter.
+advertising as a HID keyboard "Bib"; ANCS notifications/calls, AMS music, CTS time, HID volume-up = camera shutter.
 Three connections: the phone, the debug page (whoever writes the debug service within 4 s is the page) and a computer
 (it bonds without ANCS/AMS; known computers' addresses are kept in NVS). The computer gets a second HID service,
 appended last so the iPhone's cached handles stay valid: mouse + keyboard + media keys, but its report map holds the
@@ -112,20 +119,20 @@ touchpad: the finger moves the pointer, a stroke round the rim = wheel (`WHEEL_S
 a tap = click, top button = right click (`HOST_RIGHT`), bottom = back. The music app sends media keys to the computer when one is connected
 (a tap switches to the iPhone). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
 A page that cannot work shows `phone_missing()` instead (Bluetooth off, no phone, or no Android app: «Спросить» and
-«Где телефон» need the app, told from an iPhone by `PEER_APP`; pipsim `L2` an iPhone, `L3` the app).
+«Где телефон» need the app, told from an iPhone by `PEER_APP`; bibsim `L2` an iPhone, `L3` the app).
 In the sim the computer is `fakephone.c` too (event `X0/1/2`, `B<s>` holds the bottom key; the status ends with
 `host=… clicks=… mx=… my=… scroll=… media=…`).
 
 **Board display port** (firmware/main/main.c): own LVGL port, DIRECT mode into one PSRAM frame buffer
 (RGB565_SWAPPED), flush waits for the panel's TE pulse and streams dirty rows in 8 KB DMA chunks at 80 MHz QSPI;
-LVGL on core 0, the face renderer splits rows across both cores (hot loops in IRAM, `-O2`). Pip's canvas is drawn in
-the panel's byte order (`face_t.swapped`), so LVGL copies it with a plain memcpy; pipsim's display is RGB565_SWAPPED
+LVGL on core 0, the face renderer splits rows across both cores (hot loops in IRAM, `-O2`). Bib's canvas is drawn in
+the panel's byte order (`face_t.swapped`), so LVGL copies it with a plain memcpy; bibsim's display is RGB565_SWAPPED
 too, so the sim runs the same paths. In `face.c` keep libm (`sinf`, `atan2f`, `sqrtf`, `fminf`…) out of per-pixel code:
 use `sin_fast`/`atan2_fast`/`sqrt_fast`/`mn`/`mx`.
 The status log every 5 s prints fps, render ms, face ms, free internal/PSRAM and the worst frame of those 5 s with
-what was on screen (`pip_frame_worst`; also `fw` in `@S`) — check it after visual changes.
+what was on screen (`bib_frame_worst`; also `fw` in `@S`) — check it after visual changes.
 
-**Debug link** (firmware/main/debug.c ↔ tools/pipdebug.*): `@S` JSON status each second over USB (only with a
+**Debug link** (firmware/main/debug.c ↔ tools/bibdebug.*): `@S` JSON status each second over USB (only with a
 computer there); over Bluetooth a short `{bat,ch}` every 30 s unless the page sends `status full`, `@H` mood history
 (a minute per row, a flash ring in the `storage` partition, survives reboots), text commands in
 (`mood`, `react`, `need`, `urge`, `set`, `rare`, `game`, `feat`, `demo`, `hist`, `open`, `btn`…); the knobs go out as
@@ -133,8 +140,8 @@ computer there); over Bluetooth a short `{bat,ch}` every 30 s unless the page se
 
 **Releases** (`tools/publish.py`): packs `docs/firmware/firmware.js` and `docs/latest.json` from the build; `--app`
 also records the built APK (arm64, signed with this computer's debug key - a copy in `backup/`) and prints the
-`gh release create --repo maska12271/Pip-KeyPet` command (without `--repo`, gh may pick the upstream). The app
-(`PipReleases.kt`) reads latest.json from GitHub Pages: firmware out of firmware.js, itself from the release.
+`gh release create --repo maska12271/Bib-KeyPet` command (without `--repo`, gh may pick the upstream). The app
+(`BibReleases.kt`) reads latest.json from GitHub Pages: firmware out of firmware.js, itself from the release.
 Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing, and write what is new in `tools/notes.json`
 (Russian; the app's update window and the panel show it).
 
@@ -142,63 +149,63 @@ Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing, and write w
 the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on
 (main.c marks a new version good after 15 s).
 
-**Android music** (`PipMedia.kt`): the phone's active media session -> `track <dur> <pos> <0|1> title|artist`,
-`track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Pip's buttons -> the session's controls.
+**Android music** (`BibMedia.kt`): the phone's active media session -> `track <dur> <pos> <0|1> title|artist`,
+`track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Bib's buttons -> the session's controls.
 
-**Finding** (`shell_find`, «Где телефон» in phone.c, `PipRing.kt`): app -> `find` / `find stop`; Pip -> `@A found`,
-(a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Pip calls, `voice_shout` ignores
+**Finding** (`shell_find`, «Где телефон» in phone.c, `BibRing.kt`): app -> `find` / `find stop`; Bib -> `@A found`,
+(a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Bib calls, `voice_shout` ignores
 volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-app filter is its own (prefs `muted`), Android only.
 
-**Lists** (`ui/todo.c`, `PipList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
-`list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Pip -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
+**Lists** (`ui/todo.c`, `BibList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
+`list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Bib -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
 or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
 
-**«Спросить»** (`ui/ask.c`, `PipVoice.kt`, `PipAsk.kt`, `worker/`): a finger held records, Pip sends `@V` lines (debug.c),
+**«Спросить»** (`ui/ask.c`, `BibVoice.kt`, `BibAsk.kt`, `worker/`): a finger held records, Bib sends `@V` lines (debug.c),
 the phone's recognizer makes text, the app sends it to the Cloudflare Worker (it holds the Claude key; each keychain carries
-its own key `k1.<address>.<tag>`, written at the factory by `tools/askkey.py`, which the app asks Pip for (`askkey` ->
-`@A askkey <key>`), nothing is typed; daily limits per keychain; `worker/README.md`), and answers Pip `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
-or `ask error <why>` (ask.h; a line to Pip holds 399 bytes over Bluetooth, 199 over the cable). An app that never says
+its own key `k1.<address>.<tag>`, written at the factory by `tools/askkey.py`, which the app asks Bib for (`askkey` ->
+`@A askkey <key>`), nothing is typed; daily limits per keychain; `worker/README.md`), and answers Bib `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
+or `ask error <why>` (ask.h; a line to Bib holds 399 bytes over Bluetooth, 199 over the cable). An app that never says
 `think` shows the question only. With the app closed the recognizer works only through a foreground service of the
-microphone's kind (`PipService`), which Android grants when it is started from the screen: after a phone restart, once
-the app is opened. On the answer a drag scrolls, a held finger asks again. pipsim `v0..v6`, status
+microphone's kind (`BibService`), which Android grants when it is started from the screen: after a phone restart, once
+the app is opened. On the answer a drag scrolls, a held finger asks again. bibsim `v0..v6`, status
 `ask=… reply=<bytes>@<scrolled>`; the Worker has `npm test`.
 
-**Boba and Biba** (`ui/friend.c`, protocol in friend.h): two Pips introduced once hear each other's 8-byte marker in
+**Boba and Biba** (`ui/friend.c`, protocol in friend.h): two Bibs introduced once hear each other's 8-byte marker in
 the scan response (ble.c: short listens as `friend_listen` says, no connection). Magic `p` = presence (mood, a feeling,
 its ack); `g` = a game (invite/play/off, which game, the newest move, an answer to the other's): noughts and
-crosses (`xo`), rock paper scissors and sea battle (`ui/games.c`, with the tower and the rim runner for one). State is repeated, never sent once. In pipsim the other one is `fakephone.c` (events `b e i j c z q`; `qi<k> qa qd qm<v> qr<r>` for games).
+crosses (`xo`), rock paper scissors and sea battle (`ui/games.c`, with the tower and the rim runner for one). State is repeated, never sent once. In bibsim the other one is `fakephone.c` (events `b e i j c z q`; `qi<k> qa qd qm<v> qr<r>` for games).
 
-**A far friend** (`friend_far*` in friend.h; app `PipFar.kt` + `PipFarWire.kt`, panel `docs/far.js`: the same wire, keep them
+**A far friend** (`friend_far*` in friend.h; app `BibFar.kt` + `BibFarWire.kt`, panel `docs/far.js`: the same wire, keep them
 alike): the phones carry the same 8-byte markers through a public MQTT broker (broker.hivemq.com, retained, AES-GCM, topic
-and key from a 16-letter code both people type). Pip -> phone `@A far <hex>`, phone -> Pip `far on <friend there 0|1>` (again
+and key from a 16-letter code both people type). Bib -> phone `@A far <hex>`, phone -> Bib `far on <friend there 0|1>` (again
 at least every 150 s), `far off`, `far <hex>`; `far=0|1|2` in the status. A marker heard by radio wins; the reactions to being
-near never come from the relay. Nobody types the code: being introduced, the Pips swap P-256 keys over the radio (`friend_air`,
+near never come from the relay. Nobody types the code: being introduced, the Bibs swap P-256 keys over the radio (`friend_air`,
 markers 'k'; the host does the sums: `friend_on_crypto`, the Bluetooth stack's tinycrypt in debug.c, pretend ones in
 fakephone.c), keep 10 bytes of secret
-and tell the phone as `far` in `@C` (`@A friend` when it changes). A friendship from before keeps the code typed in then. The iPhone side works only while the panel is open. pipsim events `y0|1|2`.
+and tell the phone as `far` in `@C` (`@A friend` when it changes). A friendship from before keeps the code typed in then. The iPhone side works only while the panel is open. bibsim events `y0|1|2`.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,
 then the hours), a flick sideways the next town; LVGL keeps a drag down at the top for the page, so weather.c
-catches that pull-down itself. Notification privacy is chosen in the app and the panel, not on Pip.
-pipsim `w1|w2` loads a sample, status `wx=`.
+catches that pull-down itself. Notification privacy is chosen in the app and the panel, not on Bib.
+bibsim `w1|w2` loads a sample, status `wx=`.
 
-**The Pip app** (`app/`, Flutter; Android first): it talks over the same debug link. That link takes only a paired,
-authenticated connection (the code confirmed on Pip with the top button); before pairing the app writes "app" (a web
-page "page") to the knock service `…000000000010`/`…11`, so Pip does not take it for the iPhone, and the app's
+**The Bib app** (`app/`, Flutter; Android first): it talks over the same debug link. That link takes only a paired,
+authenticated connection (the code confirmed on Bib with the top button); before pairing the app writes "app" (a web
+page "page") to the knock service `…000000000010`/`…11`, so Bib does not take it for the iPhone, and the app's
 address is remembered (NVS `apps`) to give Android the mouse-only HID map (no hidden on-screen keyboard). Lines in: `app` (it stands in for the iPhone: `ble_app_phone`,
 `phone_link(PHONE_ON)`), `time <unix> <tz_min>`, `note <uid> <hh:mm> <quiet> app|title|text`, `notegone <uid>`;
-out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Pip (dismiss, calls, music).
-Also out: `@A input 0|1` (the phone listens to Pip's HID keys, the camera's shutter: Android only after «Ввод» is switched on
-for Pip in its Bluetooth settings; ble.c watches the subscription, Pip's camera page and the app's checklist say so) and
-`@A askkey <key>` (the answer to `askkey`). The app's screen (lib/main.dart): home = Pip's face, battery, «Где ты?», then the weather and the lists cards; the app's settings
-page holds the rest (Pip's own settings, the theme: system/light/dark in prefs `theme`, Спросить, камера, уведомления, друг,
+out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Bib (dismiss, calls, music).
+Also out: `@A input 0|1` (the phone listens to Bib's HID keys, the camera's shutter: Android only after «Ввод» is switched on
+for Bib in its Bluetooth settings; ble.c watches the subscription, Bib's camera page and the app's checklist say so) and
+`@A askkey <key>` (the answer to `askkey`). The app's screen (lib/main.dart): home = Bib's face, battery, «Где ты?», then the weather and the lists cards; the app's settings
+page holds the rest (Bib's own settings, the theme: system/light/dark in prefs `theme`, Спросить, камера, уведомления, друг,
 батарея, permissions, updates, version); a manual (common questions, guides). Colours come from the palette `P` (`Pal`,
 dark and light): never a fixed white or black for text; icons are drawn by `Ico` (no stock Material icons).
 
 ## Board constraints that bite
 
-- Internal RAM is the scarce one (~47 KB free on Pip, 2026-12); allocations ≥ 2 KB go to PSRAM automatically,
+- Internal RAM is the scarce one (~47 KB free on Bib, 2026-12); allocations ≥ 2 KB go to PSRAM automatically,
   so many small ones (an LVGL object, a draw buffer's header) add up there: group them into one block
   (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048`). Never use `__thread` for buffers (it broke boot).
 - No FPU divide/sqrt on the ESP32-S3: avoid them in per-pixel loops (see face.c, the dice rasterizer in apps.c).
@@ -209,7 +216,7 @@ dark and light): never a fixed white or black for text; icons are drawn by `Ico`
 
 ## Conventions
 
-- Verify visually with pipsim renders (contact sheets via PIL) and keep `sim/check.py` green; extend it when
+- Verify visually with bibsim renders (contact sheets via PIL) and keep `sim/check.py` green; extend it when
   adding reactions/apps (`app_ids` list).
 - Commit messages in Russian, summary line + short bullet list.
 - macOS `seq 1 0` counts down — careful in shell loops building event strings.

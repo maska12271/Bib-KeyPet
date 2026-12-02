@@ -1,8 +1,8 @@
 build/
 build-web/
 out/
-sim/web/pip.js
-sim/web/pip.wasm
+sim/web/bib.js
+sim/web/bib.wasm
 firmware/build/
 firmware/managed_components/
 firmware/sdkconfig
@@ -10,5 +10,5 @@ firmware/sdkconfig.old
 backup/
 private/
 .DS_Store
-pip video/
+bib video/
 build-pub/

@@ -24,7 +24,7 @@
 #include "board.h"
 #include "pet.h"
 #include "face.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "phone.h"
 #include "mic.h"
@@ -37,7 +37,7 @@ int tz_min = 180; /* UTC+3 until the iPhone tells the real zone (ble.c, Current 
 #define SAVE_EVERY_S 300
 
 /* Wall clock for the pet. Until the RTC is wired or the phone sets the time, the system clock starts in 1970:
-   then Pip simply continues from his last save, without catching up the time he was off. */
+   then Bib simply continues from his last save, without catching up the time he was off. */
 static int64_t clock_base;
 static int64_t pet_clock(void)
 {
@@ -51,14 +51,14 @@ static void pet_load(void)
     uint8_t buf[256] __attribute__((aligned(8))); /* read as pet_t below: Xtensa faults on misaligned loads */
     size_t n = sizeof buf;
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
-    if (nvs_get_blob(h, "pet", buf, &n) == ESP_OK && pip_pet_restore(buf, n)) {
+    if (nvs_get_blob(h, "pet", buf, &n) == ESP_OK && bib_pet_restore(buf, n)) {
         clock_base = ((const pet_t *)buf)->last;
         ESP_LOGI(TAG, "pet restored (%u bytes)", (unsigned)n);
     }
     nvs_close(h);
 }
 
-#define DEV_MODE 0 /* temporary, for the making-of video: the developer overlay over Pip from boot (debug page: dev 0/1) */
+#define DEV_MODE 0 /* temporary, for the making-of video: the developer overlay over Bib from boot (debug page: dev 0/1) */
 /* what notifications may show (phone.h PHONE_PRIV_*): read back at boot; settings_save() keeps it */
 
 static void privacy_load(void)
@@ -84,11 +84,11 @@ void settings_save(void)
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
     uint8_t feat = 0;
-    for (int f = 0; f < PIP_F_COUNT && f < 8; f++) feat |= (uint8_t)(pip_feature_on(f) != (f == PIP_F_FRIEND)) << f;
-    nvs_set_i16(h, "power", (int16_t)pip_power_after());
+    for (int f = 0; f < BIB_F_COUNT && f < 8; f++) feat |= (uint8_t)(bib_feature_on(f) != (f == BIB_F_FRIEND)) << f;
+    nvs_set_i16(h, "power", (int16_t)bib_power_after());
     nvs_set_u8(h, "feat", feat);
     nvs_set_u8(h, "bright", (uint8_t)bright);
-    nvs_set_u8(h, "eco", pip_eco_on());
+    nvs_set_u8(h, "eco", bib_eco_on());
     nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
     nvs_set_u8(h, "night", apps_night_on()), nvs_set_u8(h, "nfrom", (uint8_t)apps_night_from()), nvs_set_u8(h, "nto", (uint8_t)apps_night_to());
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
@@ -103,11 +103,11 @@ static void settings_load(void)
     if (nvs_open("keypet", NVS_READONLY, &h) == ESP_OK) {
         int16_t power;
         uint8_t feat, b, eco, vol;
-        if (nvs_get_i16(h, "power", &power) == ESP_OK) pip_power(power);
+        if (nvs_get_i16(h, "power", &power) == ESP_OK) bib_power(power);
         if (nvs_get_u8(h, "feat", &feat) == ESP_OK)
-            for (int f = 0; f < PIP_F_COUNT && f < 8; f++) pip_feature(f, (feat >> f & 1) != (f == PIP_F_FRIEND)); /* that bit says "off": an older save, from before it, has it on */
+            for (int f = 0; f < BIB_F_COUNT && f < 8; f++) bib_feature(f, (feat >> f & 1) != (f == BIB_F_FRIEND)); /* that bit says "off": an older save, from before it, has it on */
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
-        if (nvs_get_u8(h, "eco", &eco) == ESP_OK) pip_eco(eco);
+        if (nvs_get_u8(h, "eco", &eco) == ESP_OK) bib_eco(eco);
         if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);
         uint8_t bt;
         if (nvs_get_u8(h, "bt", &bt) == ESP_OK) phone_set_bt(bt); /* before ble_start(), which reads it */
@@ -122,7 +122,7 @@ static void pet_save(void)
 {
     nvs_handle_t h;
     size_t n;
-    const void *p = pip_pet_state(&n);
+    const void *p = bib_pet_state(&n);
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
     if (nvs_set_blob(h, "pet", p, n) == ESP_OK) nvs_commit(h);
     nvs_close(h);
@@ -267,7 +267,7 @@ static void batlog_put(int lit_pct)
 {
     if (!batlog || bat.pct < 0) return;
     batrow_t r = {batlog_seq++, (uint32_t)(esp_timer_get_time() / 1000000), (uint16_t)bat.mv, (uint8_t)bat.pct,
-                  (uint8_t)(bat.charging | bat.usb << 1 | pip_eco_on() << 2), (uint8_t)lit_pct, {'P', 'b', '1'}};
+                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2), (uint8_t)lit_pct, {'P', 'b', '1'}};
     if (batlog_next % 256 == 0) esp_partition_erase_range(batlog, BATLOG_AT + batlog_next * 16, 4096);
     esp_partition_write(batlog, BATLOG_AT + batlog_next * 16, &r, 16);
     batlog_next = (batlog_next + 1) % BATLOG_SLOTS;
@@ -360,8 +360,8 @@ static void sensors_task(void *arg)
         if (!real_time && time(NULL) > 1735689600) { /* the iPhone just set the real clock */
             real_time = true;
             size_t n;
-            const pet_t *pet = pip_pet_state(&n);
-            if (pet->last < 1735689600) pip_pet_rebase(time(NULL)); /* he lived on a made-up clock: no jump in age */
+            const pet_t *pet = bib_pet_state(&n);
+            if (pet->last < 1735689600) bib_pet_rebase(time(NULL)); /* he lived on a made-up clock: no jump in age */
         }
         if (have_a) shell_imu(a[0], a[1], a[2], dt);
         if (mic_db() > mic_peak) mic_peak = mic_db();
@@ -369,14 +369,14 @@ static void sensors_task(void *arg)
         if (now - last_save > SAVE_EVERY_S * 1000000LL) last_save = now, pet_save();
         /* the bottom key is GPIO 0; the top one reaches us as the AXP2101's short-press interrupt
            (a long press is the PMU's own power off) */
-        if (boot_prev && !boot) shell_button(PIP_BTN_BOOT);
-        if (!boot_prev && boot) shell_button_up(PIP_BTN_BOOT); /* let go: for an app that tells a press from a hold */
-        if (pwr) shell_button(PIP_BTN_PWR);
+        if (boot_prev && !boot) shell_button(BIB_BTN_BOOT);
+        if (!boot_prev && boot) shell_button_up(BIB_BTN_BOOT); /* let go: for an app that tells a press from a hold */
+        if (pwr) shell_button(BIB_BTN_PWR);
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
-        pip_info_t in;
-        pip_get_info(&in);
-        panel_want = pip_display_level();
-        bool quiet = pip_eco_on() && !panel_want; /* saving energy: Bluetooth sleeps with the screen */
+        bib_info_t in;
+        bib_get_info(&in);
+        panel_want = bib_display_level();
+        bool quiet = bib_eco_on() && !panel_want; /* saving energy: Bluetooth sleeps with the screen */
         ui_unlock();
         boot_prev = boot;
         if (quiet != ble_off) ble_off = quiet, ble_quiet(quiet);
@@ -389,21 +389,21 @@ static void sensors_task(void *arg)
             char note[96]; /* the developer HUD's last line: what only the board knows */
             snprintf(note, sizeof note, "озу %u К · psram %.1f М · лицо %.0f мс", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                      heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1048576.0f, face_ms[0]);
-            pip_dev_note(note);
+            bib_dev_note(note);
             ESP_LOGI(TAG, "mood=%s reaction=%s steps=%d face=%.1f ms refresh=%.1f ms accel=(%.2f %.2f %.2f) free psram=%u internal=%u",
                      in.mood, in.reaction, in.steps, in.frame_ms, refr_ms, have_a ? a[0] : 0, have_a ? a[1] : 0,
                      have_a ? a[2] : 0, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
             ESP_LOGI(TAG, "face draw %.1f ms on two cores (bands %.1f / %.1f ms), battery %s %d mV%s%s", face_ms[0], face_ms[1], face_ms[2],
-                     shell_battery_text(), bat.mv, bat.usb ? ", USB" : "", pip_eco_on() ? ", eco" : "");
+                     shell_battery_text(), bat.mv, bat.usb ? ", USB" : "", bib_eco_on() ? ", eco" : "");
             ESP_LOGI(TAG, "screen %s: %d frames/s to the panel, render %.1f ms", shell_where(), frames_sent / 5, render_ms);
             frames_sent = 0;
             ESP_LOGI(TAG, "panel: TE wait %.1f ms (in parallel), stream %.0f rows/ms (%.1f MB/s)", te_wait_ms, stream_rows_per_ms, stream_mb_s);
             /* the averages above hide a single slow frame: the worst of the last 5 s, and what was on */
             const char *wm, *wr;
             ui_lock();
-            float wf = pip_frame_worst(5, &wm, &wr);
+            float wf = bib_frame_worst(5, &wm, &wr);
             ui_unlock();
-            ESP_LOGI(TAG, "worst in 5 s: Pip's frame %.0f ms (%s%s%s), refresh %.0f ms (%s), face draw %.0f ms", wf, wm, *wr ? ", " : "", wr,
+            ESP_LOGI(TAG, "worst in 5 s: Bib's frame %.0f ms (%s%s%s), refresh %.0f ms (%s), face draw %.0f ms", wf, wm, *wr ? ", " : "", wr,
                      refr_worst, refr_worst_on, face_worst);
             refr_worst = face_worst = 0;
             if (mic_on()) ESP_LOGI(TAG, "mic: %.0f dB, loudest %.0f dB in 5 s%s", mic_db(), mic_peak, mic_blowing() ? ", blowing" : "");
@@ -414,7 +414,7 @@ static void sensors_task(void *arg)
     }
 }
 
-/* Pip's voice through the ES8311 codec. ponytail: untested until the board arrives; when he is quiet
+/* Bib's voice through the ES8311 codec. ponytail: untested until the board arrives; when he is quiet
    the task just sleeps instead of streaming silence. */
 #define AUDIO_RATE 16000
 #define MIC_GAIN_DB 24 /* ui/mic.c's MIC_SPL_OFFSET assumes this */
@@ -432,11 +432,11 @@ static void mic_task(void *arg)
     static int16_t buf[AUDIO_RATE / 50];
     bool open = true;
     for (int k = 0;; k++) {
-        if (k % 25 == 0) { /* twice a second: does anyone listen? (Pip's breath and bangs, the noise meter) */
+        if (k % 25 == 0) { /* twice a second: does anyone listen? (Bib's breath and bangs, the noise meter) */
             ui_lock();
             /* only while he is looked at: an open microphone keeps the I2S running, and with it the chip never
                light-sleeps (the speaker's side is shut then too, audio_task). The noise meter holds the screen on */
-            bool want = (pip_mic_wanted() && panel_want > 0) || !strcmp(shell_where(), "noise") || !strcmp(shell_where(), "ask");
+            bool want = (bib_mic_wanted() && panel_want > 0) || !strcmp(shell_where(), "noise") || !strcmp(shell_where(), "ask");
             ui_unlock();
             if (want != open) {
                 if (want) open = esp_codec_dev_open(mic, &fs) == ESP_CODEC_DEV_OK, esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);
@@ -454,7 +454,7 @@ static void audio_task(void *arg)
 {
     esp_codec_dev_handle_t spk = bsp_audio_codec_speaker_init();
     if (!spk) {
-        ESP_LOGW(TAG, "speaker init failed, Pip stays silent");
+        ESP_LOGW(TAG, "speaker init failed, Bib stays silent");
         vTaskDelete(NULL);
     }
     esp_codec_dev_sample_info_t fs = {.sample_rate = AUDIO_RATE, .channel = 1, .bits_per_sample = 16};
@@ -467,7 +467,7 @@ static void audio_task(void *arg)
     int level = 70;
     for (;;) {
         if (mic_on()) clocked = true;
-        int want = voice_shouting() ? 90 : 70; /* louder while Pip calls to be found */
+        int want = voice_shouting() ? 90 : 70; /* louder while Bib calls to be found */
         if (open && want != level) level = want, esp_codec_dev_set_out_vol(spk, level);
         if (!voice_busy()) {
             /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut).
@@ -641,7 +641,7 @@ static void lvgl_task(void *arg)
         ui_lock();
         uint32_t wait = lv_timer_handler();
         ui_unlock();
-        /* Pip's tick asks every 4 ms; dark, nothing is drawn, so 20 times a second lets the chip sleep between */
+        /* Bib's tick asks every 4 ms; dark, nothing is drawn, so 20 times a second lets the chip sleep between */
         uint32_t cap = panel_lit ? 10 : 50;
         if (!panel_lit) wait = cap;
         vTaskDelay(pdMS_TO_TICKS(wait < 1 ? 1 : wait > cap ? cap : wait));
@@ -707,7 +707,7 @@ static lv_display_t *display_start(void)
     return disp;
 }
 
-/* Pip's eyes on both cores: the LVGL task renders one band of rows, this worker the other */
+/* Bib's eyes on both cores: the LVGL task renders one band of rows, this worker the other */
 static TaskHandle_t face_worker;
 static SemaphoreHandle_t face_done;
 static struct { void (*job)(void *, int, int); void *ctx; int y0, y1; } face_band;
@@ -809,12 +809,12 @@ void app_main(void)
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);
     shell_create();
-    pip_wake_up(); /* out of black, sleepy, a shake */
-    if (DEV_MODE) pip_dev(true);
+    bib_wake_up(); /* out of black, sleepy, a shake */
+    if (DEV_MODE) bib_dev(true);
     pet_load();
     shell_time(pet_clock(), tz_min);
 #if MENU_DEMO
-    shell_button(PIP_BTN_PWR); /* into the menu */
+    shell_button(BIB_BTN_PWR); /* into the menu */
 #endif
     ui_unlock();
     xTaskCreatePinnedToCore(lvgl_task, "lvgl", 8192, NULL, 6, NULL, 0); /* core 0; the face worker has core 1 */

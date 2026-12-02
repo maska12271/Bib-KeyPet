@@ -1,4 +1,4 @@
-/* Pip's needs and day: the tamagotchi part. Pure C, no LVGL; the whole state is one POD struct to persist. */
+/* Bib's needs and day: the tamagotchi part. Pure C, no LVGL; the whole state is one POD struct to persist. */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -22,7 +22,7 @@ typedef struct {
     bool asleep;
     bool bedded;              /* put to bed (face down): no waking up on his own until picked up */
     /* the mood's memory */
-    bool charging;            /* the senses the tree reads, kept up to date by pip.c */
+    bool charging;            /* the senses the tree reads, kept up to date by bib.c */
     int8_t bat;               /* %, -1 unknown */
     int8_t after_mood;        /* an aftertaste of something that happened, until after_until (-1: none) */
     int8_t after_why;         /* PET_AFTER_* */
@@ -30,7 +30,7 @@ typedef struct {
     int8_t pool;              /* the palette shown last: a line must be crossed by pet_tune.hyst to leave it */
     int8_t hold;              /* what has held since hold_since: a battery state or the worst urge (pet_why_t.hold) */
     int8_t cur, prev;         /* the base mood in 5-minute slot `slot`, and in the slot before: no palette repeats */
-    int8_t near;              /* the other Pip (Boba, Biba): PET_NEAR_*, a sense kept up to date by pip.c (in what was padding) */
+    int8_t near;              /* the other Bib (Boba, Biba): PET_NEAR_*, a sense kept up to date by bib.c (in what was padding) */
     int32_t slot;
     float day_base;
     float stride;             /* recent steps, fading in half a minute: walking now */
@@ -47,10 +47,10 @@ enum { PET_FEED, PET_PLAY, PET_STROKE, PET_POKE, PET_STEP, PET_SHAKE, PET_WAKE, 
        PET_FRIGHT,   /* a bang or a drop: afraid for a while */
        PET_FLOOD,    /* a pile of notifications at once */
        PET_FED_UP,   /* poked once too often: the face for how much he has had */
-       PET_FRIEND_HI,  /* the other Pip came into the room */
+       PET_FRIEND_HI,  /* the other Bib came into the room */
        PET_FRIEND_HI_LONG, /* the same, after hours apart */
        PET_FRIEND_BYE }; /* it left */
-/* How near the other Pip is, from its signal */
+/* How near the other Bib is, from its signal */
 enum { PET_NEAR_NONE, PET_NEAR_FAR, PET_NEAR_ROOM, PET_NEAR_CLOSE, PET_NEAR_TOUCH };
 /* What an aftertaste came from */
 enum { PET_AFTER_WIN, PET_AFTER_LOSE, PET_AFTER_RECORD, PET_AFTER_FRIGHT, PET_AFTER_FLOOD, PET_AFTER_SULK, PET_AFTER_MISSED,
@@ -59,9 +59,9 @@ enum { PET_AFTER_WIN, PET_AFTER_LOSE, PET_AFTER_RECORD, PET_AFTER_FRIGHT, PET_AF
 void pet_init(pet_t *p, int64_t now, int tz_min, uint32_t seed);
 /* Advance to `now`, catching up any gap (minutes or days off) in small steps, sleep included. */
 void pet_update(pet_t *p, int64_t now, int tz_min);
-/* Returns a mood to react with (PIP_*), or -1. */
+/* Returns a mood to react with (BIB_*), or -1. */
 int pet_event(pet_t *p, int ev);
-/* A feeling the other Pip sent: it lingers as an aftertaste. */
+/* A feeling the other Bib sent: it lingers as an aftertaste. */
 void pet_feeling(pet_t *p, int mood);
 /* Who he thinks you are when handed over: roll is 0..99. */
 int pet_meet(const pet_t *p, int roll);
@@ -74,7 +74,7 @@ int pet_mood(const pet_t *p, int tz_min);
      3 an aftertaste (which: PET_AFTER_*; value: seconds left)
      4 a need under its line (which: the urge, +8 when its other face shows after a long spell; value: how far under, 0..1)
      5 a tired night (value: energy)
-     6 a situation (which: PET_SITU_*; the other Pip near: value PET_NEAR_*)
+     6 a situation (which: PET_SITU_*; the other Bib near: value PET_NEAR_*)
      7 the day's palette (which: 0 great .. 3 low, +4 in the evening; value: the valence)
    A battery state or a need that has held for pet_tune.stale minutes stops hogging the face: the battery gives every
    other 5 minutes to the rest of the tree, a need turns face, other face, the rest. hold says which one is held
@@ -114,7 +114,7 @@ typedef struct {
     float full_line, disgust_s;         /* fed over full_line: nauseous, and again within disgust_s: disgusted */
     float play_tired, play_bored;       /* play: refuses under this energy, can't wait under this fun */
     float rewake_min;                   /* woken again this soon after the last time: indignant */
-    /* the other Pip: signal (dBm) for each step nearer, the s it must be unheard to be gone, hours apart that make a
+    /* the other Bib: signal (dBm) for each step nearer, the s it must be unheard to be gone, hours apart that make a
        reunion, how long meeting, parting and a sent feeling linger (s) */
     float near_room, near_close, near_touch, near_gone_s, near_apart_h, after_friend, after_parted, after_feeling;
 } pet_tune_t;

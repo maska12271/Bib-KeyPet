@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.maska12271.pip"
+    namespace = "com.maska12271.bib"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.maska12271.pip"
+        applicationId = "com.maska12271.bib"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26 // Android 8: notification channels, foreground services as used here

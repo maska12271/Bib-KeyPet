@@ -102,7 +102,7 @@ static float glyph(int icon, float x, float y)
         float rays = fminf(segment(x, y, 22, -22, 34, -34, 3.5f), fminf(segment(x, y, 12, -30, 16, -44, 3.5f), segment(x, y, 30, -12, 44, -16, 3.5f)));
         return fminf(fminf(body, head), rays);
     }
-    case ICON_PIP: { /* two eyes with pupils looking right: cut-outs */
+    case ICON_BIB: { /* two eyes with pupils looking right: cut-outs */
         float eyes = fminf(ellipse(x + 17, y, 13, 17), ellipse(x - 17, y, 13, 17));
         float pupils = fminf(circle(x, y, -12, 2, 6), circle(x, y, 22, 2, 6));
         return fmaxf(eyes, -pupils);
@@ -190,7 +190,7 @@ static float glyph(int icon, float x, float y)
     }
     case ICON_TOWER: /* three blocks, stacked a little askew */
         return fminf(fminf(box(x - 6, y + 22, 18, 8, 3), box(x + 4, y + 2, 22, 8, 3)), box(x, y - 18, 30, 8, 3));
-    case ICON_RUNNER: /* the round screen's rim and Pip running on it */
+    case ICON_RUNNER: /* the round screen's rim and Bib running on it */
         return fminf(fabsf(hypotf(x, y) - 28) - 3.5f, circle(x, y, 0, -28, 10));
     case ICON_FIND: { /* a phone, ringing */
         float body = fminf(fabsf(box(x + 9, y, 16, 29, 7)) - 4, circle(x, y, -9, 18, 4));
@@ -259,7 +259,7 @@ static float glyph(int icon, float x, float y)
         return fminf(fmaxf(leaf, -(fabsf(v) - 2.0f)), segment(x, y, -22, 22, -34, 34, 4));
     }
     case ICON_ASK: /* «Спросить»: the same bubble */
-    case GLYPH_CHAT: { /* a speech bubble with three dots: Pip's voice */
+    case GLYPH_CHAT: { /* a speech bubble with three dots: Bib's voice */
         float bubble = fminf(box(x, y + 6, 36, 24, 12), segment(x, y, -14, 14, -24, 34, 5));
         float dots = fminf(fminf(circle(x, y, -15, -6, 5), circle(x, y, 0, -6, 5)), circle(x, y, 15, -6, 5));
         return fmaxf(bubble, -dots);

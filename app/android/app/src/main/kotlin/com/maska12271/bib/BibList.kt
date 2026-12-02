@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.content.Context
 import android.os.Handler
@@ -7,27 +7,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * «Список»: up to three named lists (to-dos, shopping), written here and shown on Pip. These are the ones that count
- * and go to Pip whole ("list begin", then per list "list name <name>" and "list item <id> <done> <text>", "list end").
- * Ticks made on Pip come back ("@A list_done <id>"); one made while the phone was away is asked for first
+ * «Список»: up to three named lists (to-dos, shopping), written here and shown on Bib. These are the ones that count
+ * and go to Bib whole ("list begin", then per list "list name <name>" and "list item <id> <done> <text>", "list end").
+ * Ticks made on Bib come back ("@A list_done <id>"); one made while the phone was away is asked for first
  * ("list ticks"), and only then are the lists sent (ui/todo.h).
  */
-object PipList {
+object BibList {
     const val MAX_LISTS = 3
-    private const val MAX_LINES = 60 // in all lists together: what Pip keeps
+    private const val MAX_LINES = 60 // in all lists together: what Bib keeps
     private val main = Handler(Looper.getMainLooper())
     var onChange: (() -> Unit)? = null
 
     /** [{name, items: [{id, text, done}]}]; the one list of the version before becomes the first. */
     private fun load(ctx: Context): JSONArray {
-        val p = PipLink.prefs(ctx)
+        val p = BibLink.prefs(ctx)
         p.getString("lists", null)?.let { return JSONArray(it) }
         val first = JSONObject().put("name", "Список").put("items", JSONArray(p.getString("list", "[]")))
         return JSONArray().put(first)
     }
 
     private fun save(ctx: Context, lists: JSONArray) {
-        PipLink.prefs(ctx).edit().putString("lists", lists.toString()).apply()
+        BibLink.prefs(ctx).edit().putString("lists", lists.toString()).apply()
         main.post { onChange?.invoke() }
         send(ctx)
     }
@@ -69,8 +69,8 @@ object PipList {
         val lists = load(ctx)
         if (clean.isEmpty() || list !in 0 until lists.length()) return
         if (lists.objects().sumOf { it.getJSONArray("items").length() } >= MAX_LINES) return
-        val p = PipLink.prefs(ctx)
-        val id = p.getInt("listNext", 1) // one numbering for all lists: Pip's ticks name only the line
+        val p = BibLink.prefs(ctx)
+        val id = p.getInt("listNext", 1) // one numbering for all lists: Bib's ticks name only the line
         p.edit().putInt("listNext", id + 1).apply()
         lists.getJSONObject(list).getJSONArray("items").put(JSONObject().put("id", id).put("text", clean).put("done", false))
         save(ctx, lists)
@@ -99,32 +99,32 @@ object PipList {
     @Synchronized
     fun clearDone(ctx: Context, list: Int) = keepIf(ctx, load(ctx)) { i, it -> i != list || !it.getBoolean("done") }
 
-    /** All the lists to Pip. */
+    /** All the lists to Bib. */
     fun send(ctx: Context) {
-        if (PipLink.state != "on") return
-        PipLink.send("list begin")
+        if (BibLink.state != "on") return
+        BibLink.send("list begin")
         load(ctx).objects().forEach { l ->
-            PipLink.send("list name ${cut(l.getString("name"), 39)}")
+            BibLink.send("list name ${cut(l.getString("name"), 39)}")
             l.getJSONArray("items").objects().forEach {
-                PipLink.send("list item ${it.getInt("id")} ${if (it.getBoolean("done")) 1 else 0} ${cut(it.getString("text"), 63)}")
+                BibLink.send("list item ${it.getInt("id")} ${if (it.getBoolean("done")) 1 else 0} ${cut(it.getString("text"), 63)}")
             }
         }
-        PipLink.send("list end")
+        BibLink.send("list end")
     }
 
-    /** Ticked or unticked on Pip. */
+    /** Ticked or unticked on Bib. */
     @Synchronized
     fun ticked(ctx: Context, id: Int, done: Boolean) {
         val lists = load(ctx)
         find(lists, id)?.let {
             it.put("done", done)
-            PipLink.prefs(ctx).edit().putString("lists", lists.toString()).apply() // Pip has it already: nothing to send
+            BibLink.prefs(ctx).edit().putString("lists", lists.toString()).apply() // Bib has it already: nothing to send
             main.post { onChange?.invoke() }
         }
-        PipLink.send("list seen $id")
+        BibLink.send("list seen $id")
     }
 
-    /** Whole letters within the bytes Pip keeps, on one line. */
+    /** Whole letters within the bytes Bib keeps, on one line. */
     private fun cut(s: String, maxBytes: Int): String {
         val one = s.replace('\n', ' ')
         val out = StringBuilder()

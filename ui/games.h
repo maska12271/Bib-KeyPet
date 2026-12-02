@@ -1,4 +1,4 @@
-/* More games (games.c): rock paper scissors and sea battle, with Pip or with the friend's Pip (friend.h carries the
+/* More games (games.c): rock paper scissors and sea battle, with Bib or with the friend's Bib (friend.h carries the
    moves); the tower and the rim runner, for one. Each is an app in the "games" group of apps.c. */
 #pragma once
 #include "lvgl.h"

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Smoke check of the headless simulator: Pip follows the finger and the tilt, stays inside the round screen,
+"""Smoke check of the headless simulator: Bib follows the finger and the tilt, stays inside the round screen,
 and every reaction fires from its real input path (touch, accelerometer, buttons).
-Usage: python3 sim/check.py [path/to/pipsim]"""
+Usage: python3 sim/check.py [path/to/bibsim]"""
 import os, re, subprocess, sys, tempfile
 from PIL import Image
 
-sim = sys.argv[1] if len(sys.argv) > 1 else "build/pipsim"
+sim = sys.argv[1] if len(sys.argv) > 1 else "build/bibsim"
 tmp = tempfile.mkdtemp()
 
 def run(events, secs=1.5, name="x", fps=30):
@@ -20,7 +20,7 @@ def run(events, secs=1.5, name="x", fps=30):
     return ImageChops.lighter(ImageChops.lighter(r, g), b), status
 
 def pupils(img):
-    """centroid of the dark-grey pupil pixels (#1C1C1C), which is where Pip is looking"""
+    """centroid of the dark-grey pupil pixels (#1C1C1C), which is where Bib is looking"""
     g = lambda x, y: 15 < img.getpixel((x, y)) < 45
     # solid patches only: the antialiased rims of the white eyes pass through the same greys for a pixel or two
     inside = lambda x, y: (x - 233) ** 2 + (y - 233) ** 2 < 225 ** 2  # the bezel around the glass is grey too
@@ -71,7 +71,7 @@ ok &= check("face down a second asleep -> the screen goes dark", st["display"] =
 img, st = run("0.2:a0,0,-1 2.6:a0,1,0", 3.0)
 ok &= check("turned over -> the screen is back", st["display"] == "1" and eyes(img)[2] > 0, st)
 _, st = run("0.2:a0,0,-1 2.6:P", 3.0)
-ok &= check("a button wakes the dark screen and does nothing else", st["display"] == "1" and st["screen"] == "pip", st)
+ok &= check("a button wakes the dark screen and does nothing else", st["display"] == "1" and st["screen"] == "bib", st)
 _, st = run("0.2:a0,0,-1 2.6:P", 8.5)
 ok &= check("still face down: dark again 5 s later", st["display"] == "0", st)
 _, st = run("0.2:W", 5.2)
@@ -191,7 +191,7 @@ _, st = run("0.2:T8 0.5:G", 1.0)
 ok &= check("bored, offered a game -> yes", st["reaction"] == "play" and st["mood"] == "yes", st)
 _, st = run("0.2:T8.5", 1.0)
 ok &= check("20:30 -> the evening palettes", st["why"].startswith("7.") and int(st["why"][2:]) >= 4, st)
-def xo(turns):  # endless noughts and crosses with Pip: each turn taps cells in this order, the first free one counts
+def xo(turns):  # endless noughts and crosses with Bib: each turn taps cells in this order, the first free one counts
     ev, t = ["0.1:oxo"], 0.6
     for pri in turns:
         for c in map(int, pri):
@@ -206,7 +206,7 @@ for turns in (["715428360", "527461308", "380176542", "082634751"],
     games[st["reaction"]] = st
     ok &= check(f"noughts and crosses: {st['reaction']} -> " + ("smug" if st["reaction"] == "won" else "no, then indignant"),
                 (st["reaction"], st["mood"], st["base"]) in (("won", "smug", "smug"), ("lost", "no", "indignant")), st)
-ok &= check("noughts and crosses: he both won and lost (if not, Pip's moves changed: pick new taps)", set(games) == {"won", "lost"}, games)
+ok &= check("noughts and crosses: he both won and lost (if not, Bib's moves changed: pick new taps)", set(games) == {"won", "lost"}, games)
 # yes / no: the eyes swing up and down / side to side
 for name, axis in (("yes", 1), ("no", 0)):
     pos = [eyes(run(f"0:n{name}", 1.5 + i * 0.06, "sw")[0])[:2] for i in range(8)]
@@ -214,24 +214,24 @@ for name, axis in (("yes", 1), ("no", 0)):
     ok &= check(f"{name}: the eyes swing {'up and down' if axis else 'side to side'}", swing[axis] > 12 and swing[axis] > 2 * swing[1 - axis], swing)
 
 # apps: navigation with a finger and the side buttons
-flick0 = "0.5:d233,360 0.6:m233,300 0.7:m233,200 0.75:u"  # a flick up on Pip: the apps
+flick0 = "0.5:d233,360 0.6:m233,300 0.7:m233,200 0.75:u"  # a flick up on Bib: the apps
 flick = flick0
 _, st = run(flick, 1.2)
-ok &= check("quick flick on Pip -> menu (not petting)", st["screen"] == "menu" and st["reaction"] != "pet", st)
+ok &= check("quick flick on Bib -> menu (not petting)", st["screen"] == "menu" and st["reaction"] != "pet", st)
 _, st = run(flick + " 1.2:d233,233 1.25:u 2:d233,150 2.05:m233,220 2.1:m233,300 2.15:u", 2.8)
 ok &= check("swipe down in an app -> menu", st["screen"] == "menu", st)
 _, st = run("0.2:P 0.7:P", 1.2)
-ok &= check("top button: Pip -> menu -> the app in the middle", st["screen"] == "clock", st)
+ok &= check("top button: Bib -> menu -> the app in the middle", st["screen"] == "clock", st)
 _, st = run("0.2:oclock 0.6:B 1.2:B", 1.8)
-ok &= check("bottom button: app -> menu -> Pip", st["screen"] == "pip", st)
+ok &= check("bottom button: app -> menu -> Bib", st["screen"] == "bib", st)
 _, st = run("0.3:B", 1.0)
-ok &= check("bottom button on Pip -> meet", st["reaction"] == "meet", st)
+ok &= check("bottom button on Bib -> meet", st["reaction"] == "meet", st)
 _, st = run("0.2:ostopwatch 0.5:P 1.0:P 1.4:B", 1.8)
 ok &= check("stopwatch keeps both buttons (start/lap, reset)", st["screen"] == "stopwatch", st)
 _, st = run("0.2:otimer 0.6:d179,325 0.65:u", 3.0)
 ok &= check("timer starts", st["screen"] == "timer", st)
 _, st = run("0.2:otimer 0.4:d62,320 0.5:m85,350 0.6:m100,372 0.7:u 0.9:d179,325 0.95:u", 64)  # knob to 1 min, start
-ok &= check("1-minute timer rings: back to Pip, surprised", st["screen"] == "pip" and st["reaction"] == "time's", st)
+ok &= check("1-minute timer rings: back to Bib, surprised", st["screen"] == "bib" and st["reaction"] == "time's", st)
 _, st = run("0.3:S 1.0:S 1.8:S 2.5:S 3.3:S 4.0:S", 4.5)
 ok &= check("shaken three times in a row -> dull for a while", st["mood"] == "dull" and st["reaction"] == "shaken", st)
 
@@ -256,7 +256,7 @@ ok &= check("maze: tilt down, then right -> the ball rolls down and right", b0 a
 _, st = run(held + " 1.0:P", 1.4)
 ok &= check("maze: top button deals a new one, stays in the app", st["screen"] == "maze", st)
 _, st = run("0.3:ogames 0.8:B", 1.6)
-ok &= check("games in the list menu: bottom button goes back to the menu, not to Pip", st["screen"] == "menu", st)
+ok &= check("games in the list menu: bottom button goes back to the menu, not to Bib", st["screen"] == "menu", st)
 # the dice: pick in the picker (chip at the top), roll, read what they show
 # picker: d4 d6 d8 d10 at y 106 (x 95 187 279 371), d12 d20 d100 at y 214 (x 141 233 325); «бросить» at y 312;
 # the tally under the cup at y 378
@@ -309,7 +309,7 @@ ok &= check("a notification shows a banner (its text hidden by default)", st["sc
 _, st = run("0.1:L2 0.3:I2 1.3:N", 1.7)
 ok &= check("privacy off: no banner, nothing kept", st["screen"] != "banner", st)
 _, st = run("0.1:L2 0.3:onotify 0.6:d233,86 0.65:u", 1.0)
-ok &= check("notifications: no privacy switch on Pip any more (the app has it): a tap under the title changes nothing", st["screen"] == "notify", st)
+ok &= check("notifications: no privacy switch on Bib any more (the app has it): a tap under the title changes nothing", st["screen"] == "notify", st)
 _, st = run("", 33)
 ok &= check("left alone 30 s: the screen sleeps", st["display"] == "0", st)
 _, st = run("34:d233,233 34.1:u", 36)
@@ -320,19 +320,19 @@ ok &= check("asleep: picked up (turned) wakes him", st["display"] == "1", st)
 _, st = run("0.3:J30 0.8:J19", 1.4)
 ok &= check("battery: down to 19 % -> the low battery screen", st["screen"] == "lowbat", st["screen"])
 _, st = run("0.3:J30 0.8:J19 1.2:d233,233 1.25:u", 1.8)
-ok &= check("battery: a tap closes it (and does not poke Pip)", st["screen"] == "pip" and st["reaction"] != "poke", (st["screen"], st["reaction"]))
+ok &= check("battery: a tap closes it (and does not poke Bib)", st["screen"] == "bib" and st["reaction"] != "poke", (st["screen"], st["reaction"]))
 _, st = run("0.3:J30 0.8:J19", 6.5)
-ok &= check("battery: it goes by itself", st["screen"] == "pip", st["screen"])
+ok &= check("battery: it goes by itself", st["screen"] == "bib", st["screen"])
 _, st = run("0.3:J19 0.6:d233,233 0.65:u 1.0:J18", 1.4)
-ok &= check("battery: once for 20 %, not again at 18 %", st["screen"] == "pip", st["screen"])
+ok &= check("battery: once for 20 %, not again at 18 %", st["screen"] == "bib", st["screen"])
 _, st = run("0.3:J19 0.6:d233,233 0.65:u 1.0:J9", 1.4)
 ok &= check("battery: again at 10 %", st["screen"] == "lowbat", st["screen"])
 _, st = run("0.3:J19+ 0.4:d233,233 0.45:u 0.8:J19", 1.2)
-ok &= check("battery: unplugged at 19 % after charging: no warning yet", st["screen"] == "pip", st["screen"])
+ok &= check("battery: unplugged at 19 % after charging: no warning yet", st["screen"] == "bib", st["screen"])
 _, st = run("0.3:J50 0.8:J50+", 1.4)
 ok &= check("battery: the cable in -> the charging screen", st["screen"] == "charging", st["screen"])
 _, st = run("0.3:J50 0.8:J50+", 5.0)
-ok &= check("battery: the charging screen goes by itself", st["screen"] == "pip", st["screen"])
+ok &= check("battery: the charging screen goes by itself", st["screen"] == "bib", st["screen"])
 _, st = run("0:a0,0,-1 2.5:J50 3.0:J50+", 3.4)
 ok &= check("battery: face down asleep, the cable in wakes the screen to show it", st["display"] == "1" and st["screen"] == "charging", (st["display"], st["screen"]))
 
@@ -347,7 +347,7 @@ ok &= check("night: off by default, nothing changes at 23:00", (st["night"], st[
 _, st = run(night + " 1.2:T11 2.2:T9", 4.0)
 ok &= check("night: over at 08:00", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
 _, st = run("0.1:L2 " + night + " 1.2:T11 2.5:N", 3.0)
-ok &= check("night: a notification brings no banner", st["screen"] == "pip", st["screen"])
+ok &= check("night: a notification brings no banner", st["screen"] == "bib", st["screen"])
 _, st = run(night + " 1.2:T11 2.3:osettings 2.7:d150,106 2.8:m200,106 2.9:m250,106 3.0:u", 3.4)
 ok &= check("night: dragging the brightness undoes the dim till morning", st["bnow"] == st["bright"] and st["bnow"] != "20", (st["bnow"], st["bright"]))
 
@@ -355,7 +355,7 @@ ok &= check("night: dragging the brightness undoes the dim till morning", st["bn
 _, st = run("0.3:otorch", 1.0)
 ok &= check("torch: the panel at 100 % while it is open", st["bnow"] == "100", st["bnow"])
 _, st = run("0.3:otorch 0.7:B", 1.2)
-ok &= check("torch: back to the owner's 80 % after", (st["screen"], st["bnow"]) == ("pip", "80"), (st["screen"], st["bnow"]))
+ok &= check("torch: back to the owner's 80 % after", (st["screen"], st["bnow"]) == ("bib", "80"), (st["screen"], st["bnow"]))
 _, st = run("0.3:otorch 0.7:d233,100 0.75:m233,200 0.8:m233,300 0.85:m233,400 0.9:u", 1.4)
 ok &= check("torch: dragging down dims it and stays open", st["screen"] == "torch", st["screen"])
 _, st = run(night + " 1.2:T11 2.3:otorch", 3.0)
@@ -373,13 +373,13 @@ _, st = run("0.1:l2 0.3:olist 0.8:d233,380 0.85:m233,300 0.9:m233,220 0.95:m233,
 ok &= check("list: a drag scrolls, nothing is ticked", (st["screen"], st["list"]) == ("list", "1/18"), (st["screen"], st["list"]))
 _, st = run("0.1:l1 0.3:olist 0.8:d330,233 0.85:m260,233 0.9:m180,233 0.95:m120,233 1.0:u", 1.6)
 ok &= check("list: a flick sideways goes back to the menu", st["screen"] == "menu", st["screen"])
-# Boba and Biba: a pretend second Pip ("Biba"), heard only when Pip listens, as the radio would
+# Boba and Biba: a pretend second Bib ("Biba"), heard only when Bib listens, as the radio would
 _, st = run("0.3:ofriend", 1.0)
 ok &= check("friend: not introduced -> the app offers to introduce them", (st["screen"], st["fview"], st["friend"]) == ("friend", "1", "-"), st)
 _, st = run("0.3:ofriend 0.6:P 0.7:c 0.7:b-40 1.6:P", 2.5)
 ok &= check("friend: both looking, held together, yes -> introduced, the feelings", (st["friend"], st["fview"]) == ("Biba", "2"), st)
 _, st = run("0.05:b-45 0.1:c", 5)
-ok &= check("friend: a Pip not introduced is ignored", (st["friend"], st["near"], st["reaction"]) == ("-", "0", ""), st)
+ok &= check("friend: a Bib not introduced is ignored", (st["friend"], st["near"], st["reaction"]) == ("-", "0", ""), st)
 for sig, near, mood in ((-85, "1", None), (-70, "2", None), (-55, "3", "shy"), (-35, "4", "love")):
     _, st = run(f"0.05:b{sig} 0.1:z", 1.5)
     good = st["near"] == near and (mood is None or st["mood"] == mood) and (near == "1" or st["why"] == "6.3") and st["reaction"] in ("", "touching")
@@ -397,7 +397,7 @@ ok &= check("friend: the other one is sad -> worried", st["reaction"] == "worrie
 _, st = run("0.05:b-60 0.1:z 0.5:e1", 3)
 ok &= check("friend: a feeling comes -> he shows it", (st["reaction"], st["mood"], st["fgot"]) == ("feeling", "love", "1"), st)
 _, st = run("0.05:b-60 0.1:z 0.3:P 0.5:e2", 3)
-ok &= check("friend: a feeling comes while the menu is open -> back to Pip", (st["screen"], st["mood"]) == ("pip", "lonely"), st)
+ok &= check("friend: a feeling comes while the menu is open -> back to Bib", (st["screen"], st["mood"]) == ("bib", "lonely"), st)
 _, st = run("0.1:z 0.2:b-60 0.3:ofriend 0.7:d355,111 0.75:u 1.0:d233,215 1.05:u", 3)
 ok &= check("friend: pick «скучаю», tap the middle -> sent and delivered", (st["fsent"], st["peer"]) == ("2+", "2"), st)
 _, st = run("0.1:z 0.3:ofriend 0.7:P", 3)
@@ -421,11 +421,11 @@ def code_of(secret):
 want = code_of([0x11 ^ (0x22 + i) for i in range(10)])
 MEET = "0.3:ofriend 0.6:P 0.7:c 0.7:b-40 "
 _, st = run(MEET + "3:P", 5)
-ok &= check("key: introduced -> the two share a secret, Pip aired all of its key", (st["friend"], st["fcode"], st["pk"]) == ("Biba", want, "15"), (st["friend"], st["fcode"], st["pk"], want))
+ok &= check("key: introduced -> the two share a secret, Bib aired all of its key", (st["friend"], st["fcode"], st["pk"]) == ("Biba", want, "15"), (st["friend"], st["fcode"], st["pk"], want))
 _, st = run("0.3:ofriend 0.6:P 0.7:cold 0.7:b-40 3:P", 4)
-ok &= check("key: an older Pip, no key -> not asked about at once", st["friend"] == "-", st)
+ok &= check("key: an older Bib, no key -> not asked about at once", st["friend"] == "-", st)
 _, st = run("0.3:ofriend 0.6:P 0.7:cold 0.7:b-40 13:P", 14)
-ok &= check("key: an older Pip -> introduced after a wait, without a secret", (st["friend"], st["fcode"]) == ("Biba", "-"), st)
+ok &= check("key: an older Bib -> introduced after a wait, without a secret", (st["friend"], st["fcode"]) == ("Biba", "-"), st)
 _, st = run("0.1:z 0.2:b-60", 3)
 ok &= check("key: friends from before have none", (st["friend"], st["fcode"]) == ("Biba", "-"), st)
 # the friend far away: the phones carry the same markers (y: the relay), none of the reactions to being near
@@ -438,7 +438,7 @@ ok &= check("far: the friend not on the relay -> it waits", (st["fsent"], st["pe
 _, st = run("0.1:z 0.2:y1 0.3:ofriend 0.7:P 2:y2", 4)
 ok &= check("far: it comes onto the relay -> the waiting feeling gets there", (st["fsent"], st["peer"]) == ("1+", "1"), st)
 _, st = run("0.1:y2 0.2:e1", 3)
-ok &= check("far: a Pip not introduced gets nothing", (st["friend"], st["fgot"]) == ("-", "0"), st)
+ok &= check("far: a Bib not introduced gets nothing", (st["friend"], st["fgot"]) == ("-", "0"), st)
 FAR = "0.1:z 0.15:y2 0.5:qi 2.5:P"
 _, st = run(FAR + " 3.5:qm4 4.8:d137,137 4.85:u", 6)
 ok &= check("far: noughts and crosses over the relay, a move each way", (st["xo"], st["pg"]) == ("O...X....0", "2.1.0.0"), (st["xo"], st["pg"]))
@@ -446,18 +446,18 @@ _, st = run(FAR, 130, fps=5)
 ok &= check("far: a long think does not end the game", st["game"] == "3", st)
 _, st = run(FAR + " 4:y1", 130, fps=5)
 ok &= check("far: the friend gone from the relay -> the game ends", st["game"] == "4", st)
-# noughts and crosses with the friend's Pip (the pretend Biba takes its turns when told)
+# noughts and crosses with the friend's Bib (the pretend Biba takes its turns when told)
 INV = "0.05:b-60 0.1:z 0.5:qi"          # Biba asks
 PLAY = INV + " 2.5:P"                            # ... and is taken up with the top button
-ASK = "0.05:b-60 0.1:z 0.3:oxo 0.8:d312,408 0.85:u"  # Pip asks: the third choice under the board
+ASK = "0.05:b-60 0.1:z 0.3:oxo 0.8:d312,408 0.85:u"  # Bib asks: the third choice under the board
 _, st = run(INV, 3.5)
-ok &= check("game: an invitation shows on his face", (st["screen"], st["game"], st["reaction"]) == ("pip", "2", "invited"), st)
+ok &= check("game: an invitation shows on his face", (st["screen"], st["game"], st["reaction"]) == ("bib", "2", "invited"), st)
 _, st = run(PLAY, 4)
 ok &= check("game: the top button takes it -> the board, Biba is told", (st["screen"], st["game"], st["pg"][0]) == ("xo", "3", "2"), st)
 _, st = run(INV + " 2.5:B", 4)
-ok &= check("game: the bottom button declines, Biba is told", (st["screen"], st["game"], st["pg"][0]) == ("pip", "0", "3"), st)
+ok &= check("game: the bottom button declines, Biba is told", (st["screen"], st["game"], st["pg"][0]) == ("bib", "0", "3"), st)
 _, st = run(INV + " 2.5:d233,294 2.55:u", 4)
-ok &= check("game: «Да» on the card works by touch too", (st["screen"], st["game"]) in (("xo", "3"), ("pip", "2")), st)
+ok &= check("game: «Да» on the card works by touch too", (st["screen"], st["game"]) in (("xo", "3"), ("bib", "2")), st)
 _, st = run(PLAY + " 3.5:qm4", 5)
 ok &= check("game: Biba's mark arrives, then it is your turn", st["xo"] == "....X....1", st["xo"])
 _, st = run(PLAY + " 3.5:qm4 4.8:d137,137 4.85:u", 6)
@@ -477,10 +477,10 @@ ok &= check("game: Biba accepts -> you are crosses and start", (st["game"], st["
 _, st = run(ASK + " 1.5:qd", 4)
 ok &= check("game: Biba says no -> says so", st["game"] == "4", st)
 _, st = run(INV + " 2.5:qd", 5)
-ok &= check("game: the invitation withdrawn -> the card goes", (st["screen"], st["game"]) == ("pip", "0"), st)
+ok &= check("game: the invitation withdrawn -> the card goes", (st["screen"], st["game"]) == ("bib", "0"), st)
 _, st = run(ASK + " 0.9:qi", 4)
 ok &= check("game: both ask at once -> one game", st["game"] == "3", st)
-# the new games: rock paper scissors and sea battle (with Pip or with Biba), the tower and the rim runner
+# the new games: rock paper scissors and sea battle (with Bib or with Biba), the tower and the rim runner
 def field(st, name):
     return st[name].split(":")
 def tap(t, at):  # a tap at (x,y) at time t
@@ -488,7 +488,7 @@ def tap(t, at):  # a tap at (x,y) at time t
     return f"{t}:d{x},{y} {t + 0.05:.2f}:u"
 _, st = run("0.3:orps " + tap(0.8, (233, 314)), 2.0)
 r = field(st, "rps")
-ok &= check("rps with Pip: scissors picked, he shows his, the score counts the round",
+ok &= check("rps with Bib: scissors picked, he shows his, the score counts the round",
             r[0] == "2" and r[1] in ("1", "2", "3") and sum(map(int, r[2].split("-"))) == (0 if r[1] == "2" else 1), st["rps"])
 _, st = run("0.05:b-60 0.1:z 0.5:qi1 2.5:P 3.2:qm1 " + tap(3.6, (341, 314)), 4.8)
 ok &= check("rps with Biba: invited, Biba rock, you paper -> you win, Biba got your pick",
@@ -500,10 +500,10 @@ ok &= check("rps with Biba: picked, Biba has not -> hers hidden, waiting", st["r
 _, st = run("0.05:b-60 0.1:z 0.3:orps " + tap(0.9, (290, 390)), 2.5)
 ok &= check("rps: the Biba chip asks her", (st["game"], st["pg"][0]) == ("1", "1"), (st["game"], st["pg"]))
 _, st = run("0.3:osea " + tap(0.8, (233, 235)) + " ", 1.2)
-ok &= check("sea with Pip: your shot -> his turn", field(st, "sea")[0] == "0", st["sea"])
+ok &= check("sea with Bib: your shot -> his turn", field(st, "sea")[0] == "0", st["sea"])
 _, st = run("0.3:osea " + tap(0.8, (233, 235)), 5.0)
 s_ = field(st, "sea")
-ok &= check("sea with Pip: he shoots back, then your turn again, their board shown", (s_[0], s_[2]) == ("1", "T"), st["sea"])
+ok &= check("sea with Bib: he shoots back, then your turn again, their board shown", (s_[0], s_[2]) == ("1", "T"), st["sea"])
 SEA_DUO = "0.05:b-60 0.1:z 0.5:qi2 2.5:P"
 _, st = run(SEA_DUO + " 3.2:qm12", 4.4)
 ok &= check("sea with Biba: she shoots first -> your board, your answer reaches her, then your turn",
@@ -528,7 +528,7 @@ _, st = run("0.3:orunner 0.8:P", 1.0)
 ok &= check("runner: the top button starts him with a jump", field(st, "run")[2] == "1" and int(field(st, "run")[3]) > 20, st["run"])
 _, st = run("0.3:orunner 0.8:d233,233 0.83:u", 9.0, fps=15)
 ok &= check("runner: never jumping, he hits a stone", field(st, "run")[2] == "2", st["run"])
-# «Спросить»: a finger held records (the pretend mic hears room noise), let go and it goes to the phone; Pip thinks, then
+# «Спросить»: a finger held records (the pretend mic hears room noise), let go and it goes to the phone; Bib thinks, then
 # the question and the pretend AI's answer show (v: how the pretend phone answers, see sim/main.c)
 ASK = "0.05:V45 0.1:L3 0.3:oask 0.8:d233,233"
 _, st = run(ASK, 2.4)
@@ -579,11 +579,11 @@ ok &= check("lists: a flick right on the first goes back", st["screen"] == "menu
 # the pocket lock: x of the lock button, then the circle in the middle
 lock = "0.3:osettings 0.7:d371,344 0.75:u"
 _, st = run(lock, 1.4)
-ok &= check("lock: the button locks and goes to Pip", (st["lock"], st["screen"]) == ("1", "pip"), (st["lock"], st["screen"]))
+ok &= check("lock: the button locks and goes to Bib", (st["lock"], st["screen"]) == ("1", "bib"), (st["lock"], st["screen"]))
 _, st = run(lock + " 1.4:d233,120 1.43:m233,220 1.46:m233,320 1.5:u", 2.2)
-ok &= check("lock: a swipe does nothing", (st["lock"], st["screen"]) == ("1", "pip"), (st["lock"], st["screen"]))
+ok &= check("lock: a swipe does nothing", (st["lock"], st["screen"]) == ("1", "bib"), (st["lock"], st["screen"]))
 _, st = run(lock + " 1.4:P 1.8:B", 2.4)
-ok &= check("lock: the buttons do nothing", (st["lock"], st["screen"], st["reaction"] == "meet") == ("1", "pip", False), (st["lock"], st["screen"], st["reaction"]))
+ok &= check("lock: the buttons do nothing", (st["lock"], st["screen"], st["reaction"] == "meet") == ("1", "bib", False), (st["lock"], st["screen"], st["reaction"]))
 _, st = run(lock + " 1.4:d233,220 1.5:u 2.0:d233,220 2.5:u", 3.0)
 ok &= check("lock: a tap and a short press do not open it", st["lock"] == "1", st["lock"])
 _, st = run(lock + " 1.4:d233,220 1.5:u 2.0:d233,220 4.0:u", 4.4)
@@ -617,13 +617,13 @@ ok &= check("list: drag up a row, top button opens the focused app -> weather", 
 _, st = run("0.2:ostopwatch 0.5:B", 0.9)
 ok &= check("stopwatch at zero: bottom button leaves -> menu", st["screen"] == "menu", st)
 
-# Settings, like a phone: pulled down from Pip, two sliders (brightness at x 177, volume at x 289, y 88..248) and four
-# round buttons in two rows: at y 252 energy saving 73, sleep 153, Pip's voice 233, do not disturb 313, Bluetooth 393;
+# Settings, like a phone: pulled down from Bib, two sliders (brightness at x 177, volume at x 289, y 88..248) and four
+# round buttons in two rows: at y 252 energy saving 73, sleep 153, Bib's voice 233, do not disturb 313, Bluetooth 393;
 # at y 344 night 95, torch 187, find 279, lock 371
 _, st = run("0.3:d233,120 0.33:m233,200 0.36:m233,280 0.38:u", 1.0)
-ok &= check("Pip: a flick down pulls the settings down", st["screen"] == "settings", st)
+ok &= check("Bib: a flick down pulls the settings down", st["screen"] == "settings", st)
 _, st = run("0.3:d233,330 0.33:m233,250 0.36:m233,170 0.38:u", 1.0)
-ok &= check("Pip: a flick up brings the apps", st["screen"] == "menu", st)
+ok &= check("Bib: a flick up brings the apps", st["screen"] == "menu", st)
 _, st = run("0.3:osettings 0.7:d150,106 0.8:m200,106 0.9:m300,106 1.0:u", 1.4)
 ok &= check("settings: drag the brightness up -> 100%, kept, and the panel stays", (st["bright"], st["saves"], st["screen"]) == ("100", "1", "settings"), st)
 _, st = run("0.3:osettings 0.7:d300,106 0.8:m260,106 0.9:m220,106 1.0:u", 1.4)
@@ -635,36 +635,36 @@ ok &= check("settings: the leaf turns energy saving on", (st["eco"], st["saves"]
 _, st = run("0.3:osettings 0.7:d153,252 0.75:u 1.0:d153,252 1.05:u", 1.4)
 ok &= check("settings: the sleep toggle steps 30 s -> 1 min -> 2 min", st["sleep"] == "120", st)
 _, st = run("0.1:L2 0.3:osettings 0.7:d313,252 0.75:u 1.0:B 1.5:N", 2.0)
-ok &= check("settings: do not disturb -> a notification brings no banner", st["screen"] == "pip", st)
+ok &= check("settings: do not disturb -> a notification brings no banner", st["screen"] == "bib", st)
 _, st = run("0.3:osettings 0.7:d233,400 0.73:m233,330 0.76:m233,250 0.78:u", 1.4)
-ok &= check("settings: pushed back up -> Pip", st["screen"] == "pip", st)
+ok &= check("settings: pushed back up -> Bib", st["screen"] == "bib", st)
 _, st = run("0.3:osettings 0.7:B", 1.2)
-ok &= check("settings: bottom button -> Pip", st["screen"] == "pip", st)
+ok &= check("settings: bottom button -> Bib", st["screen"] == "bib", st)
 _, st = run("0.3:osettings 0.7:P", 1.2)
 ok &= check("settings: top button does nothing (no flicker back)", st["screen"] == "settings", st)
-# the other flicks on Pip: right brings the notifications, left the page to his right: how he is
+# the other flicks on Bib: right brings the notifications, left the page to his right: how he is
 right, left = "0.3:d120,233 0.33:m200,233 0.36:m300,233 0.38:u", "{t}:d340,233 {u}:m260,233 {v}:m160,233 {w}:u"
 _, st = run("" + right, 1.0)
-ok &= check("Pip: a flick right brings the notifications", st["screen"] == "notify", st)
+ok &= check("Bib: a flick right brings the notifications", st["screen"] == "notify", st)
 _, st = run("0.1:L2 0.15:N 0.2:N " + right + " 0.8:P " + left.format(t=1.2, u=1.23, v=1.26, w=1.28), 1.8)
-ok &= check("an open notification: a flick left goes back to the list, not to Pip", st["screen"] == "notify", st["screen"])
+ok &= check("an open notification: a flick left goes back to the list, not to Bib", st["screen"] == "notify", st["screen"])
 _, st = run("0.1:L2 0.15:N 0.2:N " + right + " 0.8:P " + left.format(t=1.2, u=1.23, v=1.26, w=1.28) + " " + left.format(t=1.8, u=1.83, v=1.86, w=1.88), 2.4)
-ok &= check("and a second flick left goes on to Pip", st["screen"] == "pip", st["screen"])
+ok &= check("and a second flick left goes on to Bib", st["screen"] == "bib", st["screen"])
 _, st = run("" + right + " " + left.format(t=0.9, u=0.93, v=0.96, w=0.98), 1.5)
-ok &= check("notifications: a flick left goes back to Pip", st["screen"] == "pip", st)
+ok &= check("notifications: a flick left goes back to Bib", st["screen"] == "bib", st)
 _, st = run("" + left.format(t=0.3, u=0.33, v=0.36, w=0.38), 1.0)
-ok &= check("Pip: a flick left brings his own page (care)", st["screen"] == "care", st["screen"])
+ok &= check("Bib: a flick left brings his own page (care)", st["screen"] == "care", st["screen"])
 _, st = run("" + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:d120,233 1.13:m200,233 1.16:m300,233 1.18:u", 1.8)
-ok &= check("care: a flick right goes back to Pip", st["screen"] == "pip", st["screen"])
+ok &= check("care: a flick right goes back to Bib", st["screen"] == "bib", st["screen"])
 _, st = run("" + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:B", 1.7)
-ok &= check("care: the bottom button goes back to Pip, not to the menu", st["screen"] == "pip", st["screen"])
+ok &= check("care: the bottom button goes back to Bib, not to the menu", st["screen"] == "bib", st["screen"])
 _, st = run("0.3:osettings 0.7:d187,344 0.75:u", 1.4)
 ok &= check("settings: the torch button turns the screen into a torch", (st["screen"], st["bnow"]) == ("torch", "100"), (st["screen"], st["bnow"]))
 _, st = run("0.3:osettings 0.7:d187,344 0.75:u 1.2:B", 1.8)
-ok &= check("torch from the settings: the bottom button goes back to Pip", (st["screen"], st["bnow"]) == ("pip", "80"), (st["screen"], st["bnow"]))
-# the list goes back to Pip when it is pulled down from its top, not from further down
+ok &= check("torch from the settings: the bottom button goes back to Bib", (st["screen"], st["bnow"]) == ("bib", "80"), (st["screen"], st["bnow"]))
+# the list goes back to Bib when it is pulled down from its top, not from further down
 _, st = run("0.2:P 0.7:d233,150 0.75:m233,220 0.8:m233,290 0.85:u", 1.4)
-ok &= check("list: pulled down at the top -> Pip", st["screen"] == "pip", st)
+ok &= check("list: pulled down at the top -> Bib", st["screen"] == "bib", st)
 _, st = run("0.2:P 0.6:d233,330 0.65:m233,250 0.7:m233,180 0.8:u 1.7:d233,150 1.75:m233,200 1.8:m233,250 1.85:u", 2.4)
 ok &= check("list: pulled down from further down only scrolls", st["screen"] == "menu", st)
 
@@ -681,7 +681,7 @@ for app_ in ("clock", "noise", "care", "xo"):
     _, st = run("0.3:o%s 0.7:P" % app_, 1.1)
     ok &= check("%s: the top button does not leave" % app_, st["screen"] == app_, st["screen"])
 _, st = run("0.3:otorch 0.7:P 0.9:B", 1.3)
-ok &= check("torch: top changes the colour, bottom leaves", st["screen"] == "pip", st["screen"])
+ok &= check("torch: top changes the colour, bottom leaves", st["screen"] == "bib", st["screen"])
 # the stopwatch starts with a tap (it said nothing and waited for the top button before)
 _, st = run("0.3:ostopwatch 0.7:d233,233 0.73:u", 1.6, name="sw")
 ok &= check("stopwatch: a tap starts it", st["screen"] == "stopwatch", st["screen"])
@@ -720,26 +720,26 @@ ok &= check("weather: a day later its tomorrow is today", st["wx"] == "t=-12,day
 _, st = run("0.2:L1", 0.6)
 ok &= check("phone: pairing shows the code on top", st["screen"] == "pair", st)
 _, st = run("0.2:L1 0.5:P", 0.9)
-ok &= check("phone: top button confirms the code -> pair_ok, back to Pip", st["phone"] == "pair_ok" and st["screen"] == "pip", st)
+ok &= check("phone: top button confirms the code -> pair_ok, back to Bib", st["phone"] == "pair_ok" and st["screen"] == "bib", st)
 _, st = run("0.2:L2 0.4:N", 0.8)
-ok &= check("phone: a notification drops a banner over Pip", st["screen"] == "banner", st)
+ok &= check("phone: a notification drops a banner over Bib", st["screen"] == "banner", st)
 _, st = run("0.2:L2 0.4:N", 7.0)
-ok &= check("phone: the banner goes by itself after 6 s", st["screen"] == "pip", st)
+ok &= check("phone: the banner goes by itself after 6 s", st["screen"] == "bib", st)
 _, st = run("0.2:L2 0.4:N 0.8:P 1.3:P", 1.7)
 ok &= check("phone: banner -> top opens it -> top again marks it read on the phone", st["phone"] == "note_dismiss" and st["screen"] == "notify", st)
 _, st = run("0.2:f1", 1.0)
-ok &= check("find Pip: «Я здесь!» over everything, at full brightness", (st["screen"], st["bnow"]) == ("find!", "100"), (st["screen"], st["bnow"]))
+ok &= check("find Bib: «Я здесь!» over everything, at full brightness", (st["screen"], st["bnow"]) == ("find!", "100"), (st["screen"], st["bnow"]))
 _, st = run("0.2:f1 0.6:B", 1.2)
-ok &= check("find Pip: any button stops it and tells the app", (st["screen"], st["phone"], st["bnow"]) == ("pip", "found", "80"), (st["screen"], st["phone"], st["bnow"]))
+ok &= check("find Bib: any button stops it and tells the app", (st["screen"], st["phone"], st["bnow"]) == ("bib", "found", "80"), (st["screen"], st["phone"], st["bnow"]))
 _, st = run("0.2:f1 0.6:d233,233 0.7:u", 1.2)
-ok &= check("find Pip: a touch stops it too", (st["screen"], st["phone"]) == ("pip", "found"), (st["screen"], st["phone"]))
+ok &= check("find Bib: a touch stops it too", (st["screen"], st["phone"]) == ("bib", "found"), (st["screen"], st["phone"]))
 _, st = run("0.2:f1 0.6:f0", 1.2)
-ok &= check("find Pip: the app can stop it", (st["screen"], st["phone"]) == ("pip", "-"), (st["screen"], st["phone"]))
+ok &= check("find Bib: the app can stop it", (st["screen"], st["phone"]) == ("bib", "-"), (st["screen"], st["phone"]))
 _, st = run("0.2:L3 0.3:ofind 0.6:P", 1.2)
 _, st2 = run("0.3:osettings 0.7:d279,344 0.75:u", 1.4)
 ok &= check("settings: the last button opens «где телефон»", st2["screen"] == "find", st2["screen"])
 _, st2 = run("0.3:osettings 0.7:d279,344 0.75:u 1.2:B", 2.0)
-ok &= check("settings: back from «где телефон» goes to Pip", st2["screen"] == "pip", st2["screen"])
+ok &= check("settings: back from «где телефон» goes to Bib", st2["screen"] == "bib", st2["screen"])
 ok &= check("find the phone: the top button calls, the app answers", (st["screen"], st["phone"], st["ring"]) == ("find", "find_phone", "ringing"), (st["screen"], st["phone"], st["ring"]))
 _, st = run("0.2:L3 0.3:ofind 0.6:P 1.0:P", 1.5)
 ok &= check("find the phone: again stops it", (st["phone"], st["ring"]) == ("find_stop", "idle"), (st["phone"], st["ring"]))
@@ -750,11 +750,11 @@ ok &= check("notifications: the last row deletes them all, here and on the phone
 _, st = run("0.1:L2 0.2:N 0.6:onotify 1.0:d233,330 1.05:m233,190 1.1:m233,50 1.15:u 1.6:P", 2.0)
 ok &= check("notifications: one alone has no delete-all row (the top opens it)", st["notes"] == "1", st)
 _, st = run("0.2:L2 0.4:N 0.5:N 0.6:N 0.8:onotify 1.2:B", 1.6)
-ok &= check("phone: the notification list leaves with the bottom button (back to Pip)", st["screen"] == "pip", st)
+ok &= check("phone: the notification list leaves with the bottom button (back to Bib)", st["screen"] == "bib", st)
 _, st = run("0.2:L2 0.4:C1", 0.8)
 ok &= check("phone: an incoming call takes the screen", st["screen"] == "call", st)
 _, st = run("0.2:L2 0.4:C1 0.7:B", 1.0)
-ok &= check("phone: bottom button declines the call", st["phone"] == "call_decline" and st["screen"] == "pip", st)
+ok &= check("phone: bottom button declines the call", st["phone"] == "call_decline" and st["screen"] == "bib", st)
 _, st = run("0.2:L2 0.3:M1 0.4:omusic 0.8:P", 1.1)
 ok &= check("phone: music, top button -> play_pause", st["phone"] == "play_pause" and st["screen"] == "music", st)
 _, st = run("0.2:L2 0.3:M1 0.4:omusic 0.8:d330,240 0.83:m230,240 0.86:m120,240 0.9:u", 1.2)
@@ -765,7 +765,7 @@ _, st = run("0.2:L2 0.4:ocamera 0.8:P", 4.2)
 ok &= check("phone: camera, top button, 3 s countdown -> one shot", st["shots"] == "1" and st["screen"] == "camera", st)
 _, st = run("0.2:L2 0.4:ocamera 0.8:P 1.5:B", 4.2)
 ok &= check("phone: camera, bottom button cancels the countdown", st["shots"] == "0", st)
-# the camera says what to switch on while the Android phone does not listen to Pip's keys
+# the camera says what to switch on while the Android phone does not listen to Bib's keys
 def hint_lit(img):
     return sum(1 for y in range(338, 402, 2) for x in range(100, 366, 2) if img.getpixel((x, y)) > 60)
 img, st = run("0.1:L3 0.2:H1 0.4:ocamera", 1.6, "th")
@@ -774,7 +774,7 @@ img, st = run("0.1:L3 0.4:ocamera", 1.6, "th")
 img2, st2 = run("0.1:L2 0.2:H1 0.4:ocamera", 1.6, "th")
 ok &= check("camera: the Android phone has not switched the keys on -> the page says what to do; otherwise not",
             lit_off > 60 and hint_lit(img) == 0 and hint_lit(img2) == 0, (lit_off, hint_lit(img), hint_lit(img2)))
-# the remote: a computer pairs like the phone does; then Pip is its touchpad
+# the remote: a computer pairs like the phone does; then Bib is its touchpad
 _, st = run("0.3:oremote", 0.8)
 ok &= check("remote without a computer: shows how to pair, the computer gets nothing", st["screen"] == "remote" and st["host"] == "off", st)
 _, st = run("0.3:oremote 0.6:P", 1.0)
@@ -784,7 +784,7 @@ ok &= check("remote without a computer: the bottom button goes back to the menu"
 _, st = run("0.2:X1", 0.6)
 ok &= check("remote: a computer asks to pair -> the code on top", st["screen"] == "pair" and st["host"] == "pairing", st)
 _, st = run("0.2:X1 0.5:P", 0.9)
-ok &= check("remote: top button confirms the code -> the computer is on", st["host"] == "on" and st["screen"] == "pip", st)
+ok &= check("remote: top button confirms the code -> the computer is on", st["host"] == "on" and st["screen"] == "bib", st)
 PAD = "0.1:X2 0.3:oremote"
 _, st = run(PAD + " 0.6:d233,233 0.65:m263,233 0.7:m293,233 0.75:m323,240 0.8:u", 1.2)
 ok &= check("touchpad: the finger moves the pointer right, no click, stays in the app", int(st["mx"]) > 90 and abs(int(st["my"])) < 40 and st["clicks"] == "0" and st["screen"] == "remote", st)
@@ -836,7 +836,7 @@ for a in ("notify", "music", "camera"):
     if st["screen"] != (a if a == "notify" else "banner") or lit < 20: bad.append((a, st["screen"], lit))
 ok &= check("the phone apps draw with a phone connected (banners over the others)", not bad, bad)
 
-# voice: the synth itself, and Pip speaking through the real paths
+# voice: the synth itself, and Bib speaking through the real paths
 r = subprocess.run([os.path.join(os.path.dirname(sim), "voice_test")], capture_output=True, text=True)
 ok &= check("voice: all sounds audible, ending, pitched right; calling grows louder (voice_test)", r.returncode == 0, r.stderr.strip())
 import wave, struct
@@ -854,11 +854,11 @@ ok &= check("the menu wheel clicks as rows pass, silent before", ticks[0] < 50 a
 curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 4.8), (5.0, 5.5), (6.2, 9.8), (10.0, 10.5)])
 ok &= check("swearing: one curse and its beep every 5 s, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
 night_quiet = loudness("0.3:osettings 0.7:d95,344 0.75:u 1.0:B 1.2:T11 2.5:d233,233 2.55:u", 3.0, [(2.55, 2.9)])[0]
-ok &= check("night: Pip makes no sound", night_quiet < 50, night_quiet)
+ok &= check("night: Bib makes no sound", night_quiet < 50, night_quiet)
 muted = loudness("0.2:osettings 0.7:d380,168 0.75:m250,168 0.8:m120,168 0.82:m60,168 0.85:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
 ok &= check("volume off in Settings mutes him", muted < 50, muted)
 quiet = loudness("0.2:osettings 0.7:d233,252 0.75:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]
-ok &= check("Pip's voice off in Settings: a poke says nothing", quiet < 50, quiet)
+ok &= check("Bib's voice off in Settings: a poke says nothing", quiet < 50, quiet)
 
 # words that keep a notification secret are found as words, not inside other ones
 def secrets(titles):
@@ -897,7 +897,7 @@ ok &= check("Bluetooth button held: its page, and it stays on", (st["screen"], s
 _, st = run("0.3:osettings 0.7:d393,252 1.6:u 2.0:d233,98 2.05:u", 2.6)
 ok &= check("Bluetooth page: the switch works there too, and is kept", (st["bton"], st["saves"], st["screen"]) == ("0", "1", "bt"), (st["bton"], st["saves"], st["screen"]))
 _, st = run("0.3:osettings 0.7:d393,252 1.6:u 2.0:B", 2.7)
-ok &= check("Bluetooth page: the bottom button goes back to Pip", st["screen"] == "pip", st["screen"])
+ok &= check("Bluetooth page: the bottom button goes back to Bib", st["screen"] == "bib", st["screen"])
 line = lambda link: run(f"0.1:L{link} 0.3:obt", 1.0)[0].crop((60, 158, 440, 182)).tobytes()
 ok &= check("Bluetooth page: the iPhone, the Android app and nobody read differently", len({line(0), line(2), line(3)}) == 3, "same")
 _, st = run("0.3:obt 0.6:d233,372 0.65:u 1.0:d233,372 1.05:u", 1.5)

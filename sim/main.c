@@ -1,8 +1,8 @@
 /* Headless recorder for the KeyPet UI: deterministic runs saved to PNG/GIF/MP4 through ffmpeg.
    The interactive simulator is the web one (sim/web).
 
-   pipsim --out a.gif [--secs 4] [--fps 30] [--events "0.5:k2 1:d100,200 1.3:m300,200 1.5:u 2:a0,0,-1"]
-   events: <sec>:k<key>         pip_key
+   bibsim --out a.gif [--secs 4] [--fps 30] [--events "0.5:k2 1:d100,200 1.3:m300,200 1.5:u 2:a0,0,-1"]
+   events: <sec>:k<key>         bib_key
                  d<x>,<y>       finger down    m<x>,<y> move    u  up
                  a<ax>,<ay>,<az> accelerometer (g, device axes), held until changed
                  S / W[g]       toggle shaking / walking on top of it (W0.6: a hard walk, 0.6 g bounce)
@@ -20,29 +20,29 @@
                  X<0|1|2>       a fake computer for the remote: gone, asks to pair, paired and back
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
-                 f<0|1>         «Найти Пипа» from the phone: stop / call
+                 f<0|1>         «Найти Биба» from the phone: stop / call
                  l<0|1|2|3>     «Список» from the phone: empty, five things, eighteen, three named lists; w3: two towns of weather
                  r<sides>       open the dice and throw one (r20; r100: the d100)
                  w<1|2>         a forecast from the phone (rainy, snowy)
-                 b<dBm> e<n> i<0|1> j<mood> c z   the other Pip (Biba): here at this signal (b alone: gone), sends a
-                                feeling, is stroked, its mood, looks to be introduced (cold: an older Pip, no keys),
+                 b<dBm> e<n> i<0|1> j<mood> c z   the other Bib (Biba): here at this signal (b alone: gone), sends a
+                                feeling, is stroked, its mood, looks to be introduced (cold: an older Bib, no keys),
                                 the two were introduced before
                  I<mode>        notification privacy (PHONE_PRIV_*: what a banner may show)
-                 H<0|1>         the Android phone has not (1) switched Pip's keys on: the camera says so
+                 H<0|1>         the Android phone has not (1) switched Bib's keys on: the camera says so
                  t<title>       a notification with this title (%XX bytes, so Russian gets through any shell)
                  qi<k> qa qd qm<v> qr<r>  a game with Biba: it asks (k: 0 noughts, 1 rock paper scissors, 2 sea
-                                battle), takes Pip's invitation, says no or leaves, moves, answers Pip's move
+                                battle), takes Bib's invitation, says no or leaves, moves, answers Bib's move
                  y<0|1|2>       the phones' relay for a far friend: none, up, Biba on it too
                  v<0..6>        «Спросить»: the phone app: 0 not there, 1 answers (default), 2 the text only (an app
                                 without the AI), 3 no internet, 4 a long answer, 5 the day's limit, 6 no answer
-                 O<f>,<0|1>     switch one of the things he reacts to (PIP_F_*) off or on
-   .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
+                 O<f>,<0|1>     switch one of the things he reacts to (BIB_F_*) off or on
+   .png saves the last frame. Prints bib's status at the end. --wav out.wav also records Bib's voice (16 kHz mono). */
 #include "fakephone.h"
 #include "mic.h"
 #include "lvgl.h"
 #include "pet.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "voice.h"
 #include "weather.h"
@@ -104,7 +104,7 @@ static void to_rgb(void)
     for (int y = 0; y < S; y++)
         for (int x = 0; x < S; x++) {
             float dx = x + 0.5f - S / 2.0f, dy = y + 0.5f - S / 2.0f;
-            float in = pip_display_on() ? fminf(fmaxf(S / 2.0f - sqrtf(dx * dx + dy * dy) + 0.5f, 0), 1) : 0; /* off: all bezel-dark */
+            float in = bib_display_on() ? fminf(fmaxf(S / 2.0f - sqrtf(dx * dx + dy * dy) + 0.5f, 0), 1) : 0; /* off: all bezel-dark */
             uint16_t c = (uint16_t)(fb[y * S + x] << 8 | fb[y * S + x] >> 8);
             float r = ((c >> 11) & 31) * 255 / 31, g = ((c >> 5) & 63) * 255 / 63, b = (c & 31) * 255 / 31;
             uint8_t *o = &rgb[(y * S + x) * 3];
@@ -117,7 +117,7 @@ static void to_rgb(void)
 static void run_event(const char *ev)
 {
     int x, y;
-    if (ev[0] == 'k') pip_key(ev[1]);
+    if (ev[0] == 'k') bib_key(ev[1]);
     else if (ev[0] == 'u') ptr.down = false;
     else if (ev[0] == 'S') shaking = !shaking;
     else if (ev[0] == 'V') room_db = (float)atof(ev + 1);
@@ -125,16 +125,16 @@ static void run_event(const char *ev)
     else if (ev[0] == 'J') shell_battery(atoi(ev + 1), strchr(ev, '+') != NULL);
     else if (ev[0] == 'W') walking = !walking, walk_g = (float)atof(ev + 1);
     else if (ev[0] == 'p') shell_button(atoi(ev + 1)), shell_button_up(atoi(ev + 1));
-    else if (ev[0] == 'n' && pip_find_mood(ev + 1) >= 0) pip_set_mood(pip_find_mood(ev + 1));
-    else if (ev[0] == 'A') pip_auto(true);
-    else if (ev[0] == 'U') pip_wake_up();
-    else if (ev[0] == 'D') pip_dev(atoi(ev + 1) != 0); /* D1: developer mode on */
+    else if (ev[0] == 'n' && bib_find_mood(ev + 1) >= 0) bib_set_mood(bib_find_mood(ev + 1));
+    else if (ev[0] == 'A') bib_auto(true);
+    else if (ev[0] == 'U') bib_wake_up();
+    else if (ev[0] == 'D') bib_dev(atoi(ev + 1) != 0); /* D1: developer mode on */
     else if (ev[0] == 'o') shell_open(ev + 1);
     else if (ev[0] == 'B') { /* pressed, and let go now or after B<s> seconds */
-        shell_button(PIP_BTN_BOOT);
-        if ((boot_hold = (float)atof(ev + 1)) <= 0) shell_button_up(PIP_BTN_BOOT);
+        shell_button(BIB_BTN_BOOT);
+        if ((boot_hold = (float)atof(ev + 1)) <= 0) shell_button_up(BIB_BTN_BOOT);
     }
-    else if (ev[0] == 'P') shell_button(PIP_BTN_PWR);
+    else if (ev[0] == 'P') shell_button(BIB_BTN_PWR);
     else if (ev[0] == 'Z') { /* Z: the notice; Z<step>,<percent>: and how far the update over Bluetooth is */
         int step, pct;
         shell_updating();
@@ -156,7 +156,7 @@ static void run_event(const char *ev)
             for (int i = 0; i < n; i++) todo_add((uint32_t)i + 1, i == 2, things[i % 5]);
         todo_end();
     }
-    else if (ev[0] == 'E') pip_eco(atoi(ev + 1) != 0);
+    else if (ev[0] == 'E') bib_eco(atoi(ev + 1) != 0);
     else if (ev[0] == 'r') apps_dice_roll(atoi(ev + 1));
     else if (ev[0] == 'w') { /* a forecast as the phone sends it: w1 a rainy day, w2 a snowy one */
         char s[420];
@@ -171,9 +171,9 @@ static void run_event(const char *ev)
     }
     else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M' || ev[0] == 'H') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
-    else if (ev[0] == 'F') pip_action(PIP_ACT_FEED);
-    else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);
-    else if (ev[0] == 'R') pet_rare_now(pip_pet(), pip_find_mood(ev + 1));
+    else if (ev[0] == 'F') bib_action(BIB_ACT_FEED);
+    else if (ev[0] == 'G') bib_action(BIB_ACT_PLAY);
+    else if (ev[0] == 'R') pet_rare_now(bib_pet(), bib_find_mood(ev + 1));
     else if (ev[0] == 'K' && strchr(ev, '=')) {
         char name[32];
         snprintf(name, sizeof name, "%.*s", (int)(strchr(ev, '=') - ev - 1), ev + 1);
@@ -198,7 +198,7 @@ static void run_event(const char *ev)
         title[n] = 0;
         phone_note(++uid, "App", title, "", 12, 0, false);
     }
-    else if (ev[0] == 'O' && strchr(ev, ',')) pip_feature(atoi(ev + 1), atoi(strchr(ev, ',') + 1) != 0); /* O7,0: no friend */
+    else if (ev[0] == 'O' && strchr(ev, ',')) bib_feature(atoi(ev + 1), atoi(strchr(ev, ',') + 1) != 0); /* O7,0: no friend */
     else if ((ev[0] == 'd' || ev[0] == 'm') && sscanf(ev + 1, "%d,%d", &x, &y) == 2) {
         ptr.x = x;
         ptr.y = y;
@@ -228,13 +228,13 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
     if (argc == 2 && !strcmp(argv[1], "--list")) { /* every mood, and fail if one has no table entry */
-        for (int i = 0; i < PIP_MOOD_COUNT; i++) {
-            if (!pip_mood_name(i)) { fprintf(stderr, "mood %d has no entry\n", i); return 1; }
-            puts(pip_mood_name(i));
+        for (int i = 0; i < BIB_MOOD_COUNT; i++) {
+            if (!bib_mood_name(i)) { fprintf(stderr, "mood %d has no entry\n", i); return 1; }
+            puts(bib_mood_name(i));
         }
         return 0;
     }
-    if (!out) { fprintf(stderr, "usage: pipsim --out file.png|gif|mp4 [--secs N] [--fps N] [--events ...]\n"); return 2; }
+    if (!out) { fprintf(stderr, "usage: bibsim --out file.png|gif|mp4 [--secs N] [--fps N] [--events ...]\n"); return 2; }
 
     lv_init();
     lv_rand_set_seed(1);
@@ -289,7 +289,7 @@ int main(int argc, char **argv)
         float sx = shaking ? 2.5f * sinf(ts * 2 * 3.14159f * 7) : 0;
         float wy = walking ? (walk_g ? walk_g : 0.35f) * sinf(ts * 2 * 3.14159f * 1.8f) : 0; /* along gravity: held upright */
         shell_imu(acc[0] + sx, acc[1] + wy, acc[2], dt > 0 ? dt : 1.0f / fps);
-        if (boot_hold > 0 && (boot_hold -= dt) <= 0) shell_button_up(PIP_BTN_BOOT);
+        if (boot_hold > 0 && (boot_hold -= dt) <= 0) shell_button_up(BIB_BTN_BOOT);
         fake_friend_tick(dt);
         fake_mic(dt);
         shell_time(START + (int64_t)(ts + clock_jump), 0);
@@ -313,17 +313,17 @@ int main(int argc, char **argv)
         fwrite(audio, 2, (size_t)audio_n, f);
         fclose(f);
     }
-    pip_info_t in;
-    pip_get_info(&in);
+    bib_info_t in;
+    bib_get_info(&in);
     printf("%s: %d frames, UI work %.2f ms/frame on this Mac\n", out, frames + 1, busy * 1000 / (frames + 1));
     printf("pet: hour=%d food=%.2f energy=%.2f fun=%.2f love=%.2f walk=%.2f day_mood=%.2f\n", in.hour, in.food, in.energy,
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
-    int base = pet_mood_why(pip_pet(), 0, &why);
+    int base = pet_mood_why(bib_pet(), 0, &why);
     printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
-           *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           sim_bright, (int)lroundf(voice_volume() * 100), pip_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
+           *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
+           sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
            fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report());
     return pclose(ff) ? 1 : 0;
 }

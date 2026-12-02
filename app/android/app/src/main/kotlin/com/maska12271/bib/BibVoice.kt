@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.Manifest
 import android.content.Context
@@ -22,14 +22,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * «Спросить» on Pip (ui/ask.c): a recording made on Pip comes as "@V begin <samples> <rate> <bytes>", "@V d <base64>"...,
- * "@V end" (IMA ADPCM, 4 bits a sample, low nibble first). It is unpacked, kept as files/pip-voice.wav (to listen to
+ * «Спросить» on Bib (ui/ask.c): a recording made on Bib comes as "@V begin <samples> <rate> <bytes>", "@V d <base64>"...,
+ * "@V end" (IMA ADPCM, 4 bits a sample, low nibble first). It is unpacked, kept as files/bib-voice.wav (to listen to
  * with adb pull), and given to Android's speech recognizer as its audio (Android 13+, EXTRA_AUDIO_SOURCE, in a segmented
  * session: Google's recognizer hears nothing in supplied audio without it, tried on Android 17). The text goes on to
- * PipAsk (the AI's answer, and Pip is told); if there is none, "ask error <why>" goes back to Pip.
+ * BibAsk (the AI's answer, and Bib is told); if there is none, "ask error <why>" goes back to Bib.
  */
-object PipVoice {
-    private const val TAG = "PipVoice"
+object BibVoice {
+    private const val TAG = "BibVoice"
     private const val GIVE_UP_MS = 20_000L
     private val main = Handler(Looper.getMainLooper())
     private var data = ByteArrayOutputStream()
@@ -49,14 +49,14 @@ object PipVoice {
                 samples = p.getOrNull(2)?.toIntOrNull() ?: 0
                 rate = p.getOrNull(3)?.toIntOrNull() ?: 16000
                 data = ByteArrayOutputStream()
-                main.post { PipAsk.forget() }
-                PipLink.fast(true)
+                main.post { BibAsk.forget() }
+                BibLink.fast(true)
             }
             l.startsWith("@V d ") -> try {
                 data.write(Base64.decode(l.substring(5), Base64.DEFAULT))
             } catch (_: IllegalArgumentException) {}
             l == "@V end" -> {
-                PipLink.fast(false)
+                BibLink.fast(false)
                 val pcm = decode(data.toByteArray(), samples)
                 Log.i(TAG, "recording: ${pcm.size} samples (${pcm.size * 1000L / rate} ms), ${data.size()} bytes came")
                 val app = ctx.applicationContext
@@ -103,7 +103,7 @@ object PipVoice {
         val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         h.put("RIFF".toByteArray()).putInt(36 + body.size).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
             .putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(body.size)
-        FileOutputStream(File(ctx.getExternalFilesDir(null), "pip-voice.wav")).use { it.write(h.array()); it.write(body) }
+        FileOutputStream(File(ctx.getExternalFilesDir(null), "bib-voice.wav")).use { it.write(h.array()); it.write(body) }
     } catch (e: Exception) {
         Log.w(TAG, "could not keep the WAV: $e")
     }
@@ -117,8 +117,8 @@ object PipVoice {
         val ctx = app
         if (kind == "heard" && ctx != null) {
             last = cut
-            main.post { PipAsk.heard(ctx, one, cut) }
-        } else PipLink.send("ask $kind $cut")
+            main.post { BibAsk.heard(ctx, one, cut) }
+        } else BibLink.send("ask $kind $cut")
         main.removeCallbacks(giveUp)
         main.post { finish() }
     }
@@ -136,7 +136,7 @@ object PipVoice {
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "не расслышал, скажи ещё раз"
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "нет интернета на телефоне"
         // the permission was checked before: this is Android refusing an app it has only in the background
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "открой на телефоне приложение «Пип»"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "открой на телефоне приложение «Биб»"
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "русский тут не поддерживается"
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "русский язык распознавания не скачан"
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "распознавание занято, попробуй ещё раз"
@@ -154,7 +154,7 @@ object PipVoice {
         keepWav(ctx, pcm)
         if (Build.VERSION.SDK_INT < 33) return reply("error", "нужен Android 13 или новее")
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            return reply("error", "разреши приложению «Пип» микрофон")
+            return reply("error", "разреши приложению «Биб» микрофон")
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) return reply("error", "на телефоне нет распознавания речи")
         val r = try {
             if (opts.onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx)

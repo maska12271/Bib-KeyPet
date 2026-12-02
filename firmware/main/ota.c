@@ -1,4 +1,4 @@
-/* Firmware updates over Bluetooth, from the Pip app or the web panel (paired link only).
+/* Firmware updates over Bluetooth, from the Bib app or the web panel (paired link only).
      "ota begin <bytes> <sha256 hex>"  -> "@O ready <ATT MTU>" (or "@O error <why>"); packets up to MTU - 3 bytes
      data on the update characteristic: [offset, 4 bytes LE][bytes], in order -> "@O ack <bytes in>" now and then,
                                         "@O resend <offset>" after a gap, or after a packet there was no room for
@@ -120,7 +120,7 @@ static const char *write_some(void) /* what has come, onto flash: whole sectors,
         if (k > SECTOR) k = SECTOR;
         if (!k || (k < SECTOR && at + k != ota.size)) return NULL;
         const uint8_t *p = in_ring(at);
-        if (!at && !is_keypet(p, k)) return "not-pip"; /* the description is at the start */
+        if (!at && !is_keypet(p, k)) return "not-bib"; /* the description is at the start */
         mbedtls_sha256_update(&ota.sum, p, k);
         if (esp_ota_write(ota.h, p, k) != ESP_OK) return "flash";
         ota.written = at + k;

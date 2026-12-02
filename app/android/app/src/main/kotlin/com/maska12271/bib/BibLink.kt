@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
@@ -24,13 +24,13 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * The link to the keychain: one BLE connection to Pip's debug service, the same text lines the web panel uses.
- * First a "knock" (no pairing needed) says we are the app, so Pip does not take the phone for an iPhone; then, once,
- * Android pairs with it (the same 6 digits on both screens, confirmed with Pip's top button). Pip's channel takes only
+ * The link to the keychain: one BLE connection to Bib's debug service, the same text lines the web panel uses.
+ * First a "knock" (no pairing needed) says we are the app, so Bib does not take the phone for an iPhone; then, once,
+ * Android pairs with it (the same 6 digits on both screens, confirmed with Bib's top button). Bib's channel takes only
  * such a link. Lines out end with "\n"; lines in are split on "\n".
  * On every connection: "app" (we stand in for the iPhone), then the time, then the notifications already there.
  */
-object PipLink {
+object BibLink {
     private val SVC: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000001")
     private val RX: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000002")
     private val TX: UUID = UUID.fromString("50495044-4247-4b45-5950-455400000003")
@@ -54,57 +54,57 @@ object PipLink {
     private val queue = ArrayDeque<ByteArray>()
     private var writing = false
     private val incoming = StringBuilder()
-    val keyByUid = HashMap<Long, String>()      // a notification's number on Pip -> its key on Android (to dismiss it)
+    val keyByUid = HashMap<Long, String>()      // a notification's number on Bib -> its key on Android (to dismiss it)
 
-    fun prefs(ctx: Context) = ctx.getSharedPreferences("pip", Context.MODE_PRIVATE)
+    fun prefs(ctx: Context) = ctx.getSharedPreferences("bib", Context.MODE_PRIVATE)
     fun address(ctx: Context): String? = prefs(ctx).getString("address", null)
     fun name(ctx: Context): String? = prefs(ctx).getString("name", null)
 
-    /** Night mode as Pip has it, [on, from hour, to hour]; null until it says ("@C", the answer to "config"). */
+    /** Night mode as Bib has it, [on, from hour, to hour]; null until it says ("@C", the answer to "config"). */
     @Volatile var night: List<Int>? = null
         private set
 
     fun setNight(on: Boolean, from: Int, to: Int) {
         if (state != "on") return
-        night = listOf(if (on) 1 else 0, from, to) // shown at once; Pip's answer confirms it
+        night = listOf(if (on) 1 else 0, from, to) // shown at once; Bib's answer confirms it
         send("night ${if (on) 1 else 0} $from $to")
         send("config")
         set(state)
     }
 
-    /** Pip's battery, from its status line each second; -1 unknown. */
-    @Volatile var pipBattery = -1
+    /** Bib's battery, from its status line each second; -1 unknown. */
+    @Volatile var bibBattery = -1
         private set
-    @Volatile var pipCharging = false
+    @Volatile var bibCharging = false
         private set
     private val bat = Regex("\"bat\":(-?\\d+),\"ch\":(\\d)")
 
-    /** Whether the phone listens to Pip's keys (the camera's shutter): "@A input <1|0>"; null unknown or not asked. */
+    /** Whether the phone listens to Bib's keys (the camera's shutter): "@A input <1|0>"; null unknown or not asked. */
     @Volatile var input: Int? = null
         private set
 
-    /** Pip is ringing because «Найти» was pressed here (it gives up by itself after a minute). */
-    @Volatile var pipFinding = false
+    /** Bib is ringing because «Найти» was pressed here (it gives up by itself after a minute). */
+    @Volatile var bibFinding = false
         private set
-    private val findOver = Runnable { pipFinding = false; set(state) }
+    private val findOver = Runnable { bibFinding = false; set(state) }
 
-    fun findPip(on: Boolean) {
+    fun findBib(on: Boolean) {
         if (state != "on") return
         send(if (on) "find" else "find stop")
-        pipFinding = on
+        bibFinding = on
         main.removeCallbacks(findOver)
         if (on) main.postDelayed(findOver, 60_000)
         set(state)
     }
 
-    /** Pip's own settings as its "@C" says them; null until it does. */
+    /** Bib's own settings as its "@C" says them; null until it does. */
     @Volatile var settings: Map<String, Any>? = null
         private set
-    /** What Pip shows of notifications: 0 all, 1 hidden until opened, 2 off; null unknown. */
+    /** What Bib shows of notifications: 0 all, 1 hidden until opened, 2 off; null unknown. */
     @Volatile var privacy: Int? = null
         private set
 
-    /** One setting, as the web panel sends it ("bright 60", "feat 3 0", "btname Boba"); Pip's answer confirms it. */
+    /** One setting, as the web panel sends it ("bright 60", "feat 3 0", "btname Boba"); Bib's answer confirms it. */
     fun setting(line: String) {
         if (state != "on") return
         send(line)
@@ -114,7 +114,7 @@ object PipLink {
     private fun privacyIs(p: Int) {
         val was = privacy
         privacy = p
-        if (was == 2 && p != 2) main.post { PipNotifications.sendAll() } // what came while they were off
+        if (was == 2 && p != 2) main.post { BibNotifications.sendAll() } // what came while they were off
     }
 
     // ---- the battery log: "bat" -> "@B seq uptime mv percent flags lit" a row a minute, then "@B end" ----
@@ -122,7 +122,7 @@ object PipLink {
     private var logDone: ((List<List<Int>>?) -> Unit)? = null
     private val logTimeout = Runnable { logFinish(null) }
 
-    /** Pip's battery log, oldest first; null if it could not be read. On the main thread. */
+    /** Bib's battery log, oldest first; null if it could not be read. On the main thread. */
     fun batteryLog(done: (List<List<Int>>?) -> Unit) {
         if (state != "on" || logDone != null) { done(null); return }
         logRows = mutableListOf()
@@ -144,17 +144,17 @@ object PipLink {
         val d = logDone ?: return
         logDone = null
         logRows = null
-        if (!PipUpdate.busy()) fast(false)
+        if (!BibUpdate.busy()) fast(false)
         d(rows)
     }
 
-    /** Whether Pip's firmware can have a far friend ("far" in its config); null until it says. */
+    /** Whether Bib's firmware can have a far friend ("far" in its config); null until it says. */
     @Volatile var farCapable: Boolean? = null
         private set
-    /** Whether Pip has a friend at all (introduced to another Pip). */
+    /** Whether Bib has a friend at all (introduced to another Bib). */
     @Volatile var farFriend = false
         private set
-    /** The friend's name, as Pip knows it; "" none. */
+    /** The friend's name, as Bib knows it; "" none. */
     @Volatile var friendName = ""
         private set
 
@@ -162,12 +162,12 @@ object PipLink {
     fun changed() = set(state)
 
     private fun set(s: String) {
-        if (s != "on") { farCapable = null; PipFar.link(app, false) }
+        if (s != "on") { farCapable = null; BibFar.link(app, false) }
         if (s != "on" && logDone != null) main.post { logFinish(null) }
-        if (s != "on") pipFinding = false
-        if (s != "on") { pipBattery = -1; pipCharging = false; input = null }
+        if (s != "on") bibFinding = false
+        if (s != "on") { bibBattery = -1; bibCharging = false; input = null }
         state = s
-        if (s != "on") night = null // whose it was: unknown until a Pip says so again
+        if (s != "on") night = null // whose it was: unknown until a Bib says so again
         if (s != "on") { settings = null; privacy = null }
         main.post { watchers.forEach { it() } }
     }
@@ -195,11 +195,11 @@ object PipLink {
         rx = null
         ota = null
         synchronized(queue) { queue.clear(); writing = false }
-        PipUpdate.linkLost()
+        BibUpdate.linkLost()
         set("off")
     }
 
-    /** A line to Pip (the "\n" is added). Long lines go in pieces the size of the link. */
+    /** A line to Bib (the "\n" is added). Long lines go in pieces the size of the link. */
     fun send(line: String) {
         if (rx == null) return
         val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
@@ -229,7 +229,7 @@ object PipLink {
         synchronized(queue) {
             if (writing) return
             next = queue.removeFirstOrNull()
-            if (next == null && ota != null) packet = PipUpdate.nextPacket(mtu - 3)
+            if (next == null && ota != null) packet = BibUpdate.nextPacket(mtu - 3)
             if (next == null && packet == null) return
             writing = true
         }
@@ -261,7 +261,7 @@ object PipLink {
                     writing = false
                     next?.let { queue.addFirst(it) }
                 }
-                p?.let { PipUpdate.unsent(it) }
+                p?.let { BibUpdate.unsent(it) }
                 main.postDelayed({ pump() }, 20)
             }
         } catch (_: SecurityException) {
@@ -282,15 +282,15 @@ object PipLink {
     }
 
     private fun line(l: String) {
-        if (l.startsWith("@V ")) { app?.let { PipVoice.onLine(it, l) }; return } // «Спросить»: a recording
+        if (l.startsWith("@V ")) { app?.let { BibVoice.onLine(it, l) }; return } // «Спросить»: a recording
         if (l.startsWith("@B ")) { main.post { logLine(l) }; return }
         if (l.startsWith("@S ")) {
-            PipFar.tick()
-            app?.let { PipWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
+            BibFar.tick()
+            app?.let { BibWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
             val m = bat.find(l) ?: return
             val pct = m.groupValues[1].toInt()
             val ch = m.groupValues[2] == "1"
-            if (pct != pipBattery || ch != pipCharging) { pipBattery = pct; pipCharging = ch; set(state) }
+            if (pct != bibBattery || ch != bibCharging) { bibBattery = pct; bibCharging = ch; set(state) }
             return
         }
         if (l.startsWith("@C ")) {
@@ -299,8 +299,8 @@ object PipLink {
                 farCapable = c.has("far")
                 friendName = c.optString("friend").trim()
                 farFriend = friendName.isNotEmpty()
-                // the secret the two Pips share, "" none (an older firmware says 1: no news)
-                (c.opt("far") as? String)?.let { code -> app?.let { PipFar.fromPip(it, code, farFriend) } }
+                // the secret the two Bibs share, "" none (an older firmware says 1: no news)
+                (c.opt("far") as? String)?.let { code -> app?.let { BibFar.fromBib(it, code, farFriend) } }
                 val n = c.optJSONArray("night")
                 night = n?.let { listOf(it.getInt(0), it.getInt(1), it.getInt(2)) }
                 if (c.has("bright")) {
@@ -317,24 +317,24 @@ object PipLink {
             return
         }
         val p = l.split(" ")
-        if (p.firstOrNull() == "@O") { PipUpdate.onLine(p); return }
+        if (p.firstOrNull() == "@O") { BibUpdate.onLine(p); return }
         if (p.size < 2 || p[0] != "@A") return
         val ctx = app ?: return
         when (p[1]) {
-            "far" -> p.getOrNull(2)?.let { PipFar.marker(it) }
+            "far" -> p.getOrNull(2)?.let { BibFar.marker(it) }
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
             "input" -> p.getOrNull(2)?.toIntOrNull()?.let { input = if (it < 0) null else it; set(state) }
-            "askkey" -> p.getOrNull(2)?.let { PipAsk.setKey(ctx, it); set(state) }
+            "askkey" -> p.getOrNull(2)?.let { BibAsk.setKey(ctx, it); set(state) }
             "privacy" -> p.getOrNull(2)?.toIntOrNull()?.let { privacyIs(it); send("config") }
-            "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { PipList.ticked(ctx, it, p[1] == "list_done") }
-            "list_ticks_end" -> PipList.send(ctx) // its ticks are in: now the list
-            "find_phone" -> { PipRing.start(ctx); send("findack") }
-            "find_stop" -> PipRing.stop(ctx, false)
-            "found" -> main.post { findOver.run() } // switched off on Pip
-            "note_dismiss" -> p.getOrNull(2)?.toLongOrNull()?.let { PipNotifications.dismiss(it) }
-            "play_pause" -> main.post { if (!PipMedia.command("play_pause")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-            "next" -> main.post { if (!PipMedia.command("next")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT) }
-            "prev" -> main.post { if (!PipMedia.command("prev")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+            "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { BibList.ticked(ctx, it, p[1] == "list_done") }
+            "list_ticks_end" -> BibList.send(ctx) // its ticks are in: now the list
+            "find_phone" -> { BibRing.start(ctx); send("findack") }
+            "find_stop" -> BibRing.stop(ctx, false)
+            "found" -> main.post { findOver.run() } // switched off on Bib
+            "note_dismiss" -> p.getOrNull(2)?.toLongOrNull()?.let { BibNotifications.dismiss(it) }
+            "play_pause" -> main.post { if (!BibMedia.command("play_pause")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+            "next" -> main.post { if (!BibMedia.command("next")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT) }
+            "prev" -> main.post { if (!BibMedia.command("prev")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
             "vol_up" -> volume(ctx, AudioManager.ADJUST_RAISE)
             "vol_down" -> volume(ctx, AudioManager.ADJUST_LOWER)
         }
@@ -374,7 +374,7 @@ object PipLink {
         }
     }
 
-    /** Paired already: on to the channel. Not yet: Android pairs (the code shows here and on Pip), then on. */
+    /** Paired already: on to the channel. Not yet: Android pairs (the code shows here and on Bib), then on. */
     @SuppressLint("MissingPermission")
     private fun pairThenListen(g: BluetoothGatt) {
         val ctx = app ?: return
@@ -408,7 +408,7 @@ object PipLink {
         try { app?.unregisterReceiver(r) } catch (_: IllegalArgumentException) {}
     }
 
-    /** Pip's lines back: turn on the notifications, then say hello. */
+    /** Bib's lines back: turn on the notifications, then say hello. */
     @SuppressLint("MissingPermission")
     private fun listen(g: BluetoothGatt) {
         val svc = g.getService(SVC) ?: return
@@ -438,7 +438,7 @@ object PipLink {
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     rx = null
                     ota = null
-                    PipUpdate.linkLost()
+                    BibUpdate.linkLost()
                     synchronized(queue) { queue.clear(); writing = false }
                     if (gatt === g) {
                         set("connecting")
@@ -457,7 +457,7 @@ object PipLink {
         @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             val knock = g.getService(KNOCK)?.getCharacteristic(KNOCK_RX)
-            if (knock == null) { set("old"); return } // a Pip without the secure link: it needs the new firmware
+            if (knock == null) { set("old"); return } // a Bib without the secure link: it needs the new firmware
             try { write(g, knock, "app".toByteArray()) } catch (_: SecurityException) {}
         }
 
@@ -479,7 +479,7 @@ object PipLink {
         }
     }
 
-    /** Connected and listening: say who we are (within Pip's 4 s), the time, and what is already in the shade. */
+    /** Connected and listening: say who we are (within Bib's 4 s), the time, and what is already in the shade. */
     private fun hello() {
         send("app android")
         sendTime()
@@ -487,10 +487,10 @@ object PipLink {
         send("askkey")
         set("on")
         send("config")
-        PipFar.link(app, true)
-        app?.let { PipWeather.send(it); PipWeather.refresh(it, false) }
-        main.postDelayed({ PipNotifications.sendAll() }, 500)
-        PipMedia.sendNow() // what plays, for Pip's music screen
-        send("list ticks") // what was ticked on Pip meanwhile; then the list goes to him
+        BibFar.link(app, true)
+        app?.let { BibWeather.send(it); BibWeather.refresh(it, false) }
+        main.postDelayed({ BibNotifications.sendAll() }, 500)
+        BibMedia.sendNow() // what plays, for Bib's music screen
+        send("list ticks") // what was ticked on Bib meanwhile; then the list goes to him
     }
 }

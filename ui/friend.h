@@ -1,11 +1,11 @@
-/* Boba and Biba: two Pips that notice each other and send feelings, over Bluetooth with no link between them.
+/* Boba and Biba: two Bibs that notice each other and send feelings, over Bluetooth with no link between them.
    Each puts a marker in its broadcast (the scan response's manufacturer data) and listens for the other's in short scans:
-     [0] 'p' (version 1)   [1..3] the Pip's id   [4] the mood it shows   [5] FRIEND_F_* flags
+     [0] 'p' (version 1)   [1..3] the Bib's id   [4] the mood it shows   [5] FRIEND_F_* flags
      [6] a feeling sent: low 4 bits which (1..8, 0 none), high 4 bits its number (1..15)
      [7] high 4 bits: the number of the last feeling it got from its friend (the sender sees it arrived)
    The signal strength says how near. They are introduced once (both open the app, held together, «Познакомить»): after
-   that each listens only for the other and ignores every other Pip. The host does the radio (firmware: ble.c; the
-   simulator: a pretend second Pip). A feeling waits in the marker until the friend has it, an hour at most.
+   that each listens only for the other and ignores every other Bib. The host does the radio (firmware: ble.c; the
+   simulator: a pretend second Bib). A feeling waits in the marker until the friend has it, an hour at most.
    Far apart, both phones carry the same markers over the internet (friend_far*): feelings and games work as when
    near, the reactions to being near do not happen. Heard by radio, the friend's carried markers are ignored.
    Being introduced, the two also swap public keys over the radio (in turns with the marker: 'k', id, part 0..3, 16 bytes)
@@ -25,7 +25,7 @@ enum { FRIEND_F_PETTED = 1, FRIEND_F_MEETING = 2, FRIEND_F_ASLEEP = 4 };
 #define FRIEND_FEELINGS 8
 
 /* ---------- the radio (the host) ---------- */
-void friend_self(const uint8_t id[3]);                                     /* who this Pip is (from its address) */
+void friend_self(const uint8_t id[3]);                                     /* who this Bib is (from its address) */
 int friend_marker(uint8_t out[FRIEND_MARKER]);                             /* what it has to say now; 0: nothing (off) */
 int friend_air(uint8_t out[FRIEND_AIR]);                                   /* what to broadcast now: that, or part of a key */
 /* the key exchange (ECDH): a fresh pair, giving the public key; then the secret from the other's public key. Both are
@@ -76,6 +76,6 @@ void friend_game_reply(int r);      /* an answer (1..15) to the move just taken:
 int friend_game_answer_for_me(void); /* his answer to my last move, -1 not yet */
 bool friend_card_button(int id);    /* the invitation card takes the side buttons first */
 void friend_send(int feeling);   /* 1..FRIEND_FEELINGS */
-void friend_meet(bool on);       /* looking for a Pip to be introduced to */
+void friend_meet(bool on);       /* looking for a Bib to be introduced to */
 void friend_pair(const uint8_t id[3], const char *name); /* introduced without looking (the simulator, the debug link) */
 const char *friend_report(void); /* "friend=<name|-> near=<0..4> rssi=<dBm, 0 away> fsent=<feeling><+ delivered|~ waiting|-> fgot=<feeling|0> meeting=<0|1> fview= game= far=<0 no|1 relaying|2 the friend too> fcode=<code|->" */

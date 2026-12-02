@@ -1,8 +1,8 @@
-/* More games: rock paper scissors and sea battle, with Pip or with the friend's Pip (friend.h carries the moves: a
+/* More games: rock paper scissors and sea battle, with Bib or with the friend's Bib (friend.h carries the moves: a
    move is made only once the friend has taken the one before); the tower and the rim runner, for one. */
 #include "games.h"
 #include "friend.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -13,7 +13,7 @@
 #define SCR 466
 #define PI_F 3.14159265f
 
-/* ---------- with whom: Pip, or the friend's Pip (a chip each, under the board; only once there is a friend) ---------- */
+/* ---------- with whom: Bib, or the friend's Bib (a chip each, under the board; only once there is a friend) ---------- */
 static void who_build(lv_obj_t *scr, lv_obj_t **chips, int y, lv_event_cb_t cb)
 {
     chips[0] = chips[1] = NULL;
@@ -25,7 +25,7 @@ static void who_build(lv_obj_t *scr, lv_obj_t **chips, int y, lv_event_cb_t cb)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
-    const char *names[2] = {"с пипом", friend_name()};
+    const char *names[2] = {"с бибом", friend_name()};
     for (int i = 0; i < 2; i++) {
         lv_obj_t *c = chips[i] = lv_obj_create(row);
         lv_obj_remove_style_all(c);
@@ -80,13 +80,13 @@ static bool rps_beats(int a, int b) { return (a == R_ROCK && b == R_SCISSORS) ||
 static struct {
     lv_obj_t *scr, *status, *score, *big[2], *names[2], *btn[3], *chips[2];
     lv_timer_t *poll, *reveal;
-    int mode;                   /* 0 Pip, 1 the friend */
+    int mode;                   /* 0 Bib, 1 the friend */
     int mine, theirs;           /* the picks shown, R_NONE: not yet */
     int my_n, their_n, shown_n; /* the friend: my picks made, his taken, rounds shown */
     int their_last;
     int wins[2][2];             /* per mode: mine, theirs */
     int round, said;            /* friend_game_round() seen, the state last drawn */
-    bool waiting;               /* Pip is thinking */
+    bool waiting;               /* Bib is thinking */
     const char *result;
 } rps;
 
@@ -137,7 +137,7 @@ static void rps_paint(void)
     hand(rps.big[0], 0, rps.mine ? rps.mine : -1, RPS_BIG, th->text);
     int shown = rps.theirs ? rps.theirs : rps.waiting || (duo && on && rps.my_n > rps.their_n) ? -2 : -1;
     hand(rps.big[1], 1, shown, RPS_BIG, th->accent);
-    lv_label_set_text(rps.names[1], th_label(duo ? friend_name() : "пип"));
+    lv_label_set_text(rps.names[1], th_label(duo ? friend_name() : "биб"));
     if (duo && !on) duo_waiting(s, sizeof s, FRIEND_KIND_RPS);
     else if (rps.result && !rps.waiting && (!duo || rps.shown_n == rps.my_n)) snprintf(s, sizeof s, "%s", rps.result);
     else if (rps.waiting) snprintf(s, sizeof s, "раз, два, три…");
@@ -156,17 +156,17 @@ static void rps_reveal(void)
     int me = rps.mine, him = rps.theirs;
     bool won = rps_beats(me, him), lost = rps_beats(him, me);
     rps.wins[rps.mode][0] += won, rps.wins[rps.mode][1] += lost;
-    rps.result = won ? "ты выиграл" : lost ? (rps.mode ? "проигрыш" : "пип выиграл") : "ничья";
+    rps.result = won ? "ты выиграл" : lost ? (rps.mode ? "проигрыш" : "биб выиграл") : "ничья";
     if (rps.mode) {
         rps.shown_n = rps.my_n;
-        if (won || lost) pip_react(won ? PIP_HAPPY : PIP_SAD, 2.0f, won ? "won" : "lost");
+        if (won || lost) bib_react(won ? BIB_HAPPY : BIB_SAD, 2.0f, won ? "won" : "lost");
         else voice_say(VOICE_TICK);
-    } else if (won || lost) pip_game(won ? PIP_GAME_LOST : PIP_GAME_WON); /* his side of it */
+    } else if (won || lost) bib_game(won ? BIB_GAME_LOST : BIB_GAME_WON); /* his side of it */
     else voice_say(VOICE_HM);
     rps_paint();
 }
 
-static void rps_pip(lv_timer_t *t)
+static void rps_bib(lv_timer_t *t)
 {
     (void)t;
     rps.reveal = NULL;
@@ -186,7 +186,7 @@ static void rps_pick(lv_event_t *e)
     if (rps.mode == 0) {
         if (rps.waiting) return;
         rps.mine = k, rps.theirs = R_NONE, rps.waiting = true;
-        rps.reveal = lv_timer_create(rps_pip, 700, NULL);
+        rps.reveal = lv_timer_create(rps_bib, 700, NULL);
         lv_timer_set_repeat_count(rps.reveal, 1);
         voice_say(VOICE_TICK);
         rps_paint();
@@ -250,7 +250,7 @@ void rps_open(lv_obj_t *scr)
     rps.status = th_text_at(scr, th->small, th->dim, "", -1, 40);
     for (int i = 0; i < 2; i++) {
         rps.big[i] = hand_box(scr, SCR / 2 + (i ? 22 : -22 - RPS_BIG), 84, RPS_BIG);
-        rps.names[i] = th_text(scr, th->tiny, th->dim, i ? "пип" : "ты");
+        rps.names[i] = th_text(scr, th->tiny, th->dim, i ? "биб" : "ты");
         lv_obj_set_width(rps.names[i], RPS_BIG + 20);
         lv_label_set_long_mode(rps.names[i], LV_LABEL_LONG_DOT);
         lv_obj_set_pos(rps.names[i], SCR / 2 + (i ? 12 : -32 - RPS_BIG), 194);
@@ -291,9 +291,9 @@ static const int sea_lens[3] = {3, 2, 2};
 
 static struct {
     lv_obj_t *scr, *status, *view, *cell[25], *dot[25], *chips[2];
-    lv_timer_t *poll, *pip_t;
+    lv_timer_t *poll, *bib_t;
     int mode;
-    int8_t fleet[25], pip_fleet[25]; /* ship number + 1, 0 water: mine, and Pip's */
+    int8_t fleet[25], bib_fleet[25]; /* ship number + 1, 0 water: mine, and Bib's */
     uint8_t on_me[25], on_them[25];  /* the shots: theirs at me, mine at them (SH_*) */
     int my_n, their_n;               /* shots made, shots taken */
     int pending;                     /* my shot waiting for its answer, -1 */
@@ -370,7 +370,7 @@ static bool sea_near_sunk(int c)
     return false;
 }
 
-static int sea_pip_aim(void) /* next to a ship he has hit; else anywhere a ship may still be */
+static int sea_bib_aim(void) /* next to a ship he has hit; else anywhere a ship may still be */
 {
     int cand[25], n = 0;
     for (int c = 0; c < 25; c++) {
@@ -389,7 +389,7 @@ static int sea_pip_aim(void) /* next to a ship he has hit; else anywhere a ship 
 static bool sea_my_turn(void)
 {
     if (sea.over >= 0 || sea.pending >= 0) return false;
-    if (sea.mode == 0) return sea.my_n == sea.their_n && !sea.pip_t;
+    if (sea.mode == 0) return sea.my_n == sea.their_n && !sea.bib_t;
     return friend_game_on(FRIEND_KIND_SEA) && (sea.my_n + sea.their_n) % 2 == friend_game_side() && friend_game_seen();
 }
 
@@ -411,14 +411,14 @@ static void sea_paint(void)
     }
     char s[64];
     bool duo = sea.mode == 1, on = duo && friend_game_on(FRIEND_KIND_SEA);
-    const char *them = duo ? friend_name() : "пип";
+    const char *them = duo ? friend_name() : "биб";
     if (duo && !on && sea.over < 0) duo_waiting(s, sizeof s, FRIEND_KIND_SEA);
     else if (sea.over >= 0)
-        snprintf(s, sizeof s, "%s   %d:%d", sea.over == 0 ? "ты победил" : duo ? "проигрыш" : "пип победил", sea.wins[sea.mode][0], sea.wins[sea.mode][1]);
+        snprintf(s, sizeof s, "%s   %d:%d", sea.over == 0 ? "ты победил" : duo ? "проигрыш" : "биб победил", sea.wins[sea.mode][0], sea.wins[sea.mode][1]);
     else if (sea.flash && lv_tick_get() < sea.hold_until) snprintf(s, sizeof s, "%s", sea.flash);
     else if (sea.pending >= 0) snprintf(s, sizeof s, "…");
     else if (sea_my_turn()) snprintf(s, sizeof s, "твой выстрел");
-    else snprintf(s, sizeof s, duo ? "стреляет %s" : "пип целится", them);
+    else snprintf(s, sizeof s, duo ? "стреляет %s" : "биб целится", them);
     lv_label_set_text(sea.status, th_label(s));
     lv_label_set_text(sea.view, th_label(theirs ? "их поле" : "твоё поле"));
     who_paint(sea.chips, sea.mode);
@@ -427,12 +427,12 @@ static void sea_paint(void)
 static void sea_new(void)
 {
     sea_place(sea.fleet);
-    if (sea.mode == 0) sea_place(sea.pip_fleet);
+    if (sea.mode == 0) sea_place(sea.bib_fleet);
     memset(sea.on_me, 0, sizeof sea.on_me), memset(sea.on_them, 0, sizeof sea.on_them);
     sea.my_n = sea.their_n = sea.hits_mine = sea.hits_theirs = 0;
     sea.pending = sea.over = sea.last_mine = sea.last_theirs = -1;
     sea.flash = NULL, sea.hold_until = 0, sea.theirs_shown = true;
-    if (sea.pip_t) lv_timer_delete(sea.pip_t), sea.pip_t = NULL;
+    if (sea.bib_t) lv_timer_delete(sea.bib_t), sea.bib_t = NULL;
 }
 
 static const char *sea_said(int r) { return r == SH_MISS ? "мимо" : r == SH_HIT ? "ранил!" : "потопил!"; }
@@ -446,8 +446,8 @@ static void sea_end(int who)
 {
     sea.over = who;
     sea.wins[sea.mode][who]++;
-    if (sea.mode) pip_react(who ? PIP_SAD : PIP_HAPPY, 2.5f, who ? "lost" : "won");
-    else pip_game(who ? PIP_GAME_WON : PIP_GAME_LOST);
+    if (sea.mode) bib_react(who ? BIB_SAD : BIB_HAPPY, 2.5f, who ? "lost" : "won");
+    else bib_game(who ? BIB_GAME_WON : BIB_GAME_LOST);
 }
 
 static void sea_answered(int r) /* my shot's result */
@@ -473,11 +473,11 @@ static void sea_hit_me(int c) /* their shot */
     if (sea.hits_theirs == SEA_FLEET) sea_end(1);
 }
 
-static void sea_pip(lv_timer_t *t)
+static void sea_bib(lv_timer_t *t)
 {
     (void)t;
-    sea.pip_t = NULL;
-    if (sea.over < 0) sea_hit_me(sea_pip_aim());
+    sea.bib_t = NULL;
+    if (sea.over < 0) sea_hit_me(sea_bib_aim());
     sea_paint();
 }
 
@@ -495,9 +495,9 @@ static void sea_poll(lv_timer_t *t)
         }
         int v = friend_game_take();
         if (v >= 0 && v < 25 && sea.over < 0) sea_hit_me(v);
-    } else if (sea.over < 0 && !sea.pip_t && sea.their_n < sea.my_n && lv_tick_get() >= sea.hold_until) {
-        sea.pip_t = lv_timer_create(sea_pip, 700, NULL); /* his turn, after a look at mine */
-        lv_timer_set_repeat_count(sea.pip_t, 1);
+    } else if (sea.over < 0 && !sea.bib_t && sea.their_n < sea.my_n && lv_tick_get() >= sea.hold_until) {
+        sea.bib_t = lv_timer_create(sea_bib, 700, NULL); /* his turn, after a look at mine */
+        lv_timer_set_repeat_count(sea.bib_t, 1);
         sea_hold(NULL, false, 900);
     }
     if (lv_tick_get() >= sea.hold_until) sea.theirs_shown = sea.over >= 0 || sea.pending >= 0 || sea_my_turn() || (sea.mode == 1 && !friend_game_on(FRIEND_KIND_SEA));
@@ -523,7 +523,7 @@ static void sea_tap(lv_event_t *e)
     if (sea.on_them[c]) return;
     sea.my_n++, sea.pending = c, sea.last_mine = c;
     if (sea.mode == 1) friend_game_moved(c);
-    else sea_answered(sea_shoot(sea.pip_fleet, sea.on_them, c));
+    else sea_answered(sea_shoot(sea.bib_fleet, sea.on_them, c));
     sea_paint();
 }
 
@@ -561,7 +561,7 @@ void sea_open(lv_obj_t *scr)
 
 void sea_close(void)
 {
-    if (sea.pip_t) lv_timer_delete(sea.pip_t), sea.pip_t = NULL;
+    if (sea.bib_t) lv_timer_delete(sea.bib_t), sea.bib_t = NULL;
     if (sea.poll) lv_timer_delete(sea.poll), sea.poll = NULL;
     if (sea.mode == 1) duo_leave(FRIEND_KIND_SEA);
     sea.scr = NULL;
@@ -686,7 +686,7 @@ static void tw_drop(void)
         tw.state = 1, tw.over_at = lv_tick_get();
         bool record = tw.level > tw.best && tw.best > 0;
         if (tw.level > tw.best) tw.best = tw.level;
-        if (record) pip_game(PIP_GAME_RECORD);
+        if (record) bib_game(BIB_GAME_RECORD);
         else voice_say(VOICE_SAD);
         lv_label_set_text(tw.hint, th_label("упала! нажми — заново"));
         tw_text();
@@ -777,15 +777,15 @@ void tower_close(void)
 
 bool tower_button(int id)
 {
-    if (id != PIP_BTN_PWR) return false;
+    if (id != BIB_BTN_PWR) return false;
     tw_drop();
     return true;
 }
 
-/* ================= rim runner: Pip stays at the bottom of the rim and the world turns under him; tap to jump the
+/* ================= rim runner: Bib stays at the bottom of the rim and the world turns under him; tap to jump the
    spikes, and from 15 on stay down under the birds ================= */
-#define RR_R 214     /* the ground: px from the middle to Pip's feet */
-#define RR_PIP 30
+#define RR_R 214     /* the ground: px from the middle to Bib's feet */
+#define RR_BIB 30
 #define RR_SPIKE 22  /* a spike's base and height */
 #define RR_N 8
 #define RR_JUMP 560.0f
@@ -799,9 +799,9 @@ bool tower_button(int id)
 #define RR_DOTS 30   /* the ground's pebbles, turning with it */
 
 static struct {
-    lv_obj_t *scr, *pip, *eye[2], *score_l, *best_l, *hint, *thing[RR_N], *dot[RR_DOTS];
+    lv_obj_t *scr, *bib, *eye[2], *score_l, *best_l, *hint, *thing[RR_N], *dot[RR_DOTS];
     lv_timer_t *t;
-    float a, h, v, speed, ahead; /* how far the world has turned (rad), Pip's height and climb, px/s along the ground */
+    float a, h, v, speed, ahead; /* how far the world has turned (rad), Bib's height and climb, px/s along the ground */
     float thing_a[RR_N];
     bool on[RR_N], bird[RR_N], passed[RR_N];
     int score, best, state; /* state 0 ready, 1 running, 2 over */
@@ -864,7 +864,7 @@ static void rr_text(void)
     lv_label_set_text(rr.best_l, th_label(s));
 }
 
-/* a thing `ahead` rad in front of Pip: on the glass at PI - ahead (he stands at the bottom, the world comes round
+/* a thing `ahead` rad in front of Bib: on the glass at PI - ahead (he stands at the bottom, the world comes round
    from his right) */
 static void rr_show(int k)
 {
@@ -896,7 +896,7 @@ static void rr_spawn(void)
     }
 }
 
-static void rr_ground(void) /* the pebbles go by: the world turns, Pip stays */
+static void rr_ground(void) /* the pebbles go by: the world turns, Bib stays */
 {
     for (int i = 0; i < RR_DOTS; i++) rr_at(rr.dot[i], PI_F - (i * 2 * PI_F / RR_DOTS - fmodf(rr.a, 2 * PI_F / RR_DOTS)), RR_R + 9, 5);
 }
@@ -917,8 +917,8 @@ static void rr_new(void)
     rr_spawn();
     rr_ground();
     rr_eyes(false);
-    lv_obj_set_style_translate_x(rr.pip, 0, 0);
-    rr_at(rr.pip, PI_F, RR_R - RR_PIP / 2.0f, RR_PIP);
+    lv_obj_set_style_translate_x(rr.bib, 0, 0);
+    rr_at(rr.bib, PI_F, RR_R - RR_BIB / 2.0f, RR_BIB);
     lv_label_set_text(rr.hint, th_label("нажми — прыжок"));
     rr_text();
 }
@@ -940,15 +940,15 @@ static void rr_over(void)
     rr.state = 2, rr.over_at = lv_tick_get();
     bool record = rr.score > rr.best && rr.best > 0;
     if (rr.score > rr.best) rr.best = rr.score;
-    if (record) pip_game(PIP_GAME_RECORD);
+    if (record) bib_game(BIB_GAME_RECORD);
     else voice_say(VOICE_POKE);
     rr_eyes(true);
-    int py = (int)(SCR / 2 + RR_R - RR_PIP / 2.0f - rr.h); /* bits fly off him */
+    int py = (int)(SCR / 2 + RR_R - RR_BIB / 2.0f - rr.h); /* bits fly off him */
     burst(rr.scr, SCR / 2, py, 0xFFFFFF, 9, 62);
     burst(rr.scr, SCR / 2, py, th->accent, 7, 44);
     lv_anim_t s; /* and he wobbles */
     lv_anim_init(&s);
-    lv_anim_set_var(&s, rr.pip);
+    lv_anim_set_var(&s, rr.bib);
     lv_anim_set_exec_cb(&s, rr_shake);
     lv_anim_set_values(&s, -6, 6);
     lv_anim_set_duration(&s, 60);
@@ -973,10 +973,10 @@ static void rr_tick(lv_timer_t *t)
     for (int k = 0; k < RR_N; k++) {
         if (!rr.on[k]) continue;
         float d = (rr.thing_a[k] - rr.a) * RR_R; /* along the ground, px: > 0 ahead */
-        bool near = fabsf(d) < (RR_PIP + RR_SPIKE) / 2.0f - 6;
-        /* a spike gets him low, a bird high: he spans h .. h + RR_PIP, a bird RR_BIRD_H -/+ 7 */
-        if (near && (rr.bird[k] ? rr.h + RR_PIP - 4 > RR_BIRD_H - 7 : rr.h < RR_SPIKE - 6)) { rr_over(); return; }
-        if (d < -RR_PIP && !rr.passed[k]) { /* cleared */
+        bool near = fabsf(d) < (RR_BIB + RR_SPIKE) / 2.0f - 6;
+        /* a spike gets him low, a bird high: he spans h .. h + RR_BIB, a bird RR_BIRD_H -/+ 7 */
+        if (near && (rr.bird[k] ? rr.h + RR_BIB - 4 > RR_BIRD_H - 7 : rr.h < RR_SPIKE - 6)) { rr_over(); return; }
+        if (d < -RR_BIB && !rr.passed[k]) { /* cleared */
             rr.passed[k] = true;
             rr.score++, rr.speed = fminf(150 + rr.score * 7.0f, 330);
             rr_text();
@@ -986,7 +986,7 @@ static void rr_tick(lv_timer_t *t)
     }
     rr_spawn();
     rr_ground();
-    rr_at(rr.pip, PI_F, RR_R - RR_PIP / 2.0f - rr.h, RR_PIP);
+    rr_at(rr.bib, PI_F, RR_R - RR_BIB / 2.0f - rr.h, RR_BIB);
 }
 
 static void rr_tap(lv_event_t *e) { (void)e; rr_jump(); }
@@ -1004,9 +1004,9 @@ void runner_open(lv_obj_t *scr)
         lv_obj_set_style_image_recolor_opa(rr.thing[k], LV_OPA_COVER, 0);
         lv_obj_remove_flag(rr.thing[k], LV_OBJ_FLAG_CLICKABLE);
     }
-    rr.pip = th_box(scr, 0, 0, RR_PIP, RR_PIP, LV_RADIUS_CIRCLE, 0xFFFFFF); /* a little Pip: white, two eyes */
-    lv_obj_remove_flag(rr.pip, LV_OBJ_FLAG_CLICKABLE);
-    for (int i = 0; i < 2; i++) rr.eye[i] = th_box(rr.pip, 7 + i * 10, 10, 6, 9, 3, 0x1C1C1C);
+    rr.bib = th_box(scr, 0, 0, RR_BIB, RR_BIB, LV_RADIUS_CIRCLE, 0xFFFFFF); /* a little Bib: white, two eyes */
+    lv_obj_remove_flag(rr.bib, LV_OBJ_FLAG_CLICKABLE);
+    for (int i = 0; i < 2; i++) rr.eye[i] = th_box(rr.bib, 7 + i * 10, 10, 6, 9, 3, 0x1C1C1C);
     rr.score_l = th_text_at(scr, th->title, th->text, "", -1, 150);
     rr.best_l = th_text_at(scr, th->tiny, th->dim, "", -1, 202);
     rr.hint = th_text_at(scr, th->small, th->dim, "", -1, 236);
@@ -1025,7 +1025,7 @@ void runner_close(void)
 
 bool runner_button(int id)
 {
-    if (id != PIP_BTN_PWR) return false;
+    if (id != BIB_BTN_PWR) return false;
     rr_jump();
     return true;
 }

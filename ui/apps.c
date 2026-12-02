@@ -4,7 +4,7 @@
 #include "maze.h"
 #include "mic.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -217,7 +217,7 @@ static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app i
         tm_.running = false;
         tm_.left_ms = (uint32_t)tm_.minutes * 60000;
         shell_home();
-        pip_react(PIP_SURPRISED, 4, "time's up");
+        bib_react(BIB_SURPRISED, 4, "time's up");
     }
 }
 
@@ -262,7 +262,7 @@ static bool timer_gesture(int dir)
 static bool timer_button(int id)
 {
     bool fresh = !tm_.running && timer_left() == (uint32_t)tm_.minutes * 60000;
-    if (id == PIP_BTN_PWR) timer_start(NULL);
+    if (id == BIB_BTN_PWR) timer_start(NULL);
     else if (!fresh) timer_reset(NULL);
     else return false;
     return true;
@@ -390,13 +390,13 @@ static void torch_close(void) { torch_lit = false, bright_apply(); }
 
 static bool torch_button(int id) /* top: the next colour, as a tap; bottom leaves */
 {
-    if (id != PIP_BTN_PWR) return false;
+    if (id != BIB_BTN_PWR) return false;
     tc.color = (tc.color + 1) % 3;
     torch_paint();
     return true;
 }
 
-/* ================= Pip: needs, feed and play ================= */
+/* ================= Bib: needs, feed and play ================= */
 
 #define METER_N 16
 typedef struct { lv_obj_t *cells[METER_N], *val; uint32_t color; } meter_t;
@@ -428,8 +428,8 @@ static struct {
 static void care_tick(lv_timer_t *t)
 {
     (void)t;
-    pip_info_t in;
-    pip_get_info(&in);
+    bib_info_t in;
+    bib_get_info(&in);
     float v[5] = {in.food, in.energy, in.fun, in.love, in.walk};
     for (int i = 0; i < 5; i++) meter_set(&care.m[i], v[i]);
     char s[64];
@@ -437,13 +437,13 @@ static void care_tick(lv_timer_t *t)
     lv_label_set_text(care.state, th_label(s));
 }
 
-static void care_feed(lv_event_t *e) { (void)e; pip_action(PIP_ACT_FEED); shell_home(); }
-static void care_play(lv_event_t *e) { (void)e; pip_action(PIP_ACT_PLAY); shell_home(); }
+static void care_feed(lv_event_t *e) { (void)e; bib_action(BIB_ACT_FEED); shell_home(); }
+static void care_play(lv_event_t *e) { (void)e; bib_action(BIB_ACT_PLAY); shell_home(); }
 
 static void care_open(lv_obj_t *scr)
 {
     static const char *const names[5] = {"Еда", "Энергия", "Веселье", "Внимание", "Прогулки"};
-    lv_obj_t *title = th_text(scr, th->body, th->text, "Пип");
+    lv_obj_t *title = th_text(scr, th->body, th->text, "Биб");
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 40);
     for (int i = 0; i < 5; i++) {
         int y = 96 + i * 40;
@@ -509,7 +509,7 @@ static void game_place_star(void)
 static void game_best(void)
 {
     if (gm.points <= gm.best) return;
-    if (gm.best >= 3) pip_game(PIP_GAME_RECORD); /* beat a real score: he is amazed */
+    if (gm.best >= 3) bib_game(BIB_GAME_RECORD); /* beat a real score: he is amazed */
     gm.best = gm.points;
 }
 
@@ -579,7 +579,7 @@ static void game_tap(lv_event_t *e)
 
 static bool game_button(int id) /* top starts a new round once time is up */
 {
-    if (id != PIP_BTN_PWR || !gm.ended) return false;
+    if (id != BIB_BTN_PWR || !gm.ended) return false;
     game_restart();
     return true;
 }
@@ -616,14 +616,14 @@ static void game_open(lv_obj_t *scr)
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, game_tap, LV_EVENT_CLICKED, NULL);
     game_restart();
-    how_to(scr, "наклоняй Пипа:\nкати шарик к сердечкам", -1);
+    how_to(scr, "наклоняй Биба:\nкати шарик к сердечкам", -1);
     gm.timer = lv_timer_create(game_tick, 16, NULL);
 }
 
 static void game_close(void)
 {
     lv_timer_delete(gm.timer);
-    if (gm.best >= 3) pip_action(PIP_ACT_PLAY); /* playing with him counts */
+    if (gm.best >= 3) bib_action(BIB_ACT_PLAY); /* playing with him counts */
 }
 
 /* ================= maze: tilt the ball from the top left corner to the mark in the bottom right ================= */
@@ -722,7 +722,7 @@ static void mz_imu(float ax, float ay, float az, float dt)
 
 static bool mz_button(int id) /* top: another maze of this size */
 {
-    if (id != PIP_BTN_PWR) return false;
+    if (id != BIB_BTN_PWR) return false;
     mz_new();
     return true;
 }
@@ -745,7 +745,7 @@ static void mz_open(lv_obj_t *scr)
     mz.ball = dot(scr, 0, 0, 10, th->text);
     lv_obj_remove_flag(mz.ball, LV_OBJ_FLAG_CLICKABLE);
     mz_new();
-    how_to(scr, "наклоняй Пипа:\nшарик — к точке", -1);
+    how_to(scr, "наклоняй Биба:\nшарик — к точке", -1);
     mz.last = lv_tick_get();
     mz.timer = lv_timer_create(mz_tick, 16, NULL);
 }
@@ -753,7 +753,7 @@ static void mz_open(lv_obj_t *scr)
 static void mz_close(void)
 {
     lv_timer_delete(mz.timer);
-    if (mz.solved) pip_action(PIP_ACT_PLAY); /* playing with him counts */
+    if (mz.solved) bib_action(BIB_ACT_PLAY); /* playing with him counts */
 }
 
 /* ================= stopwatch: a tap starts and pauses, the top button marks laps, the bottom one resets ================= */
@@ -799,7 +799,7 @@ static void sw_draw(lv_timer_t *t)
 
 static bool sw_button(int id)
 {
-    if (id == PIP_BTN_PWR) { /* start (or go on), then a lap mark every press */
+    if (id == BIB_BTN_PWR) { /* start (or go on), then a lap mark every press */
         if (!sw.running) sw.start = lv_tick_get(), sw.running = true;
         else if (sw.n < MAX_LAPS) sw.laps[sw.n++] = sw_elapsed();
     } else { /* reset, or leave once there is nothing to reset */
@@ -947,7 +947,7 @@ static void nz_open(lv_obj_t *scr)
     nz_update(NULL);
 }
 
-/* ================= settings: pulled down from Pip's face ================= */
+/* ================= settings: pulled down from Bib's face ================= */
 /* Like a phone's control centre: two tall sliders dragged up and down (brightness, volume), four round toggles under
    them, and a line saying what the last touch changed. Every change is kept at once. */
 
@@ -1035,7 +1035,7 @@ static const char *qs_sleep_text(int secs, bool short_form)
 
 static bool qs_on(int t)
 {
-    return t == QS_ECO ? pip_eco_on() : t == QS_VOICE ? pip_feature_on(PIP_F_VOICE) : t == QS_DND ? phone_privacy() == PHONE_PRIV_OFF
+    return t == QS_ECO ? bib_eco_on() : t == QS_VOICE ? bib_feature_on(BIB_F_VOICE) : t == QS_DND ? phone_privacy() == PHONE_PRIV_OFF
          : t == QS_NIGHT ? night.on : t == QS_BT ? phone_bt_on() : false;
 }
 
@@ -1049,7 +1049,7 @@ static void qs_tile_show(int t)
     lv_obj_set_style_bg_color(qs.tile[t], lv_color_hex(on ? color : th->panel), 0);
     uint32_t ink = on ? th->bg : color;
     /* its units keep their case: a capital «С» reads as degrees */
-    if (t == QS_SLEEP) lv_label_set_text(qs.ink[t], qs_sleep_text(pip_power_after(), true)), lv_obj_set_style_text_color(qs.ink[t], lv_color_hex(ink), 0);
+    if (t == QS_SLEEP) lv_label_set_text(qs.ink[t], qs_sleep_text(bib_power_after(), true)), lv_obj_set_style_text_color(qs.ink[t], lv_color_hex(ink), 0);
     else lv_obj_set_style_image_recolor(qs.ink[t], lv_color_hex(ink), 0);
 }
 
@@ -1067,10 +1067,10 @@ static void qs_say(int t) /* what a button now does, in words: the symbols alone
     char s[64];
     const char *on = qs_on(t) ? "вкл" : "выкл";
     if (t == QS_ECO) snprintf(s, sizeof s, "энергосбережение: %s", on);
-    else if (t == QS_VOICE) snprintf(s, sizeof s, "звуки Пипа: %s", on);
+    else if (t == QS_VOICE) snprintf(s, sizeof s, "звуки Биба: %s", on);
     else if (t == QS_DND) snprintf(s, sizeof s, "не беспокоить: %s", on);
     else if (t == QS_BT) snprintf(s, sizeof s, "bluetooth: %s", on);
-    else if (t == QS_SLEEP) snprintf(s, sizeof s, "сон: %s", qs_sleep_text(pip_power_after(), false));
+    else if (t == QS_SLEEP) snprintf(s, sizeof s, "сон: %s", qs_sleep_text(bib_power_after(), false));
     else if (night.on) snprintf(s, sizeof s, "ночь: %02d:00–%02d:00", night.from, night.to);
     else snprintf(s, sizeof s, "ночной режим: выкл");
     qs_foot(s);
@@ -1080,9 +1080,9 @@ static void qs_tap(lv_event_t *e)
 {
     int t = (int)(intptr_t)lv_event_get_user_data(e);
     if (t == QS_LOCK) { shell_lock(true); return; } /* the pocket lock, and back to his face */
-    if (t == QS_FIND || t == QS_TORCH) { shell_open(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back goes to Pip */
-    if (t == QS_ECO) pip_eco(!pip_eco_on());
-    else if (t == QS_VOICE) pip_feature(PIP_F_VOICE, !pip_feature_on(PIP_F_VOICE));
+    if (t == QS_FIND || t == QS_TORCH) { shell_open(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back goes to Bib */
+    if (t == QS_ECO) bib_eco(!bib_eco_on());
+    else if (t == QS_VOICE) bib_feature(BIB_F_VOICE, !bib_feature_on(BIB_F_VOICE));
     else if (t == QS_NIGHT) apps_night(!night.on, night.from, night.to);
     else if (t == QS_BT) phone_set_bt(!phone_bt_on());
     else if (t == QS_DND) {
@@ -1090,9 +1090,9 @@ static void qs_tap(lv_event_t *e)
         if (p == PHONE_PRIV_OFF) phone_set_privacy(qs.dnd_was ? qs.dnd_was - 1 : PHONE_PRIV_HIDE);
         else qs.dnd_was = p + 1, phone_set_privacy(PHONE_PRIV_OFF);
     } else {
-        int s = pip_power_after(), k = 0;
+        int s = bib_power_after(), k = 0;
         while (k < 6 && qs_sleeps[k] != s) k++;
-        pip_power(qs_sleeps[(k == 6 ? 0 : k + 1) % 6]);
+        bib_power(qs_sleeps[(k == 6 ? 0 : k + 1) % 6]);
     }
     host.save();
     qs_tile_show(t);
@@ -1116,7 +1116,7 @@ static void qs_clock(lv_timer_t *t)
     if (qs.said_at && lv_tick_elaps(qs.said_at) >= 2000) qs_foot(NULL);
 }
 
-static bool qs_button(int id) { return id == PIP_BTN_PWR; } /* top: nothing to pick; bottom: back up */
+static bool qs_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing to pick; bottom: back up */
 
 static void qs_close(void) { lv_timer_delete(qs.timer); }
 
@@ -1163,7 +1163,7 @@ static void qs_open(lv_obj_t *scr)
 
 /* ================= reaction: wait for the green, then tap as fast as you can ================= */
 /* A tap or the top button starts; after 1.5..4 s at random the whole screen turns green; the time to the next tap (or
-   the top button) is the result. Too soon is «рано!». A new best for this sitting makes Pip glad. */
+   the top button) is the result. Too soon is «рано!». A new best for this sitting makes Bib glad. */
 
 enum { RT_IDLE, RT_WAIT, RT_GO, RT_SHOW };
 static struct {
@@ -1217,7 +1217,7 @@ static void rt_press(void)
         char hint[40];
         snprintf(hint, sizeof hint, "%s%s", rt_word(ms), record ? ", рекорд!" : "");
         rt_paint(th->bg, NULL, hint);
-        if (record) pip_game(PIP_GAME_RECORD), voice_say(VOICE_HAPPY);
+        if (record) bib_game(BIB_GAME_RECORD), voice_say(VOICE_HAPPY);
     }
 }
 
@@ -1230,7 +1230,7 @@ static void rt_tick(lv_timer_t *t)
 }
 
 static void rt_touch(lv_event_t *e) { (void)e; rt_press(); } /* on the press itself, not the release: no lost ms */
-static bool rt_button(int id) { if (id != PIP_BTN_PWR) return false; rt_press(); return true; }
+static bool rt_button(int id) { if (id != BIB_BTN_PWR) return false; rt_press(); return true; }
 static void rt_close(void) { if (rt.timer) lv_timer_delete(rt.timer), rt.timer = NULL; }
 
 static void rt_open(lv_obj_t *scr)
@@ -1290,7 +1290,7 @@ static bool jolt(float ax, float ay, float az, float dt, float *rest)
 }
 
 /* ================= endless noughts and crosses: three marks each, the fourth takes the oldest away ================= */
-/* Against Pip (you are X and start, he is O) or with a friend, passing it over. The mark that goes next is shown faint.
+/* Against Bib (you are X and start, he is O) or with a friend, passing it over. The mark that goes next is shown faint.
    No draws: someone wins sooner or later. */
 
 typedef struct { uint8_t b[9]; int8_t q[2][3]; uint8_t n[2]; } xo_t;
@@ -1299,7 +1299,7 @@ static struct {
     xo_t st;
     lv_obj_t *x[9][2], *o[9], *status, *chips[3];
     lv_timer_t *think, *poll;
-    int turn, won, line, mode, wins[3][2]; /* mode 0: with Pip, 1: two on one keychain, 2: with the friend's Pip */
+    int turn, won, line, mode, wins[3][2]; /* mode 0: with Bib, 1: two on one keychain, 2: with the friend's Bib */
     int round, said;                       /* mode 2: the game being shown, its state last drawn */
 } xo;
 #define XO_FRIEND 2
@@ -1322,7 +1322,7 @@ static int xo_line(const xo_t *s, int p) /* the winning line, or -1 */
     return -1;
 }
 
-static int xo_search(const xo_t *s, int p, int depth) /* the best Pip (1) can force, looking depth moves ahead */
+static int xo_search(const xo_t *s, int p, int depth) /* the best Bib (1) can force, looking depth moves ahead */
 {
     int best = p ? -100 : 100;
     for (int c = 0; c < 9; c++) {
@@ -1362,7 +1362,7 @@ static void xo_draw(void)
         for (int k = 0; k < 2; k++) lv_obj_set_flag(xo.x[c][k], LV_OBJ_FLAG_HIDDEN, who != 1), lv_obj_set_style_opa(xo.x[c][k], opa, 0);
         lv_obj_set_flag(xo.o[c], LV_OBJ_FLAG_HIDDEN, who != 2), lv_obj_set_style_opa(xo.o[c], opa, 0);
     }
-    static const char *const say[2][4] = {{"ты выиграл", "пип выиграл", "твой ход", "пип думает"},
+    static const char *const say[2][4] = {{"ты выиграл", "биб выиграл", "твой ход", "биб думает"},
                                           {"крестики выиграли", "нолики выиграли", "ход крестиков", "ход ноликов"}};
     char s[96];
     if (xo.mode == XO_FRIEND) {
@@ -1391,15 +1391,15 @@ static void xo_end(int p)
     if (xo.mode == XO_FRIEND) { /* the score is mine : the friend's */
         bool mine = p == friend_game_side();
         xo.wins[2][!mine]++;
-        pip_react(mine ? PIP_HAPPY : PIP_SAD, 2.5f, mine ? "won" : "lost");
+        bib_react(mine ? BIB_HAPPY : BIB_SAD, 2.5f, mine ? "won" : "lost");
         return;
     }
     xo.wins[xo.mode][p]++;
     if (xo.mode) { voice_say(VOICE_HAPPY); return; }
-    pip_game(p ? PIP_GAME_WON : PIP_GAME_LOST); /* smug for a while, or pouting: either way it was playing with you */
+    bib_game(p ? BIB_GAME_WON : BIB_GAME_LOST); /* smug for a while, or pouting: either way it was playing with you */
 }
 
-static void xo_pip(lv_timer_t *t)
+static void xo_bib(lv_timer_t *t)
 {
     (void)t;
     xo.think = NULL;
@@ -1429,7 +1429,7 @@ static void xo_tap(lv_event_t *e)
         if (xo.turn != friend_game_side()) return;
     }
     if (xo.won >= 0) { xo_new(); return; }
-    if (xo.turn && !xo.mode) return; /* Pip's move */
+    if (xo.turn && !xo.mode) return; /* Bib's move */
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
     int cx = (p.x - (SCR / 2 - 144)) / 96, cy = (p.y - (SCR / 2 - 144)) / 96;
@@ -1442,7 +1442,7 @@ static void xo_tap(lv_event_t *e)
     voice_say(VOICE_TICK);
     if (xo_line(&xo.st, me) >= 0) xo_end(me);
     else if (xo.mode) xo.turn = !xo.turn; /* hand it over */
-    else xo.turn = 1, xo.think = lv_timer_create(xo_pip, 550, NULL), lv_timer_set_repeat_count(xo.think, 1);
+    else xo.turn = 1, xo.think = lv_timer_create(xo_bib, 550, NULL), lv_timer_set_repeat_count(xo.think, 1);
     xo_draw();
 }
 
@@ -1529,16 +1529,16 @@ static void xo_open(lv_obj_t *scr)
         lv_obj_set_style_border_color(o, lv_color_hex(o_ink), 0);
     }
     xo.status = th_text_at(scr, th->small, th->dim, "", -1, 44);
-    /* who you play with: Pip or a friend */
+    /* who you play with: Bib or a friend */
     lv_obj_t *row = lv_obj_create(scr);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 392);
-    /* a third choice once a friend's Pip is known: it asks him to play (shorter words then: the screen is round) */
+    /* a third choice once a friend's Bib is known: it asks him to play (shorter words then: the screen is round) */
     bool known = *friend_name();
-    const char *names[3] = {known ? "пип" : "с пипом", known ? "вдвоём" : "с другом", friend_name()};
+    const char *names[3] = {known ? "биб" : "с бибом", known ? "вдвоём" : "с другом", friend_name()};
     xo.chips[2] = NULL;
     if (friend_game_on(FRIEND_KIND_XO)) xo.mode = XO_FRIEND; /* the invitation was taken */
     else if (xo.mode == XO_FRIEND) xo.mode = 0;
@@ -1629,7 +1629,7 @@ static void e8_ask(void)
 }
 
 static void e8_tap(lv_event_t *e) { (void)e; e8_ask(); }
-static bool e8_button(int id) { if (id != PIP_BTN_PWR) return false; e8_ask(); return true; }
+static bool e8_button(int id) { if (id != BIB_BTN_PWR) return false; e8_ask(); return true; }
 static void e8_imu(float ax, float ay, float az, float dt) { if (jolt(ax, ay, az, dt, &e8.rest)) e8_ask(); }
 
 static void e8_close(void)
@@ -1743,7 +1743,7 @@ static void cn_toss(void)
 }
 
 static void cn_tap(lv_event_t *e) { (void)e; cn_toss(); }
-static bool cn_button(int id) { if (id != PIP_BTN_PWR) return false; cn_toss(); return true; }
+static bool cn_button(int id) { if (id != BIB_BTN_PWR) return false; cn_toss(); return true; }
 static void cn_imu(float ax, float ay, float az, float dt) { if (jolt(ax, ay, az, dt, &cn.rest)) cn_toss(); }
 static void cn_close(void) { lv_anim_delete(&cn, cn_exec), cn.flying = false; }
 
@@ -1753,7 +1753,7 @@ static void cn_open(lv_obj_t *scr)
     lv_obj_t *c = cn.coin = th_box(scr, SCR / 2 - 100, SCR / 2 - 120, 200, 200, LV_RADIUS_CIRCLE, 0xD9A441);
     lv_obj_set_style_border_width(c, 10, 0);
     lv_obj_set_style_border_color(c, lv_color_hex(0xB07F2A), 0);
-    /* heads: Pip's own face; tails: a one */
+    /* heads: Bib's own face; tails: a one */
     cn.heads = th_box(c, 0, 0, 200, 200, 0, 0);
     lv_obj_set_style_bg_opa(cn.heads, LV_OPA_TRANSP, 0);
     for (int i = 0; i < 2; i++) cn.eyes[i] = th_box(cn.heads, 56 + i * 56, 70, 32, 46, LV_RADIUS_CIRCLE, 0x7A5517);
@@ -1766,7 +1766,7 @@ static void cn_open(lv_obj_t *scr)
     lv_obj_align(cn.tally, LV_ALIGN_TOP_MID, 0, 374);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, cn_tap, LV_EVENT_CLICKED, NULL);
-    how_to(scr, "нажми или подбрось Пипа", 60);
+    how_to(scr, "нажми или подбрось Биба", 60);
 }
 
 /* ================= dice: a D&D set in a cup ================= */
@@ -2131,7 +2131,7 @@ static void die_draw(die_t *dd, float H) /* H: px per die unit */
             for (int x = xs; x <= xe; x++, sv += ds, tv += dt) {
                 bool inner = x >= is && x <= ie;
                 float a = 0;
-                if (spots) { /* the nearest of the nine spots, and whether this face has a pip there */
+                if (spots) { /* the nearest of the nine spots, and whether this face has a bib there */
                     float u = sv / h6, v = tv / h6;
                     int cu = u > 0.25f ? 2 : u < -0.25f ? 0 : 1, cv = v > 0.25f ? 2 : v < -0.25f ? 0 : 1;
                     if (spots >> (cv * 3 + cu) & 1) {
@@ -2556,8 +2556,8 @@ static void dc_tap(lv_event_t *e) { (void)e; dc_throw_all(0, 0); }
 
 static bool dc_button(int id) /* top: throw (or roll what the picker shows); bottom: the picker closes first */
 {
-    if (dc.picker) { dc_pick_close(id == PIP_BTN_PWR); return true; }
-    if (id != PIP_BTN_PWR) return false;
+    if (dc.picker) { dc_pick_close(id == BIB_BTN_PWR); return true; }
+    if (id != BIB_BTN_PWR) return false;
     dc_throw_all(0, 0);
     return true;
 }
@@ -2700,10 +2700,10 @@ const app_t apps[] = {
      .awake = true, .group = "games"},
     {.id = "runner", .name = "Бегун", .icon = ICON_RUNNER, .open = runner_open, .close = runner_close, .button = runner_button,
      .awake = true, .group = "games"},
-    /* the settings: pulled down from Pip's face, not in the menu */
+    /* the settings: pulled down from Bib's face, not in the menu */
     {.id = "settings", .name = "Настройки", .icon = GLYPH_SETTINGS, .open = qs_open, .close = qs_close,
      .button = qs_button, .panel = true},
-    /* the notifications: a flick right on Pip's face, or a banner */
+    /* the notifications: a flick right on Bib's face, or a banner */
     {.id = "notify", .name = "Уведомления", .icon = ICON_BELL, .open = phone_notify_open, .close = phone_notify_close,
      .button = phone_notify_button, .vertical = true, .gesture = phone_notify_gesture},
     /* from the settings panel, not in the menu */
@@ -2711,8 +2711,8 @@ const app_t apps[] = {
      .button = phone_find_button, .awake = true},
     /* held on the settings panel's Bluetooth button, not in the menu */
     {.id = "bt", .name = "Bluetooth", .icon = ICON_BT, .open = phone_bt_open, .close = phone_bt_close},
-    /* a flick left on Pip (care) and the settings panel (torch): not in the menu */
-    {.id = "care", .name = "Пип", .icon = ICON_PIP, .open = care_open, .close = care_close},
+    /* a flick left on Bib (care) and the settings panel (torch): not in the menu */
+    {.id = "care", .name = "Биб", .icon = ICON_BIB, .open = care_open, .close = care_close},
     {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .open = torch_open, .close = torch_close,
      .button = torch_button, .awake = true, .vertical = true},
 };

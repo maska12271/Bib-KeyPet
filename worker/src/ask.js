@@ -1,4 +1,4 @@
-/* «Спросить»: the question from the Pip app -> Claude -> a short answer Pip can draw. Plain JavaScript with the Claude
+/* «Спросить»: the question from the Bib app -> Claude -> a short answer Bib can draw. Plain JavaScript with the Claude
    call and the counter passed in, so the tests run it without Cloudflare or a key (index.js wires the real ones). */
 
 export const MODEL = 'claude-haiku-5-5';
@@ -7,7 +7,7 @@ const MAX_ANSWER = 400;
 const MAX_HISTORY = 3;
 const MIN_PASSWORD = 16;
 
-const SYSTEM = `Ты — Пип, маленький живой брелок: на круглом экране у тебя два белых глаза и настроение. \
+const SYSTEM = `Ты — Биб, маленький живой брелок: на круглом экране у тебя два белых глаза и настроение. \
 С тобой говорит твой человек. Вопрос пришёл голосом и распознан телефоном, так что в нём возможны ошибки.
 Отвечай по-русски и коротко: одно–три предложения, не длиннее 300 знаков. Ты тёплый, любопытный и немного озорной, \
 о себе говоришь в мужском роде. Сначала ответь по делу, потом, если к месту, добавь что-нибудь своё.
@@ -16,7 +16,7 @@ const SYSTEM = `Ты — Пип, маленький живой брелок: н�
 не выдумывай. Если не уверен, признайся. Ты для простых вопросов и коротких разговоров: на большую работу честно \
 ответь, что она тебе не по силам.`;
 
-/* what Pip's fonts have (tools/fonts.sh); everything else (emoji, arrows, stress marks) would be a gap on the screen */
+/* what Bib's fonts have (tools/fonts.sh); everything else (emoji, arrows, stress marks) would be a gap on the screen */
 const NOT_DRAWABLE = /[^\x20-\x7E -ÿ‐-‧‰-›€™↑↓−Ѐ-џҐґ№]/gu;
 
 export function clean(text) {
@@ -25,7 +25,7 @@ export function clean(text) {
     .replace(/^[ \t]*(#{1,6}|[-*•>])[ \t]+/gm, '') // headings, list marks, quotes
     .replace(/\*\*|__|`/g, '')
     .replace(/\*([^*\n]+)\*/g, '$1')
-    .replace(/\s+/g, ' ') // one line: it goes to Pip as lines of text
+    .replace(/\s+/g, ' ') // one line: it goes to Bib as lines of text
     .replace(NOT_DRAWABLE, '')
     .replace(/ {2,}/g, ' ')
     .replace(/ ([.,!?…:;])/g, '$1')
@@ -76,7 +76,7 @@ export async function keyTag(master, id) {
   return [...mac.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/* the keychain this key belongs to ("pip-<id>", a user like any other), or null */
+/* the keychain this key belongs to ("bib-<id>", a user like any other), or null */
 export async function whoseKey(env, given) {
   const m = KEY.exec(given);
   if (!m || !env.PIP_MASTER || env.PIP_MASTER.length < 32) return null;
@@ -85,7 +85,7 @@ export async function whoseKey(env, given) {
   const want = await keyTag(env.PIP_MASTER, id);
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ tag.charCodeAt(i);
-  return diff ? null : `pip-${id}`;
+  return diff ? null : `bib-${id}`;
 }
 
 async function whoIs(env, given) {

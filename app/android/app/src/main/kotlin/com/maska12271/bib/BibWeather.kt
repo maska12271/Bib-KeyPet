@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import android.content.Context
 import android.os.Handler
@@ -14,13 +14,13 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * The forecasts for Pip, from Open-Meteo (free, no account; data CC BY 4.0), for up to three towns. A town is picked by
+ * The forecasts for Bib, from Open-Meteo (free, no account; data CC BY 4.0), for up to three towns. A town is picked by
  * name in the app, so no location permission: only its coordinates go to the service. Each is fetched at most once an
- * hour while linked, kept here, and sent to Pip on every connection (Pip keeps them for the next day too): "weather
- * <line>" the first, "weather2", "weather3" the others, "wxcount <n>". Pip's status, each second, asks too (PipLink):
+ * hour while linked, kept here, and sent to Bib on every connection (Bib keeps them for the next day too): "weather
+ * <line>" the first, "weather2", "weather3" the others, "wxcount <n>". Bib's status, each second, asks too (BibLink):
  * a timer would stand still while the phone sleeps.
  */
-object PipWeather {
+object BibWeather {
     const val MAX = 3
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -31,7 +31,7 @@ object PipWeather {
     /** The towns kept: {name, lat, lon, line?, text?, at}. The one town of earlier versions becomes the first. */
     @Synchronized
     private fun load(ctx: Context): MutableList<JSONObject> {
-        val p = PipLink.prefs(ctx)
+        val p = BibLink.prefs(ctx)
         val kept = p.getString("cities", null)
         if (kept == null) {
             val name = p.getString("city", null) ?: return mutableListOf()
@@ -46,14 +46,14 @@ object PipWeather {
 
     @Synchronized
     private fun save(ctx: Context, list: List<JSONObject>) {
-        PipLink.prefs(ctx).edit().putString("cities", JSONArray(list).toString()).apply()
+        BibLink.prefs(ctx).edit().putString("cities", JSONArray(list).toString()).apply()
     }
 
     fun cities(ctx: Context): List<Map<String, Any?>> = load(ctx).map {
         mapOf("name" to it.getString("name"), "text" to it.optString("text", ""), "line" to it.optString("line", ""), "at" to it.optLong("at"))
     }
 
-    fun error(ctx: Context): String? = PipLink.prefs(ctx).getString("wxError", null)
+    fun error(ctx: Context): String? = BibLink.prefs(ctx).getString("wxError", null)
 
     /** Cities by name: [{name, region, lat, lon}] on the main thread; null if the service could not be reached. */
     fun search(query: String, done: (List<Map<String, Any>>?) -> Unit) {
@@ -93,18 +93,18 @@ object PipWeather {
         send(ctx)
     }
 
-    /** The kept forecasts to Pip, the towns in their order. */
+    /** The kept forecasts to Bib, the towns in their order. */
     fun send(ctx: Context) {
-        if (PipLink.state != "on") return
-        val p = PipLink.prefs(ctx)
-        if (p.getString("cities", null) == null && p.getString("city", null) == null) return // never set here: leave Pip's
+        if (BibLink.state != "on") return
+        val p = BibLink.prefs(ctx)
+        if (p.getString("cities", null) == null && p.getString("city", null) == null) return // never set here: leave Bib's
         val lines = load(ctx).mapNotNull { it.optString("line", "").ifEmpty { null } }
         if (lines.isEmpty() && load(ctx).isNotEmpty()) return // not fetched yet
-        lines.forEachIndexed { i, line -> PipLink.send(if (i == 0) "weather $line" else "weather${i + 1} $line") }
-        PipLink.send("wxcount ${lines.size}")
+        lines.forEachIndexed { i, line -> BibLink.send(if (i == 0) "weather $line" else "weather${i + 1} $line") }
+        BibLink.send("wxcount ${lines.size}")
     }
 
-    /** New forecasts for the towns whose one is older than an hour (or for all, if forced); then to Pip. */
+    /** New forecasts for the towns whose one is older than an hour (or for all, if forced); then to Bib. */
     fun refresh(ctx: Context, force: Boolean, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
         if (!force && SystemClock.elapsedRealtime() - triedAt < RETRY_MS) {
@@ -133,7 +133,7 @@ object PipWeather {
                     failed = true
                 }
             }
-            PipLink.prefs(app).edit().apply {
+            BibLink.prefs(app).edit().apply {
                 if (failed) putString("wxError", "не получилось загрузить: проверь интернет") else remove("wxError")
             }.apply()
             main.post {
@@ -165,10 +165,10 @@ object PipWeather {
         }
     }
 
-    /** Pip's line (ui/weather.h) and a short text for this screen. */
+    /** Bib's line (ui/weather.h) and a short text for this screen. */
     private fun line(j: JSONObject, city: String): Pair<String, String> {
         val now = System.currentTimeMillis()
-        val local = (now + TimeZone.getDefault().getOffset(now)) / 1000 // the phone's local time, as Pip counts days
+        val local = (now + TimeZone.getDefault().getOffset(now)) / 1000 // the phone's local time, as Bib counts days
         val cur = j.getJSONObject("current")
         val d = j.getJSONObject("daily")
         fun day(i: Int) = listOf(
@@ -182,7 +182,7 @@ object PipWeather {
         val times = h.getJSONArray("time")
         val curTime = cur.getString("time") // "2026-11-29T20:15", the city's local time: so are the hourly ones
         val from = (0 until times.length()).firstOrNull { times.getString(it) > curTime } ?: times.length()
-        // night hours: the code + 100 (Pip draws a moon)
+        // night hours: the code + 100 (Bib draws a moon)
         fun code(c: Int, isDay: Int) = if (isDay == 0) c + 100 else c
         val hours = (from until minOf(from + 24, times.length())).joinToString(";") { i ->
             "${times.getString(i).substring(11, 13).toInt()},${h.getJSONArray("temperature_2m").getDouble(i).roundToInt()}," +
@@ -190,7 +190,7 @@ object PipWeather {
         }.ifEmpty { "-" }
         val t = cur.getDouble("temperature_2m").roundToInt()
         val line = "$local $t ${code(cur.getInt("weather_code"), cur.getInt("is_day"))} ${day(0)} ${day(1)} $hours " +
-            city.replace('\n', ' ').take(24) // the whole line stays under Pip's 400 bytes
+            city.replace('\n', ' ').take(24) // the whole line stays under Bib's 400 bytes
         val min = d.getJSONArray("temperature_2m_min").getDouble(0).roundToInt()
         val max = d.getJSONArray("temperature_2m_max").getDouble(0).roundToInt()
         return line to "$t°, сегодня $min°…$max°"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Pip's debug page. tools/pipdebug.sh, then open http://localhost:8765
+"""Bib's debug page. tools/bibdebug.sh, then open http://localhost:8765
 With the cable: this bridges the board's USB port to the page (server-sent events out, posts in); the port is held
-while this runs, so stop it before flashing. Without it: the page talks to Pip over Bluetooth itself (Chrome)."""
+while this runs, so stop it before flashing. Without it: the page talks to Bib over Bluetooth itself (Chrome)."""
 import glob, http.server, os, queue, sys, threading, time
 import serial
 
@@ -93,5 +93,5 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 threading.Thread(target=reader, daemon=True).start()
 WEB = int(os.environ.get("PORT", 8765))
-print("Pip debug on http://localhost:%d  (USB: %s; without it use the Bluetooth button, in Chrome)" % (WEB, board() or "none"), flush=True)
+print("Bib debug on http://localhost:%d  (USB: %s; without it use the Bluetooth button, in Chrome)" % (WEB, board() or "none"), flush=True)
 http.server.ThreadingHTTPServer(("127.0.0.1", WEB), Handler).serve_forever()

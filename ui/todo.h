@@ -1,6 +1,6 @@
-/* «Список»: up to three named lists (to-dos, shopping) written on the phone (the Pip app) and ticked off here or there.
+/* «Список»: up to three named lists (to-dos, shopping) written on the phone (the Bib app) and ticked off here or there.
    The phone's lists are the ones that count: it sends them whole (begin, then for each: name, add..., end). A tick made
-   on Pip is told to the phone at once ("@A list_done <id>") and also marked until the phone says it has it, so one made
+   on Bib is told to the phone at once ("@A list_done <id>") and also marked until the phone says it has it, so one made
    while the phone was away is asked for before the next lists replace these. */
 #pragma once
 #include "lvgl.h"

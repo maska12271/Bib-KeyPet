@@ -1,6 +1,6 @@
-// Pip's app: the link to the keychain. The link itself is native (Android: PipLink, PipService, PipNotifications)
+// Bib's app: the link to the keychain. The link itself is native (Android: BibLink, BibService, BibNotifications)
 // so it keeps going with the screen closed; this screen picks the keychain, asks for the permissions and shows how
-// it is going. Channels: "pip/link" (methods), "pip/events" (status, keychains found, Pip's lines).
+// it is going. Channels: "bib/link" (methods), "bib/events" (status, keychains found, Bib's lines).
 import 'dart:async';
 import 'dart:math';
 
@@ -8,22 +8,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-const _link = MethodChannel('pip/link');
-const _events = EventChannel('pip/events');
+const _link = MethodChannel('bib/link');
+const _events = EventChannel('bib/events');
 
-const _accent = Color(0xFFFF5A1F); // Pip's orange («Приборка»)
+const _accent = Color(0xFFFF5A1F); // Bib's orange («Приборка»)
 const _good = Color(0xFF34C759);
 
-void main() => runApp(const PipApp());
+void main() => runApp(const BibApp());
 
-class PipApp extends StatefulWidget {
-  const PipApp({super.key});
+class BibApp extends StatefulWidget {
+  const BibApp({super.key});
 
   @override
-  State<PipApp> createState() => _PipAppState();
+  State<BibApp> createState() => _BibAppState();
 }
 
-class _PipAppState extends State<PipApp> with WidgetsBindingObserver {
+class _BibAppState extends State<BibApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -59,7 +59,7 @@ class _PipAppState extends State<PipApp> with WidgetsBindingObserver {
         if (mounted) (context as Element).visitChildren(walk);
       });
     }
-    return MaterialApp(title: 'Пип', debugShowCheckedModeBanner: false, theme: _theme(pal), home: const HomePage());
+    return MaterialApp(title: 'Биб', debugShowCheckedModeBanner: false, theme: _theme(pal), home: const HomePage());
   }
 }
 
@@ -77,10 +77,10 @@ class _HomePageState extends State<HomePage> {
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
-  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список»: [{name, items}], also ticked on Pip
-  final pip = ValueNotifier<Map<String, dynamic>?>(null); // Pip's own settings, null while it has not said
+  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список»: [{name, items}], also ticked on Bib
+  final bib = ValueNotifier<Map<String, dynamic>?>(null); // Bib's own settings, null while it has not said
   String? offeredApp; // versions already offered in a window since the app was opened
-  String? offeredPip;
+  String? offeredBib;
   bool asking = false;
   StreamSubscription? sub;
   void Function(void Function())? sheetSet; // the open picker's setState
@@ -105,8 +105,8 @@ class _HomePageState extends State<HomePage> {
     setState(() => st = Map<String, dynamic>.from(s));
     final theme = st['theme'];
     if (theme is String && theme != appTheme.value) appTheme.value = theme;
-    final p = st['pip'];
-    pip.value = p is Map ? Map<String, dynamic>.from(p) : null;
+    final p = st['bib'];
+    bib.value = p is Map ? Map<String, dynamic>.from(p) : null;
   }
 
   @override
@@ -159,18 +159,18 @@ class _HomePageState extends State<HomePage> {
     final inst = (up['install'] as num?)?.toInt() ?? 0;
     final note = up['note'] as String? ?? '';
     final file = up['file'] as String?;
-    final onPip = (up['pip'] as String?)?.split(' ').first;
+    final onBib = (up['bib'] as String?)?.split(' ').first;
     final newest = rel['firmwareNew'] as String?;
     final loading = rel['firmwareLoading'] == true;
-    final offer = newest != null && onPip != null && _newer(newest, onPip);
+    final offer = newest != null && onBib != null && _newer(newest, onBib);
     final error = rel['error'] as String? ?? '';
-    final waits = _appBusy; // installing the app closes it: Pip's update would break half-way
+    final waits = _appBusy; // installing the app closes it: Bib's update would break half-way
     return [
-      Text('Сейчас на брелоке: ${up['pip'] ?? '—'}', style: TextStyle(color: P.sub)),
+      Text('Сейчас на брелоке: ${up['bib'] ?? '—'}', style: TextStyle(color: P.sub)),
       if (newest != null)
-        Text(onPip != null && !offer ? 'Это последняя версия' : 'Последняя версия: $newest',
+        Text(onBib != null && !offer ? 'Это последняя версия' : 'Последняя версия: $newest',
             style: TextStyle(color: offer ? _accent : P.sub)),
-      if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onPip)),
+      if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onBib)),
       if (loading) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Скачиваю прошивку…')),
       if (error.isNotEmpty) Text(error, style: TextStyle(color: P.accentText)),
       if (waits && !busy) Text('Сначала обновится приложение.', style: TextStyle(color: P.sub)),
@@ -178,7 +178,7 @@ class _HomePageState extends State<HomePage> {
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: FilledButton(
-              onPressed: state == 'on' && !waits ? () => _call('updatePip') : null, child: Text('Обновить Пипа до $newest')),
+              onPressed: state == 'on' && !waits ? () => _call('updateBib') : null, child: Text('Обновить Биба до $newest')),
         ),
       if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: TextStyle(color: P.faint)),
       if (busy || stage == 'done') ...[
@@ -205,18 +205,18 @@ class _HomePageState extends State<HomePage> {
     ];
   }
 
-  // the friend far away (PipFar): nothing to type, the two Pips swap a secret when introduced
+  // the friend far away (BibFar): nothing to type, the two Bibs swap a secret when introduced
   List<Widget> _farRows(String state) {
     final dim = TextStyle(color: P.sub);
-    const how = 'на обоих Пипах открой «Друг», сложи их вместе и нажми «Познакомить».';
+    const how = 'на обоих Бибах открой «Друг», сложи их вместе и нажми «Познакомить».';
     if (st['farReady'] != true) {
-      if (state != 'on') return [Text('Появится, когда Пип на связи.', style: dim)];
-      if (st['farCapable'] == false) return [Text('Нужна новая прошивка Пипа.', style: dim)];
+      if (state != 'on') return [Text('Появится, когда Биб на связи.', style: dim)];
+      if (st['farCapable'] == false) return [Text('Нужна новая прошивка Биба.', style: dim)];
       return [
         Text(
           st['farFriend'] == true
-              ? 'Чтобы играть и издалека, познакомьте Пипов заново: сначала «забыть» на обоих, потом $how'
-              : 'Чтобы обмениваться чувствами и играть, даже когда друга нет рядом, один раз познакомь Пипов: $how',
+              ? 'Чтобы играть и издалека, познакомьте Бибов заново: сначала «забыть» на обоих, потом $how'
+              : 'Чтобы обмениваться чувствами и играть, даже когда друга нет рядом, один раз познакомь Бибов: $how',
           style: TextStyle(color: P.sub, height: 1.4),
         ),
       ];
@@ -242,7 +242,7 @@ class _HomePageState extends State<HomePage> {
             icon: 'moon',
             tint: _nightTint,
             title: 'Ночной режим',
-            sub: state == 'on' ? 'Читаю настройку с Пипа…' : 'Настраивается, когда Пип на связи'),
+            sub: state == 'on' ? 'Читаю настройку с Биба…' : 'Настраивается, когда Биб на связи'),
       ];
     }
     final on = n[0] != 0, from = n[1], to = n[2];
@@ -301,14 +301,14 @@ class _HomePageState extends State<HomePage> {
     ];
   }
 
-  String? get _onPip => (up['pip'] as String?)?.split(' ').first;
+  String? get _onBib => (up['bib'] as String?)?.split(' ').first;
   bool get _appBusy => (rel['appStage'] as String? ?? 'none') != 'none';
-  bool get _pipHasNew {
-    final newest = rel['firmwareNew'] as String?, have = _onPip;
+  bool get _bibHasNew {
+    final newest = rel['firmwareNew'] as String?, have = _onBib;
     return newest != null && have != null && _newer(newest, have);
   }
-  bool get _pipBusy => const ['starting', 'sending', 'installing'].contains(up['stage']) || rel['firmwareLoading'] == true;
-  bool get _pipUpdateOnTop => _pipBusy || (up['stage'] == 'done' && up['pip'] == null); // until it is back
+  bool get _bibBusy => const ['starting', 'sending', 'installing'].contains(up['stage']) || rel['firmwareLoading'] == true;
+  bool get _bibUpdateOnTop => _bibBusy || (up['stage'] == 'done' && up['bib'] == null); // until it is back
 
   /// The lines of every version newer than the one here.
   static List<String> _newerNotes(dynamic notes, String? have) => [
@@ -320,39 +320,39 @@ class _HomePageState extends State<HomePage> {
 
   void _offerLater() => WidgetsBinding.instance.addPostFrameCallback((_) => _offer());
 
-  /// A new version of the app, or of Pip's firmware: a window as soon as it is known, once; "Позже" skips it. With
-  /// both, the app goes first and Pip follows by itself when the new app is open.
+  /// A new version of the app, or of Bib's firmware: a window as soon as it is known, once; "Позже" skips it. With
+  /// both, the app goes first and Bib follows by itself when the new app is open.
   Future<void> _offer() async {
     if (asking || !mounted) return;
     final app = rel['appNew'] as String?;
-    if (app != null && offeredApp != app && !_appBusy && !_pipBusy) {
+    if (app != null && offeredApp != app && !_appBusy && !_bibBusy) {
       offeredApp = app;
-      final then = _pipHasNew;
+      final then = _bibHasNew;
       final go = await _ask('Новая версия приложения $app', [
         ..._newerNotes(rel['appNotes'], rel['appVersion'] as String?),
-        if (then) 'Потом обновится и ${st['name'] ?? 'Пип'}: открой приложение снова, дальше само.',
+        if (then) 'Потом обновится и ${st['name'] ?? 'Биб'}: открой приложение снова, дальше само.',
       ]);
       if (go) {
-        _call('updateApp', {'thenPip': then}); // the app restarts: nothing else to offer now
+        _call('updateApp', {'thenBib': then}); // the app restarts: nothing else to offer now
       } else {
         _offerLater();
       }
       return;
     }
-    if (_appBusy) return; // Pip waits for the app
-    if (rel['pipNow'] == true && st['state'] == 'on' && _pipHasNew && !_pipBusy) {
-      rel['pipNow'] = false;
-      offeredPip = '${st['name'] ?? 'Пипа'} ${rel['firmwareNew']}';
-      _call('updatePip'); // agreed to before the app was updated
+    if (_appBusy) return; // Bib waits for the app
+    if (rel['bibNow'] == true && st['state'] == 'on' && _bibHasNew && !_bibBusy) {
+      rel['bibNow'] = false;
+      offeredBib = '${st['name'] ?? 'Биба'} ${rel['firmwareNew']}';
+      _call('updateBib'); // agreed to before the app was updated
       return;
     }
     final newest = rel['firmwareNew'] as String?;
-    final have = _onPip;
-    final name = st['name'] as String? ?? 'Пипа';
-    if (st['state'] == 'on' && newest != null && have != null && !_pipBusy && _newer(newest, have) && offeredPip != '$name $newest') {
-      offeredPip = '$name $newest';
+    final have = _onBib;
+    final name = st['name'] as String? ?? 'Биба';
+    if (st['state'] == 'on' && newest != null && have != null && !_bibBusy && _newer(newest, have) && offeredBib != '$name $newest') {
+      offeredBib = '$name $newest';
       final go = await _ask('Новая прошивка для $name: $newest', _newerNotes(rel['firmwareNotes'], have));
-      if (go) _call('updatePip');
+      if (go) _call('updateBib');
     }
   }
 
@@ -397,8 +397,8 @@ class _HomePageState extends State<HomePage> {
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton(
-              onPressed: _pipBusy ? null : () => _call('updateApp', {'thenPip': _pipHasNew}),
-              child: Text(_pipBusy ? 'Сначала закончится обновление Пипа' : 'Обновить приложение')),
+              onPressed: _bibBusy ? null : () => _call('updateApp', {'thenBib': _bibHasNew}),
+              child: Text(_bibBusy ? 'Сначала закончится обновление Биба' : 'Обновить приложение')),
         ),
     ]);
   }
@@ -437,7 +437,7 @@ class _HomePageState extends State<HomePage> {
     final cities = [for (final c in (st['cities'] as List?) ?? const []) Map<String, dynamic>.from(c as Map)];
     final error = st['weatherError'] as String?;
     return [
-      if (cities.isEmpty) Text('Выбери город, и Пип покажет погоду.', style: TextStyle(color: P.sub)),
+      if (cities.isEmpty) Text('Выбери город, и Биб покажет погоду.', style: TextStyle(color: P.sub)),
       for (final (i, c) in cities.indexed)
         Row(children: [
           Expanded(
@@ -487,7 +487,7 @@ class _HomePageState extends State<HomePage> {
                 if (scanning) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
               ]),
               const SizedBox(height: 6),
-              Text('Пип называется так, как его назвали (Boba, Biba…) или «Pip».',
+              Text('Биб называется так, как его назвали (Boba, Biba…) или «Bib».',
                   style: TextStyle(color: P.sub)),
               const SizedBox(height: 12),
               if (list.isEmpty && !scanning) const Text('Никого не нашлось. Брелок рядом, не спит, и Bluetooth на нём включён?'),
@@ -544,21 +544,21 @@ class _HomePageState extends State<HomePage> {
     if (s is Map) _status(s);
   }
 
-  // ---------- the home screen: Pip on top, then the weather and the lists; everything else is in the settings ----------
+  // ---------- the home screen: Bib on top, then the weather and the lists; everything else is in the settings ----------
 
   String _state() => st['state'] as String? ?? 'off';
   bool get _linked => _state() == 'on';
-  int get _pct => (st['pipBattery'] as num?)?.toInt() ?? -1;
+  int get _pct => (st['bibBattery'] as num?)?.toInt() ?? -1;
   bool fed = false; // «Покормить» was just pressed
   int wxShown = 0; // the town on the weather card
   int listShown = 0; // the list on the lists card
   final listField = TextEditingController();
 
-  /// What Pip says about himself, by how things stand.
+  /// What Bib says about himself, by how things stand.
   String _says(String state) {
-    if (st['name'] == null) return 'Привет! Давай найдём твоего Пипа.';
+    if (st['name'] == null) return 'Привет! Давай найдём твоего Биба.';
     return switch (state) {
-      'on' => st['pipCharging'] == true
+      'on' => st['bibCharging'] == true
           ? 'Ммм, зарядка!'
           : (_pct >= 0 && _pct <= 20)
               ? 'Мне бы подзарядиться…'
@@ -574,9 +574,9 @@ class _HomePageState extends State<HomePage> {
   /// The permissions and switches: all of them for the settings, or only what is still missing.
   List<Widget> _needs({bool all = false}) => [
         for (final (done, title, note, action, tap) in [
-          (st['bluetooth'] == true && st['notify'] == true, 'Bluetooth', 'Найти Пипа и держать связь', 'Разрешить', () => _call('permissions')),
-          (st['access'] == true, 'Доступ к уведомлениям', 'Показывать уведомления телефона на Пипе', 'Открыть', () => _call('notificationAccess')),
-          (st['mic'] == true, 'Распознавание речи', 'Понимать, что ты говоришь Пипу', 'Разрешить', () => _call('micPermission')),
+          (st['bluetooth'] == true && st['notify'] == true, 'Bluetooth', 'Найти Биба и держать связь', 'Разрешить', () => _call('permissions')),
+          (st['access'] == true, 'Доступ к уведомлениям', 'Показывать уведомления телефона на Бибе', 'Открыть', () => _call('notificationAccess')),
+          (st['mic'] == true, 'Распознавание речи', 'Понимать, что ты говоришь Бибу', 'Разрешить', () => _call('micPermission')),
           (st['battery'] == true, 'Работа в фоне', 'Чтобы связь не рвалась, когда приложение закрыто', 'Разрешить', () => _call('battery')),
         ])
           if (all || !done) _Need(done: done, title: title, note: note, action: action, onTap: tap),
@@ -585,7 +585,7 @@ class _HomePageState extends State<HomePage> {
   int get _missing => _needs().length + (_linked && st['input'] == 0 ? 1 : 0);
 
   Widget _hero(String? name, String state) {
-    final finding = st['pipFinding'] == true;
+    final finding = st['bibFinding'] == true;
     final friend = st['friendName'] as String? ?? '';
     return Column(children: [
       const SizedBox(height: 4),
@@ -599,7 +599,7 @@ class _HomePageState extends State<HomePage> {
         child: _Eyes(on: state == 'on', size: 168),
       ),
       const SizedBox(height: 14),
-      Text(name ?? 'Пип', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: P.text)),
+      Text(name ?? 'Биб', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: P.text)),
       const SizedBox(height: 8),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -616,7 +616,7 @@ class _HomePageState extends State<HomePage> {
           padding: const EdgeInsets.only(top: 10),
           child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
             if (_pct >= 0)
-              _Chip(onTap: () => _push(_BatteryPage(host: this)), children: [_Battery(percent: _pct, charging: st['pipCharging'] == true)]),
+              _Chip(onTap: () => _push(_BatteryPage(host: this)), children: [_Battery(percent: _pct, charging: st['bibCharging'] == true)]),
             if (friend.isNotEmpty && st['farState'] == 'peer')
               _Chip(onTap: _openFriend, children: [
                 Container(width: 7, height: 7, decoration: BoxDecoration(color: P.good, shape: BoxShape.circle)),
@@ -627,7 +627,7 @@ class _HomePageState extends State<HomePage> {
         ),
       const SizedBox(height: 16),
       if (name == null)
-        _Pill(label: 'Найти Пипа', icon: 'search', onTap: _pick)
+        _Pill(label: 'Найти Биба', icon: 'search', onTap: _pick)
       else
         Row(children: [
           Expanded(
@@ -637,7 +637,7 @@ class _HomePageState extends State<HomePage> {
               icon: finding ? 'stop' : 'sound',
               onTap: state == 'on'
                   ? () async {
-                      final s = await _call('findPip', {'on': !finding});
+                      final s = await _call('findBib', {'on': !finding});
                       if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
                     }
                   : null,
@@ -696,7 +696,7 @@ class _HomePageState extends State<HomePage> {
         child: Row(children: [
           _WxIcon(2, size: 44, color: P.wxSub),
           const SizedBox(width: 14),
-          Expanded(child: Text('Выбери город, и Пип покажет погоду', style: TextStyle(fontSize: 15, color: P.wxText))),
+          Expanded(child: Text('Выбери город, и Биб покажет погоду', style: TextStyle(fontSize: 15, color: P.wxText))),
           TextButton(onPressed: _pickCity, child: const Text('Выбрать')),
         ]),
       );
@@ -853,7 +853,7 @@ class _HomePageState extends State<HomePage> {
             if (lists.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text('Дела и покупки: пиши здесь, отмечай на Пипе.', style: TextStyle(fontSize: 15, color: P.sub)),
+                child: Text('Дела и покупки: пиши здесь, отмечай на Бибе.', style: TextStyle(fontSize: 15, color: P.sub)),
               )
             else ...[
               if (shown.isEmpty)
@@ -923,14 +923,14 @@ class _HomePageState extends State<HomePage> {
 
   void _open(String title, List<Widget> Function(BuildContext) rows) => _push(_Page(host: this, title: title, rows: rows));
 
-  void _pipSet(String line) => _call('pipSetting', {'line': line});
+  void _bibSet(String line) => _call('bibSetting', {'line': line});
 
   void _openAsk() => _open('Спросить', (ctx) => [
         const _Big('mic'),
-        Text('Зажми палец на Пипе в «Спросить» и говори: он ответит прямо на экране.',
+        Text('Зажми палец на Бибе в «Спросить» и говори: он ответит прямо на экране.',
             style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
         const SizedBox(height: 16),
-        _Status(done: st['askReady'] == true, good: 'Всё готово', bad: _linked ? 'У этого Пипа нет ключа для ответов' : 'Проверю, когда Пип на связи'),
+        _Status(done: st['askReady'] == true, good: 'Всё готово', bad: _linked ? 'У этого Биба нет ключа для ответов' : 'Проверю, когда Биб на связи'),
         const SizedBox(height: 8),
         if (st['mic'] != true)
           _Need(done: false, title: 'Распознавание речи', note: 'Телефон превращает твой голос в текст', action: 'Разрешить', onTap: () => _call('micPermission')),
@@ -962,24 +962,24 @@ class _HomePageState extends State<HomePage> {
         final input = st['input'] as num?;
         return [
           const _Big('camera', Color(0xFF6F96F2)),
-          Text('Нажми кнопку на Пипе, и телефон сделает снимок: он видит Пипа как маленькую клавиатуру.',
+          Text('Нажми кнопку на Бибе, и телефон сделает снимок: он видит Биба как маленькую клавиатуру.',
               style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
           const SizedBox(height: 16),
           _Status(
               done: input == 1,
               good: 'Затвор работает',
-              bad: input == 0 ? 'Телефон пока не слушает Пипа' : (_linked ? 'Проверю, когда телефон ответит' : 'Проверю, когда Пип на связи')),
+              bad: input == 0 ? 'Телефон пока не слушает Биба' : (_linked ? 'Проверю, когда телефон ответит' : 'Проверю, когда Биб на связи')),
           const SizedBox(height: 16),
           if (input != 1)
             _Section(title: 'Как включить', children: [
-              Text('1. Открой настройки Bluetooth\n2. Нажми значок настроек рядом с Пипом\n3. Включи «Ввод» (на Samsung — «Устройство ввода»)',
+              Text('1. Открой настройки Bluetooth\n2. Нажми значок настроек рядом с Бибом\n3. Включи «Ввод» (на Samsung — «Устройство ввода»)',
                   style: TextStyle(height: 1.6, color: P.text)),
               const SizedBox(height: 12),
               _Pill(label: 'Открыть настройки Bluetooth', onTap: () => _call('bluetoothSettings')),
               const SizedBox(height: 6),
             ])
           else
-            Text('Открой камеру на телефоне и «Камеру» на Пипе.', style: TextStyle(color: P.sub)),
+            Text('Открой камеру на телефоне и «Камеру» на Бибе.', style: TextStyle(color: P.sub)),
         ];
       });
 
@@ -990,8 +990,8 @@ class _HomePageState extends State<HomePage> {
   void _openNotes() => _open('Уведомления', (ctx) => [
         const _Big('note', Color(0xFFE0A630)),
         if (st['access'] != true)
-          _Need(done: false, title: 'Доступ к уведомлениям', note: 'Без него Пип не видит уведомления', action: 'Открыть', onTap: () => _call('notificationAccess')),
-        _Section(title: 'Показывать на Пипе', children: [
+          _Need(done: false, title: 'Доступ к уведомлениям', note: 'Без него Биб не видит уведомления', action: 'Открыть', onTap: () => _call('notificationAccess')),
+        _Section(title: 'Показывать на Бибе', children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: st['forward'] != false,
@@ -999,8 +999,8 @@ class _HomePageState extends State<HomePage> {
               final s = await _call('forward', {'on': v});
               if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
             },
-            title: Text('Присылать на Пипа', style: TextStyle(color: P.text)),
-            subtitle: Text('Прочитанное на Пипе пропадает и с телефона', style: TextStyle(color: P.sub)),
+            title: Text('Присылать на Биба', style: TextStyle(color: P.text)),
+            subtitle: Text('Прочитанное на Бибе пропадает и с телефона', style: TextStyle(color: P.sub)),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -1012,16 +1012,16 @@ class _HomePageState extends State<HomePage> {
           ),
         ]),
         ValueListenableBuilder<Map<String, dynamic>?>(
-          valueListenable: pip,
+          valueListenable: bib,
           builder: (_, p, __) => p == null
               ? const SizedBox.shrink()
-              : _Section(title: 'Что видно на экране Пипа', children: [
+              : _Section(title: 'Что видно на экране Биба', children: [
                   _choice('Уведомления', (p['privacy'] as num).toInt(), const {
                     1: 'Скрыто: текст — когда откроешь',
                     0: 'Открыто: всё сразу',
-                    2: 'Выключены: не отправлять на Пипа',
-                  }, (v) => _pipSet('privacy $v')),
-                  Text('Коды, пароли и банки Пип не сохраняет ни в каком режиме.', style: TextStyle(color: P.faint, fontSize: 12)),
+                    2: 'Выключены: не отправлять на Биба',
+                  }, (v) => _bibSet('privacy $v')),
+                  Text('Коды, пароли и банки Биб не сохраняет ни в каком режиме.', style: TextStyle(color: P.faint, fontSize: 12)),
                 ]),
         ),
       ]);
@@ -1041,7 +1041,7 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               height: 64,
               child: Row(children: [
-                Text('Пип', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: P.text)),
+                Text('Биб', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: P.text)),
                 const Spacer(),
                 _RoundIcon('book', label: 'Инструкция', onTap: () => _push(const _ManualPage())),
                 const SizedBox(width: 6),
@@ -1052,24 +1052,24 @@ class _HomePageState extends State<HomePage> {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(18),
-                  child: Text('На этом телефоне приложение пока не умеет связываться с Пипом: сейчас это только Android.',
+                  child: Text('На этом телефоне приложение пока не умеет связываться с Бибом: сейчас это только Android.',
                       style: TextStyle(color: P.text)),
                 ),
               ),
             if (rel['appNew'] != null) _appUpdate(),
             _hero(name, state),
             const SizedBox(height: 22),
-            if (_pipUpdateOnTop)
-              _Section(title: 'Обновление Пипа', children: _updateRows(state))
-            else if (_pipHasNew && !_appBusy)
+            if (_bibUpdateOnTop)
+              _Section(title: 'Обновление Биба', children: _updateRows(state))
+            else if (_bibHasNew && !_appBusy)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
                   child: Row(children: [
                     Ico('update', color: P.accentText),
                     const SizedBox(width: 12),
-                    Expanded(child: Text('Для ${name ?? 'Пипа'} есть новая прошивка ${rel['firmwareNew']}', style: TextStyle(color: P.text))),
-                    _SmallPill('Обновить', state == 'on' ? () => _call('updatePip') : null),
+                    Expanded(child: Text('Для ${name ?? 'Биба'} есть новая прошивка ${rel['firmwareNew']}', style: TextStyle(color: P.text))),
+                    _SmallPill('Обновить', state == 'on' ? () => _call('updateBib') : null),
                   ]),
                 ),
               ),
@@ -1079,9 +1079,9 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.all(18),
                   child: Text(
                       state == 'pairing'
-                          ? 'Сверь 6 цифр: на Пипе и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
-                              'Пипа и «Создать пару» здесь.'
-                          : 'Забудь Пипа в настройках Bluetooth телефона. На Пипе: свайп вниз, подержи кнопку Bluetooth '
+                          ? 'Сверь 6 цифр: на Бибе и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
+                              'Биба и «Создать пару» здесь.'
+                          : 'Забудь Биба в настройках Bluetooth телефона. На Бибе: свайп вниз, подержи кнопку Bluetooth '
                               'и нажми «забыть всё». Потом выбери его здесь снова.',
                       style: TextStyle(color: P.text)),
                 ),
@@ -1141,7 +1141,7 @@ Widget _choice(String label, int value, Map<int, String> choices, void Function(
       ],
     );
 
-/// What Pip notices, as the web panel lists it: the feature's number (ui/pip.h PIP_F_*), its name, what it does, its icon.
+/// What Bib notices, as the web panel lists it: the feature's number (ui/bib.h BIB_F_*), its name, what it does, its icon.
 const _features = [
   (0, 'Тряска', 'Встряхнёшь — закружится голова', 'shake', Color(0xFFE0A630)),
   (1, 'Подуть', 'Подуешь в микрофон — зажмурится', 'wind', Color(0xFF4FB8D8)),
@@ -1149,7 +1149,7 @@ const _features = [
   (3, 'Звук', 'Пищит, мурчит и ворчит', 'sound', _accent),
   (4, 'Зарядка', 'На зарядке радуется (но не наедается)', 'bolt', Color(0xFF3FBF7F)),
   (6, 'Громкие звуки', 'Хлопок рядом его пугает', 'bang', Color(0xFFE5607A)),
-  (7, 'Друг рядом', 'Замечает второго Пипа и получает его чувства', 'friend', Color(0xFFB27FE8)),
+  (7, 'Друг рядом', 'Замечает второго Биба и получает его чувства', 'friend', Color(0xFFB27FE8)),
 ];
 
 const _nightTint = Color(0xFF8A7FF0);
@@ -1157,7 +1157,7 @@ const _nightTint = Color(0xFF8A7FF0);
 /// A switch at the end of a row.
 Widget _toggle(bool on, void Function(bool) set) => Switch(value: on, onChanged: set);
 
-/// Pip's own settings, kept on the keychain (the web panel has the same), then the phone's: what it may do, the update.
+/// Bib's own settings, kept on the keychain (the web panel has the same), then the phone's: what it may do, the update.
 class _SettingsPage extends StatefulWidget {
   const _SettingsPage({required this.host});
   final _HomePageState host;
@@ -1176,19 +1176,19 @@ class _SettingsPageState extends State<_SettingsPage> {
   @override
   void initState() {
     super.initState();
-    h.pip.addListener(_named);
+    h.bib.addListener(_named);
     _named();
   }
 
-  /// Pip's name into the field, when it is a new one: what is being typed is not written over otherwise.
+  /// Bib's name into the field, when it is a new one: what is being typed is not written over otherwise.
   void _named() {
-    final name = h.pip.value?['btname'] as String?;
+    final name = h.bib.value?['btname'] as String?;
     if (name != null && name != named) btName.text = named = name;
   }
 
   @override
   void dispose() {
-    h.pip.removeListener(_named);
+    h.bib.removeListener(_named);
     btName.dispose();
     super.dispose();
   }
@@ -1199,10 +1199,10 @@ class _SettingsPageState extends State<_SettingsPage> {
   void _rename() {
     var name = btName.text.replaceAll(_latin, '').trim();
     if (name.length > 18) name = name.substring(0, 18).trim();
-    if (name.isEmpty) name = 'Pip';
+    if (name.isEmpty) name = 'Bib';
     FocusScope.of(context).unfocus();
     btName.text = name;
-    h._pipSet('btname $name');
+    h._bibSet('btname $name');
   }
 
   static const _sleeps = {
@@ -1244,7 +1244,7 @@ class _SettingsPageState extends State<_SettingsPage> {
     if (v != null) pick(v);
   }
 
-  List<Widget> _pipGroups(Map<String, dynamic> p) {
+  List<Widget> _bibGroups(Map<String, dynamic> p) {
     final bright = dragged ?? (p['bright'] as num).toDouble().clamp(10, 100);
     final feat = (p['feat'] as List?) ?? const [];
     final power = (p['power'] as num).toInt();
@@ -1267,7 +1267,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               divisions: 18,
               onChanged: (v) => setState(() => dragged = v),
               onChangeEnd: (v) async {
-                await h._call('pipSetting', {'line': 'bright ${v.round()}'});
+                await h._call('bibSetting', {'line': 'bright ${v.round()}'});
                 if (mounted) setState(() => dragged = null);
               },
             ),
@@ -1278,19 +1278,19 @@ class _SettingsPageState extends State<_SettingsPage> {
           tint: const Color(0xFF6F96F2),
           title: 'Засыпать, если не трогать',
           sub: _sleeps[power] ?? '$power с',
-          onTap: () => _choose('Засыпать, если Пипа не трогать', power, _sleeps, (v) => h._pipSet('power $v')),
+          onTap: () => _choose('Засыпать, если Биба не трогать', power, _sleeps, (v) => h._bibSet('power $v')),
         ),
         _Row(
           icon: 'leaf',
           tint: const Color(0xFF3FBF7F),
           title: 'Энергосбережение',
           sub: 'Меньше плавности, без микрофона, во сне без Bluetooth',
-          onTap: () => h._pipSet('eco ${eco ? 0 : 1}'),
-          trailing: _toggle(eco, (v) => h._pipSet('eco ${v ? 1 : 0}')),
+          onTap: () => h._bibSet('eco ${eco ? 0 : 1}'),
+          trailing: _toggle(eco, (v) => h._bibSet('eco ${v ? 1 : 0}')),
         ),
       ]),
       _Group('Ночью', h._nightRows(h._state())),
-      _Group('Что Пип замечает', [
+      _Group('Что Биб замечает', [
         for (final (i, title, note, icon, tint) in _features)
           if (i < feat.length)
             _Row(
@@ -1298,8 +1298,8 @@ class _SettingsPageState extends State<_SettingsPage> {
               tint: tint,
               title: title,
               sub: note,
-              onTap: () => h._pipSet('feat $i ${feat[i] == true ? 0 : 1}'),
-              trailing: _toggle(feat[i] == true, (v) => h._pipSet('feat $i ${v ? 1 : 0}')),
+              onTap: () => h._bibSet('feat $i ${feat[i] == true ? 0 : 1}'),
+              trailing: _toggle(feat[i] == true, (v) => h._bibSet('feat $i ${v ? 1 : 0}')),
             ),
       ]),
       _Group('Имя в Bluetooth', [
@@ -1320,13 +1320,13 @@ class _SettingsPageState extends State<_SettingsPage> {
                   onSubmitted: (_) => _rename(),
                   inputFormatters: [FilteringTextInputFormatter.deny(_latin), LengthLimitingTextInputFormatter(18)],
                   style: TextStyle(fontSize: 16, color: P.text),
-                  decoration: InputDecoration.collapsed(hintText: 'Pip', hintStyle: TextStyle(color: P.faint)),
+                  decoration: InputDecoration.collapsed(hintText: 'Bib', hintStyle: TextStyle(color: P.faint)),
                 ),
               ),
               _SmallPill('Сохранить', _rename),
             ]),
             const SizedBox(height: 10),
-            Text('Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Так Пипа видят телефон и компьютер.',
+            Text('Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Так Биба видят телефон и компьютер.',
                 style: TextStyle(fontSize: 12, height: 1.4, color: P.faint)),
           ]),
         ),
@@ -1338,16 +1338,16 @@ class _SettingsPageState extends State<_SettingsPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(leading: const _Back(), title: Text('Настройки ${h.st['name'] ?? ''}'.trim())),
         body: ListenableBuilder(
-          listenable: Listenable.merge([h.changes, h.pip]),
+          listenable: Listenable.merge([h.changes, h.bib]),
           builder: (_, __) {
-            final p = h.pip.value;
+            final p = h.bib.value;
             return ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
               if (p != null)
-                ..._pipGroups(p)
+                ..._bibGroups(p)
               else ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-                  child: Text('Яркость, сон и имя настраиваются, когда Пип на связи.', style: TextStyle(color: P.sub)),
+                  child: Text('Яркость, сон и имя настраиваются, когда Биб на связи.', style: TextStyle(color: P.sub)),
                 ),
                 _Group('Ночью', h._nightRows(h._state())),
               ],
@@ -1497,7 +1497,7 @@ List<Map<String, dynamic>> _lists(dynamic r) => [
           },
     ];
 
-/// «Список»: up to three named lists; add, tick, remove. Ticks made on Pip show up here by themselves.
+/// «Список»: up to three named lists; add, tick, remove. Ticks made on Bib show up here by themselves.
 class _ListPage extends StatefulWidget {
   const _ListPage({required this.call, required this.items});
   final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
@@ -1624,7 +1624,7 @@ class _ListPageState extends State<_ListPage> {
                     ),
                   Padding(
                     padding: EdgeInsets.fromLTRB(18, 8, 18, 18),
-                    child: Text('На Пипе списки листаются свайпом в сторону. Всего помещается 60 строк.',
+                    child: Text('На Бибе списки листаются свайпом в сторону. Всего помещается 60 строк.',
                         style: TextStyle(color: P.faint, fontSize: 12)),
                   ),
                 ]),
@@ -1675,8 +1675,8 @@ class _NameDialogState extends State<_NameDialog> {
       );
 }
 
-/// Whose notifications reach Pip: a switch per app, the ones that have notified on top.
-/// The picker's groups, in this order (PipNotifications.category names them; the last takes the rest).
+/// Whose notifications reach Bib: a switch per app, the ones that have notified on top.
+/// The picker's groups, in this order (BibNotifications.category names them; the last takes the rest).
 const _categories = [
   'Общение', 'Соцсети', 'Деньги', 'Покупки и доставка', 'Музыка и видео', 'Карты и поездки', 'Работа и учёба', 'Игры', 'Другое'
 ];
@@ -1848,7 +1848,7 @@ class _BatteryPageState extends State<_BatteryPage> {
   Widget _body() {
     final all = rows;
     final pct = h._pct;
-    final charging = h.st['pipCharging'] == true;
+    final charging = h.st['bibCharging'] == true;
     final starts = all == null ? <_Start>[] : _starts(all);
     final rate = starts.map((s) => s.rate).whereType<double>().lastOrNull;
     return ListView(padding: const EdgeInsets.all(18), children: [
@@ -1859,37 +1859,37 @@ class _BatteryPageState extends State<_BatteryPage> {
             Text(pct >= 0 ? '$pct%' : '—', style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w700)),
             const SizedBox(width: 16),
             Expanded(
-              child: Text(!h._linked ? 'Покажу, когда Пип на связи' : (charging ? 'Заряжается' : 'Работает от батареи'),
+              child: Text(!h._linked ? 'Покажу, когда Биб на связи' : (charging ? 'Заряжается' : 'Работает от батареи'),
                   style: TextStyle(fontSize: 16, color: P.sub)),
             ),
           ]),
         ),
       ),
       if (failed)
-        const Padding(padding: EdgeInsets.all(18), child: Text('Не получилось прочитать записи: Пип на связи?'))
+        const Padding(padding: EdgeInsets.all(18), child: Text('Не получилось прочитать записи: Биб на связи?'))
       else if (all == null)
         Padding(
           padding: EdgeInsets.all(24),
-          child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Читаю записи с Пипа…', style: TextStyle(color: P.sub))]),
+          child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Читаю записи с Биба…', style: TextStyle(color: P.sub))]),
         )
       else if (all.isEmpty)
-        const Padding(padding: EdgeInsets.all(18), child: Text('Записей пока нет: Пип пишет по одной в минуту.'))
+        const Padding(padding: EdgeInsets.all(18), child: Text('Записей пока нет: Биб пишет по одной в минуту.'))
       else ...[
         _Section(title: 'Заряда хватает на', children: [
           if (rate == null)
-            Text('Пока мало данных: поноси Пипа несколько часов без зарядки.', style: TextStyle(color: P.sub))
+            Text('Пока мало данных: поноси Биба несколько часов без зарядки.', style: TextStyle(color: P.sub))
           else ...[
             Text(_span(100 / rate), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
             if (!charging && pct >= 0) Text('Сейчас осталось ${_span(pct / rate)}', style: TextStyle(color: P.sub)),
             const SizedBox(height: 4),
-            Text('Считаю по тому, как Пип разряжался в последние часы.', style: TextStyle(color: P.faint, fontSize: 12)),
+            Text('Считаю по тому, как Биб разряжался в последние часы.', style: TextStyle(color: P.faint, fontSize: 12)),
           ],
         ]),
         _Section(title: 'Заряд', children: [
           SizedBox(height: 150, child: CustomPaint(painter: _ChargePainter(all), size: Size.infinite)),
           Padding(
             padding: EdgeInsets.only(top: 6),
-            child: Text('Оранжевая линия — Пип работает, зелёная — на зарядке.', style: TextStyle(color: P.faint, fontSize: 12)),
+            child: Text('Оранжевая линия — Биб работает, зелёная — на зарядке.', style: TextStyle(color: P.faint, fontSize: 12)),
           ),
         ]),
         Theme(
@@ -1986,7 +1986,7 @@ class _Notes extends StatelessWidget {
         );
 }
 
-/// Pip's battery: a cell filled by the charge, green while charging, red when low.
+/// Bib's battery: a cell filled by the charge, green while charging, red when low.
 class _Battery extends StatelessWidget {
   const _Battery({required this.percent, required this.charging});
   final int percent;
@@ -2015,7 +2015,7 @@ class _Battery extends StatelessWidget {
   }
 }
 
-/// Pip's eyes as on the keychain: white ovals with dark pupils on a round black face, scooped from below when glad.
+/// Bib's eyes as on the keychain: white ovals with dark pupils on a round black face, scooped from below when glad.
 /// Linked, they glance about as on a turning head and blink; not linked, they sleep.
 class _Eyes extends StatefulWidget {
   const _Eyes({required this.on, this.size = 88});
@@ -2126,9 +2126,9 @@ class _EyesPainter extends CustomPainter {
 
 // ---------- the look: two palettes, the app's own setting picks one (or the system's) ----------
 
-const _onAccent = Color(0xFF140A05); // text on Pip's orange
+const _onAccent = Color(0xFF140A05); // text on Bib's orange
 
-/// The colours of one theme. The one in use is [P]; when it changes every widget is built again (PipApp).
+/// The colours of one theme. The one in use is [P]; when it changes every widget is built again (BibApp).
 class Pal {
   const Pal(this.dark,
       {required this.bg,
@@ -2230,7 +2230,7 @@ ThemeData _theme(Pal p) {
   );
 }
 
-// ---------- Pip's own line icons, drawn instead of the stock ones ----------
+// ---------- Bib's own line icons, drawn instead of the stock ones ----------
 
 class Ico extends StatelessWidget {
   const Ico(this.name, {super.key, this.size = 22, this.color});
@@ -2337,7 +2337,7 @@ class _IcoPainter extends CustomPainter {
         line(7, 19, 17, 19);
         line(8, 9.5, 16, 9.5);
         line(8, 12.5, 13, 12.5);
-      case 'friend': // two Pips side by side, their eyes cut out of the discs
+      case 'friend': // two Bibs side by side, their eyes cut out of the discs
         final cut = Paint()..blendMode = BlendMode.clear;
         void eyes(double x, double y, double gap, double w, double h) {
           for (final dx in [-gap, gap]) {
@@ -2397,7 +2397,7 @@ class _IcoPainter extends CustomPainter {
         c.drawRRect(RRect.fromLTRBR(13.5, 3.5, 20.5, 10.5, const Radius.circular(2.5)), s);
         c.drawRRect(RRect.fromLTRBR(3.5, 13.5, 10.5, 20.5, const Radius.circular(2.5)), s);
         ring(17, 17, 3.5);
-      case 'mood': // Pip's own happy eyes: round, the cheeks pushing their bottoms up
+      case 'mood': // Bib's own happy eyes: round, the cheeks pushing their bottoms up
         for (final x in [6.5, 17.5]) {
           c.drawPath(
               Path.combine(PathOperation.difference, Path()..addOval(Rect.fromCenter(center: Offset(x, 11.5), width: 10.4, height: 16)),
@@ -2591,7 +2591,7 @@ String _deg(int v) => v < 0 ? '−${-v}' : '$v';
 
 // ---------- small pieces the pages share ----------
 
-/// The main action: Pip's orange, a little gradient, full width.
+/// The main action: Bib's orange, a little gradient, full width.
 class _Pill extends StatelessWidget {
   const _Pill({required this.label, this.icon, this.onTap});
   final String label;
@@ -2724,7 +2724,7 @@ class _Chip extends StatelessWidget {
       );
 }
 
-/// Pip's face, small: a black disc and two eyes.
+/// Bib's face, small: a black disc and two eyes.
 class _MiniFace extends StatelessWidget {
   const _MiniFace(this.size);
   final double size;
@@ -2746,7 +2746,7 @@ class _MiniFace extends StatelessWidget {
       );
 }
 
-/// A tick box: Pip's orange when done.
+/// A tick box: Bib's orange when done.
 class _Tick extends StatelessWidget {
   const _Tick(this.done);
   final bool done;
@@ -2949,7 +2949,7 @@ class _AppSettingsPage extends StatelessWidget {
     final friend = (st['friendName'] as String?)?.isNotEmpty == true ? st['friendName'] as String : 'Друг';
     final muted = (st['muted'] as num?)?.toInt() ?? 0;
     final newApp = h.rel['appNew'] as String?;
-    final onPip = h._onPip, newPip = h.rel['firmwareNew'] as String?;
+    final onBib = h._onBib, newBib = h.rel['firmwareNew'] as String?;
     final pct = h._pct;
     return ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
       Container(
@@ -2976,7 +2976,7 @@ class _AppSettingsPage extends StatelessWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name ?? 'Пип не выбран', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text)),
+                    Text(name ?? 'Биб не выбран', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text)),
                     const SizedBox(height: 2),
                     Text(name == null ? 'Нажми, чтобы найти его' : 'Яркость, сон, ночь, имя, что он замечает',
                         style: TextStyle(fontSize: 13, color: P.sub)),
@@ -3012,14 +3012,14 @@ class _AppSettingsPage extends StatelessWidget {
         _Row(
             icon: 'mic',
             title: 'Спросить',
-            sub: ask ? 'Готов слушать' : (h._linked ? 'Нет ключа для ответов' : 'Проверю, когда Пип на связи'),
+            sub: ask ? 'Готов слушать' : (h._linked ? 'Нет ключа для ответов' : 'Проверю, когда Биб на связи'),
             good: ask,
             onTap: h._openAsk),
         _Row(
             icon: 'camera',
             tint: const Color(0xFF6F96F2),
             title: 'Камера',
-            sub: input == 1 ? 'Затвор работает' : (input == 0 ? 'Нужно включить ввод' : 'Проверю, когда Пип на связи'),
+            sub: input == 1 ? 'Затвор работает' : (input == 0 ? 'Нужно включить ввод' : 'Проверю, когда Биб на связи'),
             good: input == 1,
             bad: input == 0,
             onTap: h._openCamera),
@@ -3033,14 +3033,14 @@ class _AppSettingsPage extends StatelessWidget {
             icon: 'friend',
             tint: const Color(0xFFB27FE8),
             title: 'Друг далеко',
-            sub: st['farReady'] == true ? (peer ? '$friend в сети' : 'Ждём друга') : 'Пипы ещё не знакомы',
+            sub: st['farReady'] == true ? (peer ? '$friend в сети' : 'Ждём друга') : 'Бибы ещё не знакомы',
             good: peer,
             onTap: h._openFriend),
         _Row(
             icon: 'battery',
             tint: const Color(0xFF3FBF7F),
             title: 'Батарея',
-            sub: pct >= 0 ? '$pct%${st['pipCharging'] == true ? ', заряжается' : ''}' : 'Покажу, когда Пип на связи',
+            sub: pct >= 0 ? '$pct%${st['bibCharging'] == true ? ', заряжается' : ''}' : 'Покажу, когда Биб на связи',
             onTap: () => h._push(_BatteryPage(host: h))),
       ]),
       _Group('Разрешения', [
@@ -3052,54 +3052,54 @@ class _AppSettingsPage extends StatelessWidget {
           tint: P.sub,
           title: 'Приложение',
           sub: newApp != null ? '${h.rel['appVersion']} → есть $newApp' : '${h.rel['appVersion'] ?? '—'} — последняя версия',
-          trailing: newApp != null ? _SmallPill('Обновить', h._pipBusy ? null : () => h._call('updateApp', {'thenPip': h._pipHasNew})) : null,
+          trailing: newApp != null ? _SmallPill('Обновить', h._bibBusy ? null : () => h._call('updateApp', {'thenBib': h._bibHasNew})) : null,
         ),
         _Row(
           icon: 'update',
           tint: P.sub,
-          title: 'Прошивка ${name ?? 'Пипа'}',
-          sub: onPip == null
-              ? 'Узнаю, когда Пип на связи'
-              : (newPip != null && _HomePageState._newer(newPip, onPip) ? '$onPip → есть $newPip' : '$onPip — последняя версия'),
-          onTap: () => h._open('Обновление Пипа', (_) => [_Section(title: 'Прошивка', children: h._updateRows(h._state()))]),
+          title: 'Прошивка ${name ?? 'Биба'}',
+          sub: onBib == null
+              ? 'Узнаю, когда Биб на связи'
+              : (newBib != null && _HomePageState._newer(newBib, onBib) ? '$onBib → есть $newBib' : '$onBib — последняя версия'),
+          onTap: () => h._open('Обновление Биба', (_) => [_Section(title: 'Прошивка', children: h._updateRows(h._state()))]),
         ),
       ]),
       if (name != null)
         Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-          TextButton(onPressed: h._pick, child: const Text('Другой Пип')),
+          TextButton(onPressed: h._pick, child: const Text('Другой Биб')),
           TextButton(onPressed: h._forget, child: Text('Забыть $name', style: TextStyle(color: P.bad))),
         ]),
       const SizedBox(height: 8),
-      Center(child: Text('Пип для Android · версия ${h.rel['appVersion'] ?? ''}', style: TextStyle(fontSize: 12, color: P.faint))),
+      Center(child: Text('Биб для Android · версия ${h.rel['appVersion'] ?? ''}', style: TextStyle(fontSize: 12, color: P.faint))),
     ]);
   }
 }
 
-// ---------- the manual: the common questions, then how Pip works ----------
+// ---------- the manual: the common questions, then how Bib works ----------
 
 const _faq = [
-  ('Экран погас — Пип сломался?',
-      'Нет, он уснул: если Пипа не трогать полминуты, экран гаснет. Нажми любую кнопку или переверни его экраном вверх. '
-          'Сколько ждать до сна — в настройках Пипа.'),
-  ('Как подключить Пипа к телефону?',
-      'На главной нажми «Найти Пипа» и выбери его в списке. На Пипе и в окне Android появятся 6 цифр: проверь, что они '
-          'совпадают, нажми верхнюю кнопку Пипа и «Создать пару» на телефоне.'),
+  ('Экран погас — Биб сломался?',
+      'Нет, он уснул: если Биба не трогать полминуты, экран гаснет. Нажми любую кнопку или переверни его экраном вверх. '
+          'Сколько ждать до сна — в настройках Биба.'),
+  ('Как подключить Биба к телефону?',
+      'На главной нажми «Найти Биба» и выбери его в списке. На Бибе и в окне Android появятся 6 цифр: проверь, что они '
+          'совпадают, нажми верхнюю кнопку Биба и «Создать пару» на телефоне.'),
   ('Почему камера не снимает?',
-      'Телефон должен видеть Пипа как маленькую клавиатуру. Открой настройки Bluetooth, нажми значок настроек рядом с Пипом '
-          'и включи «Ввод» (на Samsung — «Устройство ввода»). Потом открой камеру на телефоне и «Камеру» на Пипе.'),
-  ('Как познакомить двух Пипов?',
-      'На обоих Пипах открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз: потом они узнают друг друга '
+      'Телефон должен видеть Биба как маленькую клавиатуру. Открой настройки Bluetooth, нажми значок настроек рядом с Бибом '
+          'и включи «Ввод» (на Samsung — «Устройство ввода»). Потом открой камеру на телефоне и «Камеру» на Бибе.'),
+  ('Как познакомить двух Бибов?',
+      'На обоих Бибах открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз: потом они узнают друг друга '
           'рядом, а через телефоны — и издалека.'),
   ('«Спросить» не отвечает',
       'После перезагрузки телефона открой это приложение один раз. На телефоне нужен интернет. В день можно задать до 20 вопросов.'),
   ('На сколько хватает заряда?',
-      'Зависит от того, как часто горит экран. Сколько осталось, видно в «Батарее»: Пип считает по тому, как разряжался '
-          'последние часы. Энергосбережение в настройках Пипа продлевает работу.'),
-  ('Как зарядить Пипа?', 'Кабелем USB-C. На зарядке он радуется, но не наедается: кормить его нужно самому.'),
-  ('Как покормить Пипа?', 'Нажми «Покормить» на главной в приложении или «Кормить» на его странице (свайп влево по лицу). '
+      'Зависит от того, как часто горит экран. Сколько осталось, видно в «Батарее»: Биб считает по тому, как разряжался '
+          'последние часы. Энергосбережение в настройках Биба продлевает работу.'),
+  ('Как зарядить Биба?', 'Кабелем USB-C. На зарядке он радуется, но не наедается: кормить его нужно самому.'),
+  ('Как покормить Биба?', 'Нажми «Покормить» на главной в приложении или «Кормить» на его странице (свайп влево по лицу). '
       'Если кормить слишком часто, ему станет плохо.'),
-  ('Как обновить Пипа?',
-      'Когда выходит новая версия, приложение само предложит её. Держи Пипа рядом и не закрывай приложение, пока идёт '
+  ('Как обновить Биба?',
+      'Когда выходит новая версия, приложение само предложит её. Держи Биба рядом и не закрывай приложение, пока идёт '
           'передача: потом он перезапустится сам.'),
 ];
 
@@ -3113,34 +3113,34 @@ class _Guide {
 
 const _guides = [
   _Guide('Кнопки и жесты', 'keys', _accent, [
-    ('Верхняя кнопка — открыть, выбрать', 'С лица Пипа открывает меню, в меню — приложение, в приложении делает главное: снимок, пауза, старт.'),
-    ('Нижняя кнопка — назад', 'Возвращает на шаг назад. На лице Пипа — он здоровается.'),
-    ('Свайп по лицу Пипа', 'Вверх — меню, вниз — настройки, вправо — уведомления, влево — его страница.'),
-    ('Экраном вниз', 'Положи Пипа экраном вниз, и он уснёт. Переверни или нажми кнопку — проснётся.'),
+    ('Верхняя кнопка — открыть, выбрать', 'С лица Биба открывает меню, в меню — приложение, в приложении делает главное: снимок, пауза, старт.'),
+    ('Нижняя кнопка — назад', 'Возвращает на шаг назад. На лице Биба — он здоровается.'),
+    ('Свайп по лицу Биба', 'Вверх — меню, вниз — настройки, вправо — уведомления, влево — его страница.'),
+    ('Экраном вниз', 'Положи Биба экраном вниз, и он уснёт. Переверни или нажми кнопку — проснётся.'),
     ('Встряхни или подуй', 'От тряски у него кружится голова, а если подуть — он зажмурится.'),
   ], buttons: true),
   _Guide('Настроение и забота', 'mood', Color(0xFF3FBF7F), [
-    ('Пип живой', 'У него есть голод, сон, веселье, ласка и прогулки. От них зависит, какое у него настроение.'),
-    ('Корми его', 'Нажми «Покормить» в приложении или «Кормить» на странице Пипа. Зарядка — не еда: на ней он только радуется. Если его долго '
+    ('Биб живой', 'У него есть голод, сон, веселье, ласка и прогулки. От них зависит, какое у него настроение.'),
+    ('Корми его', 'Нажми «Покормить» в приложении или «Кормить» на странице Биба. Зарядка — не еда: на ней он только радуется. Если его долго '
         'не кормить, он голодает; если кормить без меры, ему станет плохо.'),
     ('Играй и гладь', 'Игры веселят его, а если гладить экран пальцем, он радуется. Если его долго не трогать, он скучает.'),
-    ('Гуляй с ним', 'Пип считает шаги: прогулка с ним в кармане — тоже забота.'),
-    ('Его страница', 'Свайп влево по лицу Пипа покажет, чего ему сейчас не хватает.'),
+    ('Гуляй с ним', 'Биб считает шаги: прогулка с ним в кармане — тоже забота.'),
+    ('Его страница', 'Свайп влево по лицу Биба покажет, чего ему сейчас не хватает.'),
   ]),
-  _Guide('Приложения на Пипе', 'apps', Color(0xFF6F96F2), [
-    ('Меню', 'Свайп вверх по лицу Пипа или верхняя кнопка. Крути список пальцем, верхняя кнопка открывает.'),
+  _Guide('Приложения на Бибе', 'apps', Color(0xFF6F96F2), [
+    ('Меню', 'Свайп вверх по лицу Биба или верхняя кнопка. Крути список пальцем, верхняя кнопка открывает.'),
     ('Часы, погода, список', 'Погода и списки приходят из этого приложения.'),
     ('Музыка и камера', 'Музыка управляет тем, что играет на телефоне, камера нажимает затвор телефона.'),
-    ('Спросить', 'Держи палец на экране и задай вопрос — Пип ответит.'),
+    ('Спросить', 'Держи палец на экране и задай вопрос — Биб ответит.'),
     ('Игры', 'Шарик, лабиринт, кости, крестики-нолики, морской бой и другие — одному или с другом.'),
-    ('Пульт', 'Тачпад для компьютера: подключи Пипа к компьютеру по Bluetooth.'),
-    ('Настройки Пипа', 'Свайп вниз: яркость, громкость, фонарик, «Где телефон», Bluetooth и блокировка в кармане.'),
+    ('Пульт', 'Тачпад для компьютера: подключи Биба к компьютеру по Bluetooth.'),
+    ('Настройки Биба', 'Свайп вниз: яркость, громкость, фонарик, «Где телефон», Bluetooth и блокировка в кармане.'),
   ]),
   _Guide('Друг рядом и далеко', 'friend', Color(0xFFB27FE8), [
-    ('Познакомь Пипов', 'На обоих открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз.'),
-    ('Рядом', 'Пипы замечают друг друга сами, радуются встрече и передают чувства.'),
+    ('Познакомь Бибов', 'На обоих открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз.'),
+    ('Рядом', 'Бибы замечают друг друга сами, радуются встрече и передают чувства.'),
     ('Далеко', 'Чувства и игры идут через интернет, через телефоны. На Android работает это приложение, на iPhone — страница '
-        'Пипа, пока она открыта.'),
+        'Биба, пока она открыта.'),
     ('Играть вместе', 'Крестики-нолики, камень-ножницы-бумага и морской бой — с другом, рядом или далеко.'),
   ]),
 ];
@@ -3190,7 +3190,7 @@ class _ManualPageState extends State<_ManualPage> {
         if (guides.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
-            child: Text('Как устроен Пип', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
+            child: Text('Как устроен Биб', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
           ),
           GridView.count(
             crossAxisCount: 2,
@@ -3372,7 +3372,7 @@ class _Buttons extends StatelessWidget {
           gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [P.card, Color.alphaBlend(_accent.withAlpha(14), P.card)]),
         ),
         child: Column(children: [
-          Text('Проведи пальцем по лицу Пипа', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+          Text('Проведи пальцем по лицу Биба', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
           const SizedBox(height: 12),
           swipe('up', 'Меню'),
           const SizedBox(height: 8),

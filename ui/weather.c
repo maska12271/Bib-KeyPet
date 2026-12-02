@@ -1,7 +1,7 @@
 #include "weather.h"
 #include "doodle.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include <stdint.h>
@@ -346,8 +346,8 @@ static void paint(void)
         if (phone_missing(app.body, NEED_BT, ICON_WEATHER, "weather")) return; /* no forecast comes then */
         sky_draw(app.body, 2, SCR / 2, 150, 110);
         lv_obj_t *l = th_text_at(app.body, th->small, th->dim, /* not text_at(): its capitals stop at 92 bytes */
-                              wx.have ? "прогноз устарел\nоткрой приложение «Пип»\nили панель брелока"
-                                      : "нет прогноза\nвыбери город в приложении\n«Пип» или в панели", -1, 244);
+                              wx.have ? "прогноз устарел\nоткрой приложение «Биб»\nили панель брелока"
+                                      : "нет прогноза\nвыбери город в приложении\n«Биб» или в панели", -1, 244);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         return;
     }
@@ -432,7 +432,7 @@ bool weather_gesture(int dir)
 
 bool weather_button(int id) /* top: to the hours and back up; bottom: up from the hours, else leave */
 {
-    if (id != PIP_BTN_PWR && !app.page) return false;
+    if (id != BIB_BTN_PWR && !app.page) return false;
     flip();
     return true;
 }

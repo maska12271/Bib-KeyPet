@@ -1,9 +1,9 @@
-/* A far friend: both phones carry the two Pips' 8-byte markers (ui/friend.h) through a public MQTT broker.
-   The Android app speaks the same wire (PipFarWire.kt): keep the two alike.
-     code    16 letters: the secret the two Pips swapped when introduced (ui/friend.c); from it the topic and the key
-     topics  keypet/<24 hex of the code>/<who>/m  my Pip's newest marker, /on  "1" while my phone is here; both retained
+/* A far friend: both phones carry the two Bibs' 8-byte markers (ui/friend.h) through a public MQTT broker.
+   The Android app speaks the same wire (BibFarWire.kt): keep the two alike.
+     code    16 letters: the secret the two Bibs swapped when introduced (ui/friend.c); from it the topic and the key
+     topics  keypet/<24 hex of the code>/<who>/m  my Bib's newest marker, /on  "1" while my phone is here; both retained
      payload 12 bytes of iv, then AES-256-GCM of "<unix seconds> <body>", the topic as the added data
-   Lines to Pip: "far on <friend there 0|1>", "far off", "far <marker>". From Pip: "@A far <marker>". */
+   Lines to Bib: "far on <friend there 0|1>", "far off", "far <marker>". From Bib: "@A far <marker>". */
 'use strict';
 (() => {
 const BROKER = 'wss://broker.hivemq.com:8884/mqtt';
@@ -64,9 +64,9 @@ async function published(s, topic, payload) {
   if (kind === 'on') {
     const was = there(s);
     s.peers.set(who, body === '1');
-    if (was !== there(s)) { s.toPip(line()); s.changed(state()); }
+    if (was !== there(s)) { s.toBib(line()); s.changed(state()); }
   } else if (kind === 'm' && /^[0-9a-f]{16}$/.test(body) && now() - ts < (body.startsWith('67') ? GAME_OLD : HOUR)) {
-    s.toPip('far ' + body);
+    s.toBib('far ' + body);
   }
 }
 
@@ -90,8 +90,8 @@ function received(s, data) {
       s.up = true;
       write(s, packet(0x82, [0, 1], str(s.base + '+/+'), [0]));
       publish(s, 'on', '1');
-      s.toPip('far off'); /* then on: Pip says where it is again, what it said into a broken link was lost */
-      s.toPip(line());
+      s.toBib('far off'); /* then on: Bib says where it is again, what it said into a broken link was lost */
+      s.toBib(line());
       s.changed(state());
     } else if (type === 3) {
       const n = body[0] << 8 | body[1];
@@ -118,16 +118,16 @@ async function open(s) {
   ws.onclose = () => {
     if (s.ws !== ws || s !== cur) return;
     s.up = false;
-    s.toPip('far off');
+    s.toBib('far off');
     s.changed(state());
     setTimeout(() => open(s), 10000);
   };
 }
 
-function start({code, who, toPip, changed}) {
+function start({code, who, toBib, changed}) {
   if (cur && cur.code === code) return;
   stop();
-  cur = {code, who, toPip, changed, peers: new Map(), up: false, ws: null, out: Promise.resolve(), in: Promise.resolve()};
+  cur = {code, who, toBib, changed, peers: new Map(), up: false, ws: null, out: Promise.resolve(), in: Promise.resolve()};
   open(cur);
   changed(state());
 }
@@ -140,13 +140,13 @@ function stop(forget) {
   if (s.up) {
     if (forget) { publish(s, 'm', null); publish(s, 'on', null); }
     else publish(s, 'on', '0');
-    s.toPip('far off');
+    s.toBib('far off');
   }
   s.out.then(() => { write(s, new Uint8Array([0xE0, 0])); if (s.ws) s.ws.close(); });
   s.changed(state());
 }
 
-/* my Pip's marker, to the friend */
+/* my Bib's marker, to the friend */
 const marker = m => { if (cur && cur.up && /^[0-9a-f]{16}$/.test(m)) publish(cur, 'm', m); };
 
 setInterval(() => {
@@ -156,5 +156,5 @@ setInterval(() => {
   else write(s, new Uint8Array([0xC0, 0]));
 }, 30000);
 
-globalThis.PipFar = {clean, newCode, start, stop, marker, line, state};
+globalThis.BibFar = {clean, newCode, start, stop, marker, line, state};
 })();

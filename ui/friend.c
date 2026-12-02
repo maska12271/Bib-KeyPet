@@ -1,10 +1,10 @@
-/* Boba and Biba: see friend.h for the marker. Here: how near the friend is, what Pip makes of it, the feelings sent
+/* Boba and Biba: see friend.h for the marker. Here: how near the friend is, what Bib makes of it, the feelings sent
    and got, being introduced, and the app (named after the friend) to pick a feeling. */
 #include "friend.h"
 #include "doodle.h"
 #include "pet.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -17,12 +17,12 @@
 #define SCR 466
 #define MAGIC 'p'
 #define KEY_MAGIC 'k'
-#define CAND_WAIT_MS 10000u       /* a Pip found whose key does not come (an older one): it can be introduced without */
+#define CAND_WAIT_MS 10000u       /* a Bib found whose key does not come (an older one): it can be introduced without */
 #define KEY_PARTS (FRIEND_KEY / 16)
 #define KEY_ALL ((1 << KEY_PARTS) - 1)
 #define TICK_MS 250
 #define WAIT_MS (60u * 60 * 1000) /* a feeling waits this long for the friend to come near */
-#define MEET_MS 60000u            /* looking for a Pip to be introduced to */
+#define MEET_MS 60000u            /* looking for a Bib to be introduced to */
 #define SLOT 88                   /* the ring's portraits, px */
 #define RING_R 172
 #define BIG 140                   /* the feeling picked, in the middle */
@@ -34,8 +34,8 @@
 #define FAR_MOOD_MS 300000u       /* a new mood alone goes to a far friend at most this often */
 
 static const struct { const char *word; int mood; } feelings[FRIEND_FEELINGS + 1] = {
-    {"", PIP_NEUTRAL},      {"люблю", PIP_LOVE}, {"скучаю", PIP_LONELY}, {"обнимаю", PIP_CONTENT}, {"привет", PIP_HAPPY},
-    {"грущу", PIP_SAD},     {"злюсь", PIP_ANGRY}, {"без сил", PIP_TIRED}, {"спокойной ночи", PIP_SLEEPY}};
+    {"", BIB_NEUTRAL},      {"люблю", BIB_LOVE}, {"скучаю", BIB_LONELY}, {"обнимаю", BIB_CONTENT}, {"привет", BIB_HAPPY},
+    {"грущу", BIB_SAD},     {"злюсь", BIB_ANGRY}, {"без сил", BIB_TIRED}, {"спокойной ночи", BIB_SLEEPY}};
 
 typedef struct { /* kept: who the friend is */
     uint8_t version, id[3];
@@ -97,7 +97,7 @@ static struct {
     lv_timer_t *toast_timer;
 } fr = {.pending = -1, .pick = 1, .big_mood = -1, .worried_t = -1000, .close_t = -1000, .touch_t = -1000};
 
-static bool lit(void) { return pip_display_level() > 0; }
+static bool lit(void) { return bib_display_level() > 0; }
 static bool heard_now(void) { return fr.heard && lv_tick_get() - fr.heard_at < (lit() ? 8000u : 50000u); } /* by radio */
 static bool far_up(void) { return fr.far_up && lv_tick_get() - fr.far_at < FAR_MS; }
 static bool far_online(void) { return far_up() && fr.far_peer; }
@@ -156,17 +156,17 @@ static void toast(const char *text)
 /* ---------- what he makes of it ---------- */
 static void greet(int ev)
 {
-    int r = pet_event(pip_pet(), ev);
-    if (r >= 0) pip_react(r, 3.0f, ev == PET_FRIEND_HI_LONG ? "reunion" : "friend");
+    int r = pet_event(bib_pet(), ev);
+    if (r >= 0) bib_react(r, 3.0f, ev == PET_FRIEND_HI_LONG ? "reunion" : "friend");
 }
 
 static void show_feeling(int f)
 {
     char t[64];
     bool dark = !lit();
-    pip_wake();
-    if (dark || !strcmp(shell_where(), "menu")) shell_home(); /* nobody was looking, or just the menu: to Pip */
-    if (!((pet_t *)pip_pet())->asleep) pip_react(feelings[f].mood, 8.0f, "feeling");
+    bib_wake();
+    if (dark || !strcmp(shell_where(), "menu")) shell_home(); /* nobody was looking, or just the menu: to Bib */
+    if (!((pet_t *)bib_pet())->asleep) bib_react(feelings[f].mood, 8.0f, "feeling");
     snprintf(t, sizeof t, "%s: %s", fr.k.name, feelings[f].word);
     toast(t);
 }
@@ -174,7 +174,7 @@ static void show_feeling(int f)
 static void arrived(int f) /* a feeling from the friend */
 {
     fr.got = f;
-    pet_feeling(pip_pet(), feelings[f].mood);
+    pet_feeling(bib_pet(), feelings[f].mood);
     if (apps_night_now() || phone_privacy() == PHONE_PRIV_OFF) fr.pending_feeling = f; /* hushed: shown when he is looked at */
     else show_feeling(f);
 }
@@ -298,7 +298,7 @@ int friend_game_take(void) /* and say it was taken (with no answer yet: friend_g
 bool friend_card_button(int id) /* the invitation takes the side buttons: top yes, bottom no */
 {
     if (!game.card) return false;
-    friend_game_answer(id == PIP_BTN_PWR);
+    friend_game_answer(id == BIB_BTN_PWR);
     return true;
 }
 
@@ -313,9 +313,9 @@ static void card_show(void)
     card_close();
     bool dark = !lit();
     if (!apps_night_now() && phone_privacy() != PHONE_PRIV_OFF) { /* hushed: it waits on the screen, unlit */
-        pip_wake();
+        bib_wake();
         if (dark || !strcmp(shell_where(), "menu")) shell_home();
-        if (!((pet_t *)pip_pet())->asleep) pip_react(PIP_CURIOUS, 3.0f, "invited");
+        if (!((pet_t *)bib_pet())->asleep) bib_react(BIB_CURIOUS, 3.0f, "invited");
         voice_say(VOICE_HM);
     }
     lv_obj_t *c = game.card = th_box(lv_layer_top(), 63, 108, 340, 250, 32, th->panel);
@@ -345,7 +345,7 @@ static void game_heard(const uint8_t *p)
     int phase = p[0] >> 4, kind = p[2] >> 4;
     uint8_t num = p[0] & 15, count = p[1] >> 4, value = p[3];
     uint32_t now = lv_tick_get();
-    if (kind >= FRIEND_KINDS) return; /* a game from a newer Pip */
+    if (kind >= FRIEND_KINDS) return; /* a game from a newer Bib */
     if (phase == GP_PLAY || phase == GP_OFF) game.their_reply = p[1] & 15, game.their_ack = p[2] & 15;
     if (phase == GP_INVITE) {
         if (num == game.done) return;
@@ -387,7 +387,7 @@ static bool game_marker(uint8_t *o) /* fills [4..7]; false: the ordinary marker 
 static void game_tick(uint32_t now)
 {
     if (game.off && now - game.off_at > 5000) game.off = false;
-    if (!pip_feature_on(PIP_F_FRIEND) && game.state != FRIEND_GAME_NONE) friend_game_leave();
+    if (!bib_feature_on(BIB_F_FRIEND) && game.state != FRIEND_GAME_NONE) friend_game_leave();
     if (game.state == FRIEND_GAME_INVITING && now - game.since > GAME_ASK_MS) game_off(game.num), game_gone("не отвечает");
     if (game.state == FRIEND_GAME_ASKED && now - game.heard > (game.far ? GAME_LOST_MS : 25000)) card_close(), game.state = FRIEND_GAME_NONE;
     if (game.state == FRIEND_GAME_PLAYING && now - game.heard > (game.far ? GAME_FAR_MS : GAME_LOST_MS))
@@ -396,7 +396,7 @@ static void game_tick(uint32_t now)
 
 static void said(const uint8_t *m);
 
-static void key_heard(const uint8_t *m) /* part of the key of a Pip looking to be introduced, as near as one must be */
+static void key_heard(const uint8_t *m) /* part of the key of a Bib looking to be introduced, as near as one must be */
 {
     int part = m[4];
     if (part >= KEY_PARTS) return;
@@ -423,7 +423,7 @@ static void key_tick(void) /* the UI task: the sums, and the secret kept once th
         fr.k.has_secret = 1, memcpy(fr.k.secret, fr.secret, FRIEND_SECRET), keep();
 }
 
-/* the one found can be asked about: with its key in, so the two get a secret; an older Pip after a wait, without */
+/* the one found can be asked about: with its key in, so the two get a secret; an older Bib after a wait, without */
 static bool cand_ready(void)
 {
     return fr.cand_ok && ((fr.secret_ok && !memcmp(fr.their_id, fr.cand, 3)) || lv_tick_get() - fr.cand_at > CAND_WAIT_MS);
@@ -432,10 +432,10 @@ static bool cand_ready(void)
 void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
 {
     if (len >= FRIEND_AIR && m[0] == KEY_MAGIC) {
-        if (fr.meeting && rssi >= pet_tune.near_close && memcmp(m + 1, fr.self, 3) && pip_feature_on(PIP_F_FRIEND)) key_heard(m);
+        if (fr.meeting && rssi >= pet_tune.near_close && memcmp(m + 1, fr.self, 3) && bib_feature_on(BIB_F_FRIEND)) key_heard(m);
         return;
     }
-    if (len < FRIEND_MARKER || (m[0] != MAGIC && m[0] != GAME_MAGIC) || !memcmp(m + 1, fr.self, 3) || !pip_feature_on(PIP_F_FRIEND))
+    if (len < FRIEND_MARKER || (m[0] != MAGIC && m[0] != GAME_MAGIC) || !memcmp(m + 1, fr.self, 3) || !bib_feature_on(BIB_F_FRIEND))
         return;
     if (fr.meeting && m[0] == MAGIC && (m[5] & FRIEND_F_MEETING) && rssi >= pet_tune.near_close) { /* held near, looking too */
         bool same = fr.cand_ok && !memcmp(m + 1, fr.cand, 3);
@@ -443,7 +443,7 @@ void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
             bool news = !same;
             memcpy(fr.cand, m + 1, 3), fr.cand_rssi = rssi, fr.cand_ok = true;
             if (news) fr.cand_at = lv_tick_get();
-            cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Пип");
+            cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Биб");
             if (news && fr.scr) paint();
         }
     }
@@ -476,7 +476,7 @@ static void said(const uint8_t *m) /* what the friend's marker says, by radio or
 
 void friend_far_heard(const uint8_t *m)
 {
-    if ((m[0] != MAGIC && m[0] != GAME_MAGIC) || !pip_feature_on(PIP_F_FRIEND) || !fr.paired || memcmp(m + 1, fr.k.id, 3)) return;
+    if ((m[0] != MAGIC && m[0] != GAME_MAGIC) || !bib_feature_on(BIB_F_FRIEND) || !fr.paired || memcmp(m + 1, fr.k.id, 3)) return;
     if (heard_now()) return; /* the radio has it newer */
     game.far = true;
     if (m[0] == MAGIC && (m[6] & 15) && m[6] >> 4 == fr.k.got_seq && lv_tick_get() - fr.far_sent_at > 5000)
@@ -509,9 +509,9 @@ static void far_tick(uint32_t now) /* what a far friend should know: a feeling, 
 
 int friend_marker(uint8_t o[FRIEND_MARKER])
 {
-    if (!pip_feature_on(PIP_F_FRIEND)) return 0;
-    pip_info_t in;
-    pip_get_info(&in);
+    if (!bib_feature_on(BIB_F_FRIEND)) return 0;
+    bib_info_t in;
+    bib_get_info(&in);
     o[0] = MAGIC;
     memcpy(o + 1, fr.self, 3);
     if (game_marker(o)) return FRIEND_MARKER;
@@ -525,7 +525,7 @@ int friend_marker(uint8_t o[FRIEND_MARKER])
 int friend_air(uint8_t o[FRIEND_AIR])
 {
     int turn = (int)(lv_tick_get() / 300 % (KEY_PARTS + 1)); /* being introduced: the marker, then each part of the key */
-    if (!turn || !fr.meeting || !fr.have_pub || !pip_feature_on(PIP_F_FRIEND)) return friend_marker(o);
+    if (!turn || !fr.meeting || !fr.have_pub || !bib_feature_on(BIB_F_FRIEND)) return friend_marker(o);
     o[0] = KEY_MAGIC;
     memcpy(o + 1, fr.self, 3);
     o[4] = (uint8_t)(turn - 1);
@@ -550,7 +550,7 @@ const char *friend_code(void)
 void friend_listen(int *every, int *window)
 {
     *every = *window = 0;
-    if (!pip_feature_on(PIP_F_FRIEND) || (!fr.paired && !fr.meeting)) return;
+    if (!bib_feature_on(BIB_F_FRIEND) || (!fr.paired && !fr.meeting)) return;
     if (fr.meeting) *every = 400, *window = 300;               /* being introduced: all ears, for a minute at most */
     else if (game.state == FRIEND_GAME_INVITING || game.state == FRIEND_GAME_PLAYING || game.off) {
         if (far_online() && !heard_now()) *every = 2000, *window = 200; /* carried by the phones: only watch for it */
@@ -573,13 +573,13 @@ static int zone(float r, int was) /* from the signal, with a 4 dB step back so t
 
 static bool sad(int mood)
 {
-    return mood == PIP_SAD || mood == PIP_HURT || mood == PIP_DESPONDENT || mood == PIP_LONELY || mood == PIP_GLOOMY ||
-           mood == PIP_AFRAID || mood == PIP_SICK;
+    return mood == BIB_SAD || mood == BIB_HURT || mood == BIB_DESPONDENT || mood == BIB_LONELY || mood == BIB_GLOOMY ||
+           mood == BIB_AFRAID || mood == BIB_SICK;
 }
 
 static void moved(int was, int near, uint32_t now)
 {
-    pet_t *p = pip_pet();
+    pet_t *p = bib_pet();
     int64_t wall = shell_local_time();
     float t = now / 1000.0f;
     if (near >= PET_NEAR_ROOM && !fr.together) { /* came into the room */
@@ -596,16 +596,16 @@ static void moved(int was, int near, uint32_t now)
         fr.together = false, fr.pending = -1;
         fr.k.last_seen = wall - (int64_t)(now - fr.heard_at) / 1000, keep();
         int r = now - fr.together_at > 120000 ? pet_event(p, PET_FRIEND_BYE) : -1;
-        if (r >= 0 && lit()) pip_react(r, 2.5f, "bye");
+        if (r >= 0 && lit()) bib_react(r, 2.5f, "bye");
     }
     if (!lit() || p->asleep) return;
-    if (near == PET_NEAR_CLOSE && was == PET_NEAR_ROOM && t - fr.close_t > 30) pip_react(PIP_SHY, 2.5f, "close"), fr.close_t = t;
-    if (near == PET_NEAR_TOUCH && was < PET_NEAR_TOUCH && t - fr.touch_t > 20) pip_react(PIP_LOVE, 4.0f, "touching"), fr.touch_t = t;
+    if (near == PET_NEAR_CLOSE && was == PET_NEAR_ROOM && t - fr.close_t > 30) bib_react(BIB_SHY, 2.5f, "close"), fr.close_t = t;
+    if (near == PET_NEAR_TOUCH && was < PET_NEAR_TOUCH && t - fr.touch_t > 20) bib_react(BIB_LOVE, 4.0f, "touching"), fr.touch_t = t;
 }
 
 static void behave(float dt, uint32_t now)
 {
-    pet_t *p = pip_pet();
+    pet_t *p = bib_pet();
     bool on = lit();
     float t = now / 1000.0f;
     if (on && !fr.was_lit) { /* the screen came on: what happened while it slept */
@@ -614,22 +614,22 @@ static void behave(float dt, uint32_t now)
     }
     fr.was_lit = on;
     if (!on || p->asleep) { fr.jealous = 0; return; }
-    pip_info_t in;
-    pip_get_info(&in);
+    bib_info_t in;
+    bib_get_info(&in);
     /* the friend is stroked and he is not: jealous, then indignant */
     if (fr.near >= PET_NEAR_ROOM && (fr.flags & FRIEND_F_PETTED) && !in.petting) {
         float was = fr.jealous;
         fr.jealous += dt;
-        if (was < 0.6f && fr.jealous >= 0.6f) pip_react(PIP_SUSPICIOUS, 3.0f, "jealous");
-        if (was < 5 && fr.jealous >= 5) pip_react(PIP_INDIGNANT, 3.0f, "jealous");
+        if (was < 0.6f && fr.jealous >= 0.6f) bib_react(BIB_SUSPICIOUS, 3.0f, "jealous");
+        if (was < 5 && fr.jealous >= 5) bib_react(BIB_INDIGNANT, 3.0f, "jealous");
     } else fr.jealous = 0;
     /* the friend is down: he worries */
-    if (fr.near >= PET_NEAR_CLOSE && fr.mood < PIP_MOOD_COUNT && sad(fr.mood) && t - fr.worried_t > 180)
-        pip_react(PIP_DISMAYED, 2.5f, "worried"), fr.worried_t = t;
+    if (fr.near >= PET_NEAR_CLOSE && fr.mood < BIB_MOOD_COUNT && sad(fr.mood) && t - fr.worried_t > 180)
+        bib_react(BIB_DISMAYED, 2.5f, "worried"), fr.worried_t = t;
     /* somewhere about: now and then a look round */
-    if (fr.near == PET_NEAR_FAR && !strcmp(shell_where(), "pip") && (fr.glance_t -= dt) <= 0) {
+    if (fr.near == PET_NEAR_FAR && !strcmp(shell_where(), "bib") && (fr.glance_t -= dt) <= 0) {
         float a = (float)lv_rand(0, 628) / 100.0f;
-        pip_glance(SCR / 2 + 200 * cosf(a), SCR / 2 + 200 * sinf(a), 1.2f);
+        bib_glance(SCR / 2 + 200 * cosf(a), SCR / 2 + 200 * sinf(a), 1.2f);
         fr.glance_t = (float)lv_rand(25, 45);
     }
 }
@@ -641,14 +641,14 @@ static void tick(lv_timer_t *tm)
     int every, window, near = PET_NEAR_NONE;
     friend_listen(&every, &window);
     float gone_s = fmaxf(pet_tune.near_gone_s, 3.5f * (every ? every : 20000) / 1000.0f);
-    if (pip_feature_on(PIP_F_FRIEND) && fr.paired && fr.heard && now - fr.heard_at < gone_s * 1000) near = zone(fr.rssi, fr.near);
+    if (bib_feature_on(BIB_F_FRIEND) && fr.paired && fr.heard && now - fr.heard_at < gone_s * 1000) near = zone(fr.rssi, fr.near);
     if (near != fr.near) {
         int was = fr.near;
         fr.near = near;
         moved(was, near, now);
         if (fr.scr) paint();
     }
-    pip_friend(near);
+    bib_friend(near);
     if (fr.together && shell_local_time() - fr.k.last_seen > 600) fr.k.last_seen = shell_local_time(), keep();
     if (fr.meeting && now - fr.meet_at > MEET_MS) friend_meet(false);
     if (fr.out && now - fr.out_at > WAIT_MS) {
@@ -697,12 +697,12 @@ void friend_restore(const void *data, size_t size)
 const char *friend_name(void) { return fr.paired ? fr.k.name : ""; }
 const char *friend_off(void)
 {
-    return !phone_bt_on() ? "Bluetooth выключен" : !pip_feature_on(PIP_F_FRIEND) ? "«Друг рядом» выключен" : NULL;
+    return !phone_bt_on() ? "Bluetooth выключен" : !bib_feature_on(BIB_F_FRIEND) ? "«Друг рядом» выключен" : NULL;
 }
 bool friend_line(char *t, size_t size)
 {
     if (!fr.paired) { snprintf(t, size, "не познакомлен"); return false; }
-    bool on = pip_feature_on(PIP_F_FRIEND), radio = on && phone_bt_on(), near = radio && fr.near, far = on && far_online();
+    bool on = bib_feature_on(BIB_F_FRIEND), radio = on && phone_bt_on(), near = radio && fr.near, far = on && far_online();
     snprintf(t, size, "%s · %s", fr.k.name, !on ? "выключен" : near ? "рядом" : far ? "в сети" : radio ? "не рядом" : "не слышно");
     return near || far;
 }
@@ -714,7 +714,7 @@ void friend_forget(void)
     fr.delivered = false, fr.got = fr.last_sent = 0, fr.far_sent[0] = 0;
     friend_game_leave();
     game.off = false, game.done = 0;
-    pip_friend(PET_NEAR_NONE);
+    bib_friend(PET_NEAR_NONE);
     keep();
     named();
     if (fr.scr && fr.view == 2) build(1); /* forgotten from the web page while the app was open */
@@ -727,7 +727,7 @@ void friend_send(int f)
     if (f < 1 || f > FRIEND_FEELINGS || !fr.paired) return;
     fr.k.sent_seq = (uint8_t)(fr.k.sent_seq % 15 + 1), keep();
     fr.out = fr.last_sent = f, fr.out_at = lv_tick_get(), fr.delivered = false;
-    pip_react(feelings[f].mood, 2.0f, "sent");
+    bib_react(feelings[f].mood, 2.0f, "sent");
     if (fr.scr) paint();
 }
 
@@ -756,13 +756,13 @@ static void introduce(bool show)
     char t[64];
     snprintf(t, sizeof t, "%s теперь друг", fr.k.name);
     toast(t);
-    pip_react(PIP_LOVE, 3.0f, "friend");
+    bib_react(BIB_LOVE, 3.0f, "friend");
 }
 
 void friend_pair(const uint8_t id[3], const char *name)
 {
     memcpy(fr.cand, id, 3);
-    cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Пип");
+    cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Биб");
     introduce(false);
     fr.meet_at = lv_tick_get() - MEET_MS; /* and not looking any more */
 }
@@ -787,7 +787,7 @@ static lv_draw_buf_t *portrait(int mood, int size)
     lv_color_format_t cf = lv_display_get_color_format(NULL) == LV_COLOR_FORMAT_RGB565_SWAPPED ? LV_COLOR_FORMAT_RGB565_SWAPPED
                                                                                                : LV_COLOR_FORMAT_RGB565;
     lv_draw_buf_t *b = lv_draw_buf_create(size, size, cf, 0);
-    if (b) pip_portrait(mood, (uint16_t *)b->data, size);
+    if (b) bib_portrait(mood, (uint16_t *)b->data, size);
     return b;
 }
 
@@ -810,7 +810,7 @@ static void meet_tap(lv_event_t *e)
 {
     (void)e;
     if (fr.view == 3) { friend_forget(); build(1); return; }
-    if (!pip_feature_on(PIP_F_FRIEND)) return; /* nothing would be heard: the screen says why */
+    if (!bib_feature_on(BIB_F_FRIEND)) return; /* nothing would be heard: the screen says why */
     if (!fr.meeting) friend_meet(true);
     else if (cand_ready()) introduce(true), build(2);
     else friend_meet(false);
@@ -823,7 +823,7 @@ static void cancel_tap(lv_event_t *e)
 
 static void status_text(char *t, size_t size)
 {
-    if (!pip_feature_on(PIP_F_FRIEND)) snprintf(t, size, "выключено");
+    if (!bib_feature_on(BIB_F_FRIEND)) snprintf(t, size, "выключено");
     else if (fr.out) snprintf(t, size, fr.near || far_online() ? "летит…" : "ждёт встречи");
     else if (fr.delivered) snprintf(t, size, "доставлено");
     else snprintf(t, size, fr.near >= PET_NEAR_ROOM ? "рядом" : fr.near ? "где-то рядом" : far_online() ? "в сети" : "нет рядом");
@@ -846,11 +846,11 @@ static void paint(void)
         status_text(t, sizeof t);
         lv_label_set_text(fr.status, th_label(t));
     } else if (fr.view == 1) {
-        bool off = !pip_feature_on(PIP_F_FRIEND), ready = fr.ready_shown = !off && cand_ready();
+        bool off = !bib_feature_on(BIB_F_FRIEND), ready = fr.ready_shown = !off && cand_ready();
         lv_obj_set_flag(fr.btn, LV_OBJ_FLAG_HIDDEN, off);
         const char *hint = off ? "«Друг рядом» выключен. Включи его в панели брелока."
-                           : !fr.meeting ? "Открой это и на втором Пипе, сложи их и нажми"
-                           : !ready ? "Ищу второго Пипа…" : NULL;
+                           : !fr.meeting ? "Открой это и на втором Бибе, сложи их и нажми"
+                           : !ready ? "Ищу второго Биба…" : NULL;
         if (!hint) snprintf(t, sizeof t, "Это %s?", fr.cand_name);
         lv_label_set_text(fr.hint, hint ? hint : t);
         lv_label_set_text(lv_obj_get_child(fr.btn, 0), th_label(!fr.meeting ? "Познакомить" : ready ? "Да" : "Отмена"));
@@ -901,7 +901,7 @@ static void build(int view)
         lv_obj_set_width(fr.status, 170);
         lv_obj_align(fr.status, LV_ALIGN_TOP_MID, 0, BIG_Y + BIG / 2 + 40);
     } else { /* being introduced, or forgetting the friend */
-        fr.big_pic = portrait(view == 3 ? PIP_SAD : PIP_CURIOUS, BIG);
+        fr.big_pic = portrait(view == 3 ? BIB_SAD : BIB_CURIOUS, BIG);
         fr.big = lv_image_create(scr);
         lv_image_set_src(fr.big, fr.big_pic);
         lv_obj_set_pos(fr.big, SCR / 2 - BIG / 2, 150 - BIG / 2);
@@ -938,7 +938,7 @@ void friend_close(void)
 
 bool friend_button(int id)
 {
-    if (id != PIP_BTN_PWR) return false; /* the bottom one: back */
+    if (id != BIB_BTN_PWR) return false; /* the bottom one: back */
     if (!fr.scr) return true; /* the notice is up */
     if (fr.view == 2) friend_send(fr.pick);
     else if (fr.view == 1) meet_tap(NULL);

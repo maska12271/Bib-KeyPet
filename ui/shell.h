@@ -1,4 +1,4 @@
-/* Navigation: Pip's face <-> the list of apps <-> apps. Hosts call these instead of the pip_* ones. */
+/* Navigation: Bib's face <-> the list of apps <-> apps. Hosts call these instead of the bib_* ones. */
 #pragma once
 #include "lvgl.h"
 #include <stdbool.h>
@@ -6,11 +6,11 @@
 
 
 void shell_create(void);
-void shell_time(int64_t unix_s, int tz_min);            /* wall clock for Pip and the apps */
+void shell_time(int64_t unix_s, int tz_min);            /* wall clock for Bib and the apps */
 void shell_imu(float ax, float ay, float az, float dt); /* accelerometer in g, device axes */
-void shell_button(int id);                              /* top PIP_BTN_PWR = menu / open, bottom PIP_BTN_BOOT = back / meet */
+void shell_button(int id);                              /* top BIB_BTN_PWR = menu / open, bottom BIB_BTN_BOOT = back / meet */
 void shell_button_up(int id);                           /* a key let go (only the bottom one tells: the top is the PMU's) */
-const char *shell_where(void);                          /* "pip", "menu" or the open app's id */
+const char *shell_where(void);                          /* "bib", "menu" or the open app's id */
 bool shell_open(const char *id);                        /* jump straight into an app */
 void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
 
@@ -26,7 +26,7 @@ typedef struct {
     bool vertical;                                        /* the app uses vertical drags itself: no swipe-down back */
     bool awake;                                           /* there to be looked at: no falling asleep while it is open */
     const char *group;                                    /* NULL: in the menu; else the id of the app that lists it (back goes there) */
-    bool panel;                                           /* pulled down from Pip's face (the settings): back goes up to him */
+    bool panel;                                           /* pulled down from Bib's face (the settings): back goes up to him */
     bool horizontal;                                      /* takes sideways swipes itself (tracks, the timer's ring): no flick back */
     bool (*gesture)(int dir);                             /* may be NULL; a swipe (LV_DIR_*) it takes first: true, handled */
 } app_t;
@@ -57,7 +57,7 @@ const char *apps_dice_tally(void);        /* this die's throws and their sum: "3
 const char *apps_dice_timing(void);    /* the last roll: frames and the time spent drawing the dice (debug: dicet) */
 const char *apps_dice_report(void);
 const char *apps_reaction_report(void); /* the last try: "243" (ms), "early"; "" none yet */    /* the last roll, e.g. "2d6:3+5=8", "d20adv:7,15=15"; "" while rolling or before */
-void shell_home(void);                 /* back to Pip */
+void shell_home(void);                 /* back to Bib */
 void shell_back(void);                 /* out of the open app, the way the bottom button would */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel or the app is flashing */
 void shell_update_progress(int step, int percent); /* step 1: receiving it, 2: installing it */

@@ -3,7 +3,7 @@
 #include "phone.h"
 #include "doodle.h"
 #include "friend.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -139,7 +139,7 @@ static void pair_answer(bool ok)
 {
     pair_hide();
     send(ok ? PHONE_PAIR_OK : PHONE_PAIR_CANCEL, 0);
-    if (ok) pip_phone(PIP_PAIRED); /* a nod */
+    if (ok) bib_phone(BIB_PAIRED); /* a nod */
 }
 
 static void pair_ok_cb(lv_event_t *e) { (void)e; pair_answer(true); }
@@ -184,7 +184,7 @@ static void banner_hide(void)
 {
     if (ph.banner_t) lv_timer_delete(ph.banner_t), ph.banner_t = NULL;
     if (ph.banner) {
-        lv_obj_delete(ph.banner), ph.banner = NULL, pip_glance(0, 0, 0);
+        lv_obj_delete(ph.banner), ph.banner = NULL, bib_glance(0, 0, 0);
     }
 }
 
@@ -289,7 +289,7 @@ static void banner_show(const note_t *n)
     lv_anim_start(&a);
     ph.banner_t = lv_timer_create(banner_timeout, 6000, NULL);
     lv_timer_set_repeat_count(ph.banner_t, 1);
-    pip_glance(SCR / 2, 330, 6); /* Pip lowers his eyes and makes room */
+    bib_glance(SCR / 2, 330, 6); /* Bib lowers his eyes and makes room */
     voice_say(VOICE_HM);
 }
 
@@ -306,7 +306,7 @@ static void call_answer(bool yes)
     ph.call.on = false; /* first: the phone ends the call while we tell it, and that is no missed call */
     send(yes ? PHONE_CALL_ANSWER : PHONE_CALL_DECLINE, ph.call.uid);
     call_hide();
-    pip_phone(yes ? PIP_CALL_ANSWERED : PIP_CALL_DECLINED); /* he nods it through, or shakes his head */
+    bib_phone(yes ? BIB_CALL_ANSWERED : BIB_CALL_DECLINED); /* he nods it through, or shakes his head */
 }
 
 static void call_yes(lv_event_t *e) { (void)e; call_answer(true); }
@@ -322,7 +322,7 @@ static void call_spin(lv_timer_t *t) /* a light runs round the ring while it rin
 
 static void call_show(void)
 {
-    pip_wake();
+    bib_wake();
     call_hide();
     banner_hide();
     lv_obj_t *o = ph.call_o = layer();
@@ -341,7 +341,7 @@ void phone_call(uint32_t uid, const char *name, const char *kind)
     ph.call.on = name != NULL;
     if (!name) {
         call_hide();
-        if (rang && ph.link == PHONE_ON) pip_phone(PIP_CALL_MISSED); /* it stopped ringing before anyone answered here */
+        if (rang && ph.link == PHONE_ON) bib_phone(BIB_CALL_MISSED); /* it stopped ringing before anyone answered here */
         return;
     }
     ph.call.uid = uid;
@@ -355,7 +355,7 @@ void phone_call(uint32_t uid, const char *name, const char *kind)
 
 bool phone_button(int id)
 {
-    bool top = id == PIP_BTN_PWR;
+    bool top = id == BIB_BTN_PWR;
     if (ph.pair_o) pair_answer(top);
     else if (ph.call_o) call_answer(top);
     else if (ph.banner) top ? banner_open() : banner_hide();
@@ -610,11 +610,11 @@ bool phone_notify_button(int id)
 {
     if (ph.link != PHONE_ON) return false;
     if (nt.detail) {
-        if (id == PIP_BTN_PWR) nt_read(NULL);
+        if (id == BIB_BTN_PWR) nt_read(NULL);
         else nt.detail = false, nt_build();
         return true;
     }
-    if (id != PIP_BTN_PWR) return false;
+    if (id != BIB_BTN_PWR) return false;
     nt_open_focused();
     return true;
 }
@@ -655,7 +655,7 @@ void phone_note(uint32_t uid, const char *app, const char *title, const char *te
         if (ph.n < MAX_NOTES) ph.n++;
         i = 0;
         if (nt.scr && !nt.detail) nt.focus = nt.focus + 1 < ph.n ? nt.focus + 1 : nt.focus; /* keep the same one in focus */
-        if (!quiet && !hush) pip_note();
+        if (!quiet && !hush) bib_note();
     }
     note_t *n = &ph.notes[i];
     n->uid = uid, n->hour = (uint8_t)hour, n->min = (uint8_t)min, n->unread = true;
@@ -862,12 +862,12 @@ void phone_music_close(void)
 bool phone_music_button(int id)
 {
     if (mu.title && mu.pc) {
-        if (id != PIP_BTN_PWR) return false;
+        if (id != BIB_BTN_PWR) return false;
         host_send(HOST_PLAY_PAUSE, 0, 0);
         mu_plate("играть / пауза");
         return true;
     }
-    if (ph.link != PHONE_ON || id != PIP_BTN_PWR) return false;
+    if (ph.link != PHONE_ON || id != BIB_BTN_PWR) return false;
     if (ph.tr.has) { /* show it at once; the phone confirms (or corrects) right after */
         ph.tr.pos = track_pos(), ph.tr.at = lv_tick_get();
         ph.tr.playing = !ph.tr.playing;
@@ -902,15 +902,15 @@ static struct {
     int delay, left_ms, total_ms;
     uint32_t start;
 } cam = {.delay = 1};
-static int (*input_cb)(void); /* does the phone listen to Pip's keys: 1 yes, 0 not yet, -1 not asked (host) */
+static int (*input_cb)(void); /* does the phone listen to Bib's keys: 1 yes, 0 not yet, -1 not asked (host) */
 void phone_on_input(int (*ready)(void)) { input_cb = ready; }
 
-/* Android listens to the shutter's key only once «Ввод» is on for Pip in its Bluetooth settings: say so while it is not */
+/* Android listens to the shutter's key only once «Ввод» is on for Bib in its Bluetooth settings: say so while it is not */
 static void cam_hint(lv_timer_t *t)
 {
     (void)t;
     bool off = input_cb && input_cb() == 0;
-    lv_label_set_text(cam.hint, off ? th_label("не снимает?\nв Bluetooth телефона\nвключи ввод для Пипа") : "");
+    lv_label_set_text(cam.hint, off ? th_label("не снимает?\nв Bluetooth телефона\nвключи ввод для Биба") : "");
 }
 
 static const int cam_delays[3] = {0, 3, 10};
@@ -1044,7 +1044,7 @@ void phone_camera_close(void)
 bool phone_camera_button(int id)
 {
     if (ph.link != PHONE_ON) return false;
-    if (id == PIP_BTN_PWR) { cam_go(); return true; }
+    if (id == BIB_BTN_PWR) { cam_go(); return true; }
     if (!cam.timer) return false;
     lv_timer_delete(cam.timer), cam.timer = NULL; /* bottom during the countdown: cancel */
     cam_show_count(false);
@@ -1194,7 +1194,7 @@ void phone_remote_open(lv_obj_t *scr)
         lv_obj_align(img, LV_ALIGN_CENTER, 0, -60);
         lv_obj_t *l = th_text_at(scr, th->tiny, th->dim,
                                  ph.host == HOST_PAIRING ? "сверьте код на компьютере"
-                                                         : "на компьютере: bluetooth,\nустройство pip.\nпульт — это тачпад",
+                                                         : "на компьютере: bluetooth,\nустройство bib.\nпульт — это тачпад",
                                  -1, 260);
         lv_obj_set_style_text_line_space(l, 4, 0);
         return;
@@ -1229,7 +1229,7 @@ void phone_remote_close(void)
 
 bool phone_remote_button(int id) /* top: the right click (nothing with no computer); bottom: back */
 {
-    if (ph.host != HOST_ON || id != PIP_BTN_PWR) return false;
+    if (ph.host != HOST_ON || id != BIB_BTN_PWR) return false;
     host_send(HOST_RIGHT, 0, 0), rm_flash("правый клик");
     return true;
 }
@@ -1271,7 +1271,7 @@ static void bt_update(lv_timer_t *t)
     const phone_peer_t *p = by[PEER_PHONE], *app = by[PEER_APP], *pc = by[PEER_COMPUTER];
     bool ready = p && p->encrypted && p->ready;
     if (p) bt_row(0, !ready ? "iPhone · подключается" : p->ancs ? "iPhone · на связи" : "iPhone · без уведомлений", ready);
-    else bt_row(0, app ? "приложение «Пип» · на связи" : "не подключён", app != NULL);
+    else bt_row(0, app ? "приложение «Биб» · на связи" : "не подключён", app != NULL);
     bt_row(1, !pc ? "не подключён" : pc->encrypted ? "на связи" : "подключается", pc && pc->encrypted);
     char text[64];
     bool near = friend_line(text, sizeof text);
@@ -1345,10 +1345,10 @@ static bool app_here(void)
 static const char *missing(int need) /* NULL: nothing */
 {
     if (!phone_bt_on()) return "Bluetooth выключен";
-    if (need == NEED_APP) return app_here() ? NULL : "нужен Android с\nприложением «Пип»";
+    if (need == NEED_APP) return app_here() ? NULL : "нужен Android с\nприложением «Биб»";
     if (need == NEED_BT || ph.link == PHONE_ON) return NULL;
     if (ph.link == PHONE_PAIRING) return "идёт сопряжение";
-    return "нет телефона\nоткрой приложение «Пип»\nили подключи iPhone";
+    return "нет телефона\nоткрой приложение «Биб»\nили подключи iPhone";
 }
 
 typedef struct { int need; const char *id, *shown; lv_timer_t *timer; } missing_t;
@@ -1454,7 +1454,7 @@ void phone_find_close(void) /* the phone goes on ringing: it may be what is bein
 
 bool phone_find_button(int id)
 {
-    if (id != PIP_BTN_PWR) return false;
+    if (id != BIB_BTN_PWR) return false;
     if (fd.button) find_press(); /* not over the notice */
     return true;
 }

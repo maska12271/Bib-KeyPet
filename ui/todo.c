@@ -1,7 +1,7 @@
 #include "todo.h"
 #include "doodle.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -246,7 +246,7 @@ static void paint(void)
     lv_obj_align(td.count, LV_ALIGN_TOP_MID, 0, 74);
     counted();
     if (!all) {
-        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label("пусто\nдобавь в приложении\n«Пип» или в панели"));
+        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label("пусто\nдобавь в приложении\n«Биб» или в панели"));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 180);
     }
@@ -264,7 +264,7 @@ void todo_open(lv_obj_t *scr)
 
 void todo_close(void) { td.scr = td.rows = td.count = NULL; }
 
-bool todo_button(int id) { return id == PIP_BTN_PWR; } /* top: nothing to do; bottom: back */
+bool todo_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing to do; bottom: back */
 
 static void paint_later(void *p) { (void)p; if (td.scr) paint(); } /* not from inside the list being rebuilt */
 
@@ -273,7 +273,7 @@ bool todo_gesture(int dir)
     if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return false;
     lv_indev_wait_release(lv_indev_active()); /* the swipe is no tap: nothing gets ticked */
     int n = list_count();
-    if (n == 1 || (dir == LV_DIR_RIGHT && td.shown == 0)) shell_button(PIP_BTN_BOOT); /* back */
+    if (n == 1 || (dir == LV_DIR_RIGHT && td.shown == 0)) shell_button(BIB_BTN_BOOT); /* back */
     else if (dir == LV_DIR_LEFT && td.shown + 1 < n) td.shown++, lv_async_call(paint_later, NULL);
     else if (dir == LV_DIR_RIGHT) td.shown--, lv_async_call(paint_later, NULL);
     return true;

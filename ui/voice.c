@@ -109,7 +109,7 @@ static void compose(phrase_t *p, int sound)
                 add(p, (syl_t){.f0 = 660 * semi(notes[i]), .f1 = 660 * semi(notes[i] + .5f), .dur = .12f, .gap = i == 3 ? .25f : .03f, .vib_rate = 7, .vib_depth = .015f});
         break;
     }
-    case VOICE_TICK: /* not Pip: a short dry click, like a picker wheel's detent */
+    case VOICE_TICK: /* not Bib: a short dry click, like a picker wheel's detent */
         add(p, (syl_t){.f0 = 2600, .f1 = 1800, .dur = .014f, .bright = 2, .open = 1, .noise = .6f, .wave = 2, .amp = .5f});
         break;
     case VOICE_FIND: { /* three soft rising notes, then a breath; the same every time */

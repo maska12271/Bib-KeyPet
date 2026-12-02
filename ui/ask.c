@@ -1,10 +1,10 @@
-/* «Спросить»: see ask.h. A finger held on the screen records; let go, and the recording goes to the phone. Pip thinks
+/* «Спросить»: see ask.h. A finger held on the screen records; let go, and the recording goes to the phone. Bib thinks
    until the question and the answer come back; they are read by dragging, and a finger held still asks again. */
 #include "ask.h"
 #include "mic.h"
 #include "doodle.h"
 #include "phone.h"
-#include "pip.h"
+#include "bib.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -149,7 +149,7 @@ static void think_face(void)
     for (int i = 0; i < 2; i++) {
         if (ak.pic[i]) continue;
         ak.pic[i] = lv_draw_buf_create(EYES, EYES, cf, 0);
-        if (ak.pic[i]) pip_portrait_look(PIP_CURIOUS, (uint16_t *)ak.pic[i]->data, EYES, i ? 0.45f : -0.45f, -0.45f);
+        if (ak.pic[i]) bib_portrait_look(BIB_CURIOUS, (uint16_t *)ak.pic[i]->data, EYES, i ? 0.45f : -0.45f, -0.45f);
     }
     if (ak.eyes || !ak.pic[0] || !ak.pic[1]) return;
     ak.eyes = lv_image_create(ak.scr);
@@ -175,7 +175,7 @@ static void finish(void) /* the finger lifted, or the time is up: off it goes */
     ak.said[0] = 0, ak.answer[0] = 0, ak.coming = false;
     if (!ak.send || !ak.send(ak.adpcm, n / 2, n)) {
         ak.state = A_ERROR;
-        snprintf(ak.why, sizeof ak.why, "нужен телефон с приложением «Пип»");
+        snprintf(ak.why, sizeof ak.why, "нужен телефон с приложением «Биб»");
     } else {
         think_face();
         ak.state = A_WAIT, ak.since = lv_tick_get();
@@ -331,7 +331,7 @@ void ask_close(void)
     ak.scr = NULL;
 }
 
-bool ask_button(int id) { return id == PIP_BTN_PWR; } /* top: nothing (a key cannot be held); bottom: back */
+bool ask_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing (a key cannot be held); bottom: back */
 
 const char *ask_report(void)
 {

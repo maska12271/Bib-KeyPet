@@ -9,8 +9,8 @@ extern int tz_min;    /* local time zone, minutes east of UTC; the iPhone sets i
 
 void ble_start(void); /* the iPhone link: ANCS notifications and calls, AMS music, CTS time */
 void ble_quiet(bool quiet); /* every link down and no advertising (saving energy while asleep); false: back on air */
-const char *ble_name(void);          /* what phones and computers list it as ("Pip" unless renamed) */
-void ble_set_name(const char *name); /* renamed from the panel: kept in NVS, on the air at once; "" = back to "Pip" */
+const char *ble_name(void);          /* what phones and computers list it as ("Bib" unless renamed) */
+void ble_set_name(const char *name); /* renamed from the panel: kept in NVS, on the air at once; "" = back to "Bib" */
 void batlog_dump(void (*out)(const char *)); /* the battery log as "@B seq uptime_s mV % flags lit%" rows, then "@B end" */
 void batlog_clear(void);
 
@@ -23,9 +23,9 @@ bool ble_debug_on(void);
 void ble_relaxed(void); /* the app's link: fewer, further apart packets (not for the iPhone's or a computer's) */
 int ble_debug_mtu(void); /* the debug link's ATT MTU: an update packet is at most this - 3 */
 void ble_app_phone(bool on);
-int ble_input_ready(void);  /* the phone listens to Pip's keys (the camera's shutter): 1 yes, 0 not yet, -1 not asked */
+int ble_input_ready(void);  /* the phone listens to Bib's keys (the camera's shutter): 1 yes, 0 not yet, -1 not asked */
 void ble_input_report(void); /* "@A input <n>" to the app */
-bool ble_app_here(void);      /* the Pip app (Android) is on the debug link */   /* the Pip app (Android) on the debug link is the phone: notifications, the actions back */
+bool ble_app_here(void);      /* the Bib app (Android) is on the debug link */   /* the Bib app (Android) on the debug link is the phone: notifications, the actions back */
 void weather_load(void);        /* the last forecast from NVS */
 /* updates over Bluetooth (ota.c) */
 void ota_command(const char *args); /* "begin <size> <sha256>", "abort", "info" */
@@ -34,4 +34,4 @@ void ota_disconnected(void);
 bool ota_active(void);
 void debug_put(const char *s); /* a line out on the debug link: USB, and Bluetooth when the page or the app is there */
 void ble_debug_send(const char *s, int n); /* to the BLE debug page */
- /* the USB debug link: status out, commands in (tools/pipdebug.py) */
+ /* the USB debug link: status out, commands in (tools/bibdebug.py) */

@@ -11,15 +11,15 @@
       "port": 8466
     },
     {
-      "name": "pipdebug",
+      "name": "bibdebug",
       "runtimeExecutable": "python3",
       "runtimeArgs": [
-        "tools/pipdebug.py"
+        "tools/bibdebug.py"
       ],
       "port": 8765
     },
     {
-      "name": "pip-panel",
+      "name": "bib-panel",
       "runtimeExecutable": "python3",
       "runtimeArgs": [
         "-m",

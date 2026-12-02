@@ -114,7 +114,7 @@ test('a keychain with its own key asks without any password', async () => {
   const e = { ANTHROPIC_API_KEY: 'test', PIP_MASTER: MASTER, USER_LIMIT: '2', TOTAL_LIMIT: '9' }; // no passwords at all
   const key = `k1.${ID}.${await keyTag(MASTER, ID)}`;
   assert.equal((await w.ask(key, { text: 'привет' }, e)).status, 200);
-  assert.equal(await whoseKey(e, key), `pip-${ID}`);
+  assert.equal(await whoseKey(e, key), `bib-${ID}`);
   assert.equal((await w.ask(key, { text: 'привет' }, e)).status, 200);
   assert.equal((await w.ask(key, { text: 'привет' }, e)).error, 'user_limit'); // its own count, per keychain
   const other = `k1.7c0c5f49b588.${await keyTag(MASTER, '7c0c5f49b588')}`;

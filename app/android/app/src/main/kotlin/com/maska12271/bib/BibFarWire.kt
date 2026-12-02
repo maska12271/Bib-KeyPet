@@ -1,4 +1,4 @@
-package com.maska12271.pip
+package com.maska12271.bib
 
 import java.io.DataInputStream
 import java.io.IOException
@@ -24,7 +24,7 @@ class FarWire(code: String, private val who: String, private val on: Listener) {
     interface Listener {
         fun up()                        // connected and subscribed
         fun peer(there: Boolean)        // the friend's phone came or went
-        fun marker(hex: String)         // the friend's Pip says this
+        fun marker(hex: String)         // the friend's Bib says this
     }
 
     companion object {
