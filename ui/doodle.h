@@ -16,7 +16,7 @@ enum { TOY_BALL, TOY_LASER, TOY_BUBBLES, TOY_DOT, TOY_BUBBLE, TOY_POP };
 void doodle_toy(int toy, uint32_t *px, int w, int h);
 
 /* a cartoon gag (after a shaking): a round green drop filling a square, and the puddle they make (about 2.6:1) */
-enum { SPLASH_DROP, SPLASH_PUDDLE };
+enum { SPLASH_DROP, SPLASH_PUDDLE, SPLASH_TEAR }; /* TEAR: a teardrop (about 0.7:1), the hungry Bib's drool */
 void doodle_splash(int kind, uint32_t *px, int w, int h);
 
 /* App icons, about 150x150: a thin line drawing */

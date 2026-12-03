@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Биб — руководство</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* made by tools/guide.py from tools/guide.src.html: the panel's look, a long page of cards */
+:root{--bg:#09090a;--panel:#131315;--raised:#1b1b1e;--line:#29292d;--text:#efede8;--dim:#99968e;--acc:#ff5a1f;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;--sans:"IBM Plex Sans",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.55 var(--sans)}
+a{color:var(--acc)}
+.wrap{max-width:980px;margin:0 auto;padding:24px 20px 80px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.top h1{font:600 30px/1.1 var(--mono);margin:0;letter-spacing:-.5px}
+.top a{font:500 13px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.lead{color:var(--dim);max-width:62ch;margin:6px 0 20px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px}
+nav a{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 14px;text-decoration:none;color:var(--text);font-size:14px}
+nav a:hover{border-color:var(--acc)}
+h2{font:600 12px/1 var(--mono);margin:40px 0 14px;color:var(--acc);text-transform:uppercase;letter-spacing:.12em}
+h3{font:600 18px/1.3 var(--sans);margin:26px 0 12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:0 0 14px}
+.card p{margin:.4em 0}
+.card ol,.card ul{margin:.4em 0;padding-left:1.3em}
+.card li{margin:.3em 0}
+.note{color:var(--dim);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+kbd{font:500 13px var(--mono);border:1px solid var(--line);background:var(--raised);border-radius:6px;padding:1px 7px}
+.faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.face.small img{max-width:150px}
+.face{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.face img{width:100%;height:auto;border-radius:50%;aspect-ratio:1;max-width:220px;align-self:center}
+.face figcaption{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.face figcaption b{font-size:16px}
+.face figcaption span{color:var(--dim)}
+.faces.small .face,.face.small{padding:8px}
+.faces.small{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.face.small figcaption{text-align:center}
+.face.small figcaption b{font-size:14px;font-weight:500}
+.tip{border:1px solid #5a3018;background:#22150e;color:#ffb28f;border-radius:12px;padding:12px 14px;margin:14px 0}
+@media (max-width:700px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top"><h1>Биб</h1><a href="index.html">← Панель</a></div>
+<p class="lead">Короткое руководство: как с ним обращаться, как кормить и играть, и что значат его лица. Всё это он умеет сам, приложение и панель нужны только для настроек и обновлений.</p>
+<nav>
+  <a href="#basics">Кнопки и жесты</a>
+  <a href="#feed">Покормить</a>
+  <a href="#play">Поиграть</a>
+  <a href="#faces">Лица</a>
+  <a href="#little">Мелочи</a>
+  <a href="#help">Если не получается</a>
+</nav>
+
+<h2 id="basics">Кнопки и жесты</h2>
+<div class="two">
+  <div class="card"><b>Свайпы на его лице</b>
+    <ul>
+      <li><b>вверх</b> — меню приложений;</li>
+      <li><b>вниз</b> — настройки (яркость, звук, сон, фонарик);</li>
+      <li><b>вправо</b> — уведомления;</li>
+      <li><b>влево</b> — страница «Биб»: его нужды, «Кормить» и «Играть».</li>
+    </ul>
+    <p class="note">Свайп — быстрый щелчок пальцем. Медленное поглаживание — это уже гладить.</p>
+  </div>
+  <div class="card"><b>Кнопки сбоку</b>
+    <ul>
+      <li><b>верхняя</b> — открыть меню;</li>
+      <li><b>нижняя</b> — «знакомиться» на лице (он решает, как к тебе относится), в приложении — назад.</li>
+    </ul>
+    <p><b>Положи экраном вниз</b> — экран погаснет и он уснёт. Перевернёшь обратно — проснётся.</p>
+  </div>
+</div>
+<div class="card"><b>Что он чувствует</b>
+  <p>На странице «Биб» пять шкал: <b>Еда</b>, <b>Энергия</b>, <b>Веселье</b>, <b>Внимание</b> и <b>Прогулки</b>. Они сами падают со временем (за день с нуля) и растут, когда о нём заботятся: кормят, играют, гладят, ходят с ним, дают выспаться. От них зависят его лица.</p>
+</div>
+
+<h2 id="feed">Как покормить</h2>
+<div class="card">
+  <ol>
+    <li>Смахни влево на его лице, открой страницу «Биб» и нажми <b>«Кормить»</b>.</li>
+    <li>Внизу экрана появятся <b>три угощения</b> из десяти (печенье, яблоко, сыр, морковь, пончик, клубника, банан, пицца, конфета, арбуз). Нажми на одно: остальные упадут, а выбранное подплывёт к краю.</li>
+    <li><b>Перетащи его на лицо</b> и отпусти. Можно и сразу перетащить, не выбирая сначала.</li>
+    <li>Три куска — одно кормление. После каждого куска появляются три новых, но без того, что он только что съел.</li>
+  </ol>
+  <p><b>Голодный.</b> Когда «Еда» ниже 30%, он не ждёт: язык выстреливает и хватает еду, как у геккона. Из твоих пальцев тоже: иногда сразу, иногда посмотрит пару секунд, а иногда вежливо ждёт, пока ты поднесёшь. Совсем голодный (ниже 10%) выбирает еду сам.</p>
+  <p><b>Сытый.</b> Когда «Еда» выше 85%, он отворачивается и мотает головой, а еда падает с экрана. Тогда «Кормить» становится серой, пока еда не опустится ниже 70% (через несколько часов).</p>
+</div>
+
+<h2 id="play">Как поиграть</h2>
+<div class="card">
+  <p>Нажми <b>«Играть»</b> на странице «Биб» — внизу появятся три игрушки. Нажми одну. Пять удачных ловов — одна игра. Если ничего не делать 10 секунд, игра закончится.</p>
+  <div class="two">
+    <div><b>Мячик.</b> Щёлкни им в сторону лица или наклони брелок, чтобы мяч скатился. Биб бьёт его головой. Он сам тоже подталкивает мяч, но считаются только те, что отправил ты.</div>
+    <div><b>Красная точка.</b> Води пальцем: точка идёт за пальцем, а Биб следит глазами. Останови точку: он прыгнет на неё языком.</div>
+    <div><b>Пузыри.</b> Поднимаются снизу. Нажимай на пузыри, чтобы они лопались. Иногда он лопает их сам, но это не в счёт.</div>
+    <div><b>Настроение игры.</b> Скучный не ждёт и сам хватает игрушку. Если веселья уже много, он быстро наиграется. Если энергии почти нет, он откажется, а «Играть» станет серой, пока он не выспится.</div>
+  </div>
+</div>
+
+<h2 id="faces">Что значат лица</h2>
+<p class="lead">Под каждым лицом написано, как его получить. Подсказка: гладить его приятно, а тыкать пальцем — нет.</p>
+<!--FACES-->
+
+<h2 id="little">Мелочи</h2>
+<div class="faces"><!--EXTRA--></div>
+<h3>Он сам выбирает, что показать</h3>
+<p class="note">Если ничего особенного не происходит, он по настроению дня показывает одно из этих лиц и меняет их каждые несколько минут. Выбрать конкретное нельзя: добрый день и забота дают весёлые, заброшенность даёт хмурые.</p>
+<div class="faces small"><!--EVERYDAY--></div>
+<h3>Очень редко</h3>
+<p class="note">Примерно раз в месяц он на двадцать минут получает одну из этих карточек: просто так, без причины.</p>
+<div class="faces small"><!--RARE--></div>
+
+<h2 id="help">Если не получается</h2>
+<div class="card">
+  <ul>
+    <li><b>«Кормить» серая.</b> Он только что отказался от еды. Подожди несколько часов, пока еда упадёт ниже 70%.</li>
+    <li><b>«Играть» серая.</b> Он слишком устал. Пусть выспится: кнопка вернётся, когда энергия выше 35%.</li>
+    <li><b>Экран тёмный.</b> Он спит (положил экраном вниз) или экран выключился от бездействия. Нажми любую кнопку или возьми его в руки.</li>
+    <li><b>Он злится на тебя.</b> Перестань тыкать, поглаживай: через минуту успокоится.</li>
+    <li><b>Он зелёный и ему плохо.</b> Ты его растрясла(-ёл). Сотри лужицу тапом и подожди минуту.</li>
+    <li><b>Он икает.</b> Испугай: тапни по лицу или хлопни рядом.</li>
+  </ul>
+</div>
+<p class="note">Обновление прошивки, имя брелка, погода и списки — в <a href="index.html">панели</a>.</p>
+</div>
+</body>
+</html>

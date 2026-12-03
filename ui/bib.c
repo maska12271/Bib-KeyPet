@@ -169,6 +169,8 @@ static struct {
     float untouched, dream_k;           /* nothing has happened this long; the daydream fading in (0..1) */
     bool dream;
     lv_obj_t *drool, *dream_bub[3];
+    lv_draw_buf_t *drool_b[3]; /* the drop as it swells: small, middle, full */
+    int drool_shown;
     float drool_t;
     int heaves;     /* gagging after a shaking: heaves to go (HEAVE_S each, once the shaking stops) */
     float heave_t;
@@ -732,6 +734,7 @@ void bib_imu(float ax, float ay, float az, float dt)
     float k = fminf(1, dt * 5);
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
     if (s.imu.energy > 0.35f && !pw.locked) pw.idle = 0; /* handled, not just carried */
+    if (s.imu.energy > 0.35f) s.untouched = 0;           /* and then he is not daydreaming either */
     float k2 = fminf(1, dt * 0.7f);
     if (pw.ref[0] == 0 && pw.ref[1] == 0 && pw.ref[2] == 0) memcpy(pw.ref, pw.lp, sizeof pw.ref);
     pw.ref[0] += (pw.lp[0] - pw.ref[0]) * k2, pw.ref[1] += (pw.lp[1] - pw.ref[1]) * k2, pw.ref[2] += (pw.lp[2] - pw.ref[2]) * k2;
@@ -767,7 +770,7 @@ void bib_imu(float ax, float ay, float az, float dt)
         }
         else react(BIB_DIZZY, 3.0f, "dizzy");
     }
-    if (ev & IMU_STEP) pet_event(&s.pet, PET_STEP);
+    if (ev & IMU_STEP) pet_event(&s.pet, PET_STEP), s.untouched = 0; /* a walk is no time to daydream */
 }
 
 void bib_get_info(bib_info_t *o)
@@ -930,12 +933,15 @@ static void effects(int fx, float dt)
         if (s.t - s.last_voice > 1) say(VOICE_CENSOR);
     }
     if (fx == FX_DROOL) { /* a drop swells at the corner of the mouth he hasn't got, lets go and falls */
-        float t = s.drool_t = fmodf(s.drool_t + dt, 2.8f), x = SCR / 2 + 34 + s.lunge_x.x, y = SCR / 2 + 84 + s.lunge_y.x, h = 10;
-        if (t < 1.5f) h = 10 + 22 * t / 1.5f;
-        else y += 0.5f * 1400 * (t - 1.5f) * (t - 1.5f), h = 32;
-        lv_obj_set_flag(s.drool, LV_OBJ_FLAG_HIDDEN, t > 2.1f);
-        lv_obj_set_size(s.drool, 17, (int32_t)h);
-        lv_obj_set_pos(s.drool, (int32_t)x - 8, (int32_t)y);
+        static const int sz[3][2] = {{14, 20}, {20, 28}, {26, 36}}; /* width, height of the three stages */
+        float t = s.drool_t = fmodf(s.drool_t + dt, 3.2f), x = SCR / 2 + s.lunge_x.x, y = SCR / 2 + 56 + s.lunge_y.x;
+        int stage = t < 0.8f ? 0 : t < 1.6f ? 1 : 2;
+        if (t >= 2.0f) y += 0.5f * 1400 * (t - 2.0f) * (t - 2.0f); /* it lets go and falls */
+        else if (stage == 2) y += 4 * sinf((t - 1.6f) * 14); /* trembling before it goes */
+        bool quiet = feed.mode != FEED_OFF || play_busy(); /* food or a toy on the glass: nothing to drool over */
+        lv_obj_set_flag(s.drool, LV_OBJ_FLAG_HIDDEN, quiet || t > 2.8f);
+        if (stage != s.drool_shown) s.drool_shown = stage, lv_image_set_src(s.drool, s.drool_b[stage]);
+        lv_obj_set_pos(s.drool, (int32_t)x - sz[stage][0] / 2, (int32_t)y);
     } else lv_obj_add_flag(s.drool, LV_OBJ_FLAG_HIDDEN);
     if (fx == FX_RAIN && s.spawn_t <= 0 && (p = free_part(drops, N_DROPS))) {
         float cx = lv_obj_get_x(s.rain_cloud);
@@ -1492,6 +1498,7 @@ static void touch_cb(lv_event_t *e)
 void bib_create(lv_obj_t *parent)
 {
     lv_obj_set_style_bg_color(parent, lv_color_black(), 0);
+    lv_obj_remove_flag(parent, LV_OBJ_FLAG_SCROLLABLE); /* toys and food come in from beyond the glass: no scrollbars, and nothing to drag the page about */
 
     /* the face is drawn in the screen's own byte order (the board's panel takes RGB565 swapped): LVGL then copies it
        to the frame as it is, without a pass swapping every pixel */
@@ -1562,11 +1569,14 @@ void bib_create(lv_obj_t *parent)
     }
     play_create(parent);
     puke_create(parent);
-    s.drool = lv_obj_create(parent);
-    lv_obj_remove_style_all(s.drool);
-    lv_obj_set_style_radius(s.drool, 9, 0);
-    lv_obj_set_style_bg_opa(s.drool, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s.drool, lv_color_hex(0xBFE6FF), 0);
+    static const int tear[3][2] = {{14, 20}, {20, 28}, {26, 36}};
+    for (int i = 0; i < 3; i++) { /* the drool: a teardrop in three sizes, drawn once */
+        s.drool_b[i] = lv_draw_buf_create(tear[i][0], tear[i][1], LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(s.drool_b[i]);
+        doodle_splash(SPLASH_TEAR, (uint32_t *)s.drool_b[i]->data, tear[i][0], tear[i][1]);
+    }
+    s.drool = lv_image_create(parent);
+    lv_image_set_src(s.drool, s.drool_b[0]);
     lv_obj_add_flag(s.drool, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < 3; i++) { /* the daydream's thought bubbles: 14, 22, 32 px */
         lv_obj_t *b = s.dream_bub[i] = lv_obj_create(parent);

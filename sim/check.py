@@ -323,6 +323,8 @@ ok &= check("...and gets over it in about a minute", st["mood"] != "nauseous", s
 _, a = run("", 5.0)
 _, st = run("", 13.0)
 ok &= check("daydream: left alone ~12 s his eyes drift off (not before)", a["dream"] == "0" and st["dream"] == "1", (a["dream"], st["dream"]))
+_, st = run("0.2:W0.6", 25.0)
+ok &= check("daydream: not while he is carried on a walk", st["dream"] == "0", st)
 _, st = run("0.5:g 2:d233,233 2.05:u", 2.2)
 ok &= check("daydream: a touch snaps him out of it (and is no poke)", st["dream"] == "0" and st["reaction"] == "daydream", st)
 _, st = run("0.3:h", 1.0)
@@ -338,6 +340,19 @@ ok &= check("hiccups: they come on by themselves now and then (hic_per_h)", st["
 _, a = run("0.2:T8", 1.0)
 _, st = run("0.2:T10", 1.0)
 ok &= check("hungry: food under 35% he looks hungry and drools, before he gets hangry", a["mood"] != "hungry" and st["mood"] == "hungry" and st["why"] == "4.1", (a["mood"], st["mood"], st["why"]))
+def drop_px(name): # the drool's sky-blue body just under the middle of his face (the saved colour picture of that run)
+    rgb = Image.open(os.path.join(tmp, name + ".png")).convert("RGB")
+    return sum(1 for x in range(213, 254) for y in range(270, 345)
+               if abs(rgb.getpixel((x, y))[0] - 143) < 24 and abs(rgb.getpixel((x, y))[1] - 211) < 24 and rgb.getpixel((x, y))[2] > 230)
+run("0.2:T10", 1.9, name="drool")
+run("0.2:T10 0.3:Gg 0.6:Gc0", 1.9, name="drool_play")
+ok &= check("hungry: the drool is a blue drop under his face (not a white line), and none while a toy is out",
+            drop_px("drool") > 20 and drop_px("drool_play") == 0, (drop_px("drool"), drop_px("drool_play")))
+# toys and food come in from beyond the glass: they must not make the page scrollable (a pale scrollbar down the right edge, another along the bottom)
+def edge_px(img): return max(img.getpixel((x, y)) for y in (200, 233, 266) for x in range(452, 466) if (x - 232.5) ** 2 + (y - 232.5) ** 2 < 226 ** 2)
+for what, ev in (("play", "0.2:T8 0.3:Gg"), ("feed", "0.2:T8 0.3:Fg"), ("a ball tossed about", "0.2:T8 0.3:Gg 0.6:Gc0 2:a0.9,0.3,0.2")):
+    img, _ = run(ev, 2.0)
+    ok &= check(f"no scrollbar line down the right edge while the toys come in ({what})", edge_px(img) < 20, edge_px(img))
 shaken = "0.3:S 1.9:S 2.5:S 4.1:S 4.7:S 6.3:S" # three shakes like the web page's button, 1.6 s each
 times = {t: run(shaken, t)[1]["puke"] for t in (8.5, 9.6, 10.2, 18.5)}
 ok &= check("gag: once the shaking stops he heaves, then a spurt of drops splats into a puddle that fades",

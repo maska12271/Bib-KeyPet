@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Биб — руководство</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* made by tools/guide.py from tools/guide.src.html: the panel's look, a long page of cards */
+:root{--bg:#09090a;--panel:#131315;--raised:#1b1b1e;--line:#29292d;--text:#efede8;--dim:#99968e;--acc:#ff5a1f;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;--sans:"IBM Plex Sans",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.55 var(--sans)}
+a{color:var(--acc)}
+.wrap{max-width:980px;margin:0 auto;padding:24px 20px 80px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.top h1{font:600 30px/1.1 var(--mono);margin:0;letter-spacing:-.5px}
+.top a{font:500 13px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.lead{color:var(--dim);max-width:62ch;margin:6px 0 20px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px}
+nav a{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 14px;text-decoration:none;color:var(--text);font-size:14px}
+nav a:hover{border-color:var(--acc)}
+h2{font:600 12px/1 var(--mono);margin:40px 0 14px;color:var(--acc);text-transform:uppercase;letter-spacing:.12em}
+h3{font:600 18px/1.3 var(--sans);margin:26px 0 12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:0 0 14px}
+.card p{margin:.4em 0}
+.card ol,.card ul{margin:.4em 0;padding-left:1.3em}
+.card li{margin:.3em 0}
+.note{color:var(--dim);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+kbd{font:500 13px var(--mono);border:1px solid var(--line);background:var(--raised);border-radius:6px;padding:1px 7px}
+.faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.face.small img{max-width:150px}
+.face{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.face img{width:100%;height:auto;border-radius:50%;aspect-ratio:1;max-width:220px;align-self:center}
+.face figcaption{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.face figcaption b{font-size:16px}
+.face figcaption span{color:var(--dim)}
+.faces.small .face,.face.small{padding:8px}
+.faces.small{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.face.small figcaption{text-align:center}
+.face.small figcaption b{font-size:14px;font-weight:500}
+.tip{border:1px solid #5a3018;background:#22150e;color:#ffb28f;border-radius:12px;padding:12px 14px;margin:14px 0}
+@media (max-width:700px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top"><h1>Биб</h1><a href="index.html">← Панель</a></div>
+<p class="lead">Короткое руководство: как с ним обращаться, как кормить и играть, и что значат его лица. Всё это он умеет сам, приложение и панель нужны только для настроек и обновлений.</p>
+<nav>
+  <a href="#basics">Кнопки и жесты</a>
+  <a href="#feed">Покормить</a>
+  <a href="#play">Поиграть</a>
+  <a href="#faces">Лица</a>
+  <a href="#little">Мелочи</a>
+  <a href="#help">Если не получается</a>
+</nav>
+
+<h2 id="basics">Кнопки и жесты</h2>
+<div class="two">
+  <div class="card"><b>Свайпы на его лице</b>
+    <ul>
+      <li><b>вверх</b> — меню приложений;</li>
+      <li><b>вниз</b> — настройки (яркость, звук, сон, фонарик);</li>
+      <li><b>вправо</b> — уведомления;</li>
+      <li><b>влево</b> — страница «Биб»: его нужды, «Кормить» и «Играть».</li>
+    </ul>
+    <p class="note">Свайп — быстрый щелчок пальцем. Медленное поглаживание — это уже гладить.</p>
+  </div>
+  <div class="card"><b>Кнопки сбоку</b>
+    <ul>
+      <li><b>верхняя</b> — открыть меню;</li>
+      <li><b>нижняя</b> — «знакомиться» на лице (он решает, как к тебе относится), в приложении — назад.</li>
+    </ul>
+    <p><b>Положи экраном вниз</b> — экран погаснет и он уснёт. Перевернёшь обратно — проснётся.</p>
+  </div>
+</div>
+<div class="card"><b>Что он чувствует</b>
+  <p>На странице «Биб» пять шкал: <b>Еда</b>, <b>Энергия</b>, <b>Веселье</b>, <b>Внимание</b> и <b>Прогулки</b>. Они сами падают со временем (за день с нуля) и растут, когда о нём заботятся: кормят, играют, гладят, ходят с ним, дают выспаться. От них зависят его лица.</p>
+</div>
+
+<h2 id="feed">Как покормить</h2>
+<div class="card">
+  <ol>
+    <li>Смахни влево на его лице, открой страницу «Биб» и нажми <b>«Кормить»</b>.</li>
+    <li>Внизу экрана появятся <b>три угощения</b> из десяти (печенье, яблоко, сыр, морковь, пончик, клубника, банан, пицца, конфета, арбуз). Нажми на одно: остальные упадут, а выбранное подплывёт к краю.</li>
+    <li><b>Перетащи его на лицо</b> и отпусти. Можно и сразу перетащить, не выбирая сначала.</li>
+    <li>Три куска — одно кормление. После каждого куска появляются три новых, но без того, что он только что съел.</li>
+  </ol>
+  <p><b>Голодный.</b> Когда «Еда» ниже 30%, он не ждёт: язык выстреливает и хватает еду, как у геккона. Из твоих пальцев тоже: иногда сразу, иногда посмотрит пару секунд, а иногда вежливо ждёт, пока ты поднесёшь. Совсем голодный (ниже 10%) выбирает еду сам.</p>
+  <p><b>Сытый.</b> Когда «Еда» выше 85%, он отворачивается и мотает головой, а еда падает с экрана. Тогда «Кормить» становится серой, пока еда не опустится ниже 70% (через несколько часов).</p>
+</div>
+
+<h2 id="play">Как поиграть</h2>
+<div class="card">
+  <p>Нажми <b>«Играть»</b> на странице «Биб» — внизу появятся три игрушки. Нажми одну. Пять удачных ловов — одна игра. Если ничего не делать 10 секунд, игра закончится.</p>
+  <div class="two">
+    <div><b>Мячик.</b> Щёлкни им в сторону лица или наклони брелок, чтобы мяч скатился. Биб бьёт его головой. Он сам тоже подталкивает мяч, но считаются только те, что отправил ты.</div>
+    <div><b>Красная точка.</b> Води пальцем: точка идёт за пальцем, а Биб следит глазами. Останови точку: он прыгнет на неё языком.</div>
+    <div><b>Пузыри.</b> Поднимаются снизу. Нажимай на пузыри, чтобы они лопались. Иногда он лопает их сам, но это не в счёт.</div>
+    <div><b>Настроение игры.</b> Скучный не ждёт и сам хватает игрушку. Если веселья уже много, он быстро наиграется. Если энергии почти нет, он откажется, а «Играть» станет серой, пока он не выспится.</div>
+  </div>
+</div>
+
+<h2 id="faces">Что значат лица</h2>
+<p class="lead">Под каждым лицом написано, как его получить. Подсказка: гладить его приятно, а тыкать пальцем — нет.</p>
+<h3>Тронул</h3><div class="faces"><figure class="face"><img src="guide/ouch.png" width="220" height="220" alt="Ай!" loading="lazy"><figcaption><b>Ай!</b><span>Быстро тапни по лицу один раз или подуй на него.</span></figcaption></figure><figure class="face"><img src="guide/angry.png" width="220" height="220" alt="Злость" loading="lazy"><figcaption><b>Злость</b><span>Быстро тапни три раза. Продолжишь — он станет бешеным, красным, а потом заругается: «%$#@!».</span></figcaption></figure><figure class="face"><img src="guide/furious.png" width="220" height="220" alt="Бешенство" loading="lazy"><figcaption><b>Бешенство</b><span>Продолжай тыкать после злости.</span></figcaption></figure><figure class="face"><img src="guide/rage.png" width="220" height="220" alt="Ярость" loading="lazy"><figcaption><b>Ярость</b><span>Тыкай ещё: глаза красные, он дрожит.</span></figcaption></figure><figure class="face"><img src="guide/swearing.png" width="220" height="220" alt="Ругается" loading="lazy"><figcaption><b>Ругается</b><span>Самая верхняя ступень: слышен цензурный писк. Через минуту без тычков он успокоится.</span></figcaption></figure><figure class="face"><img src="guide/happy.png" width="220" height="220" alt="Радость" loading="lazy"><figcaption><b>Радость</b><span>Медленно поглаживай лицо пальцем. Он мурлычет.</span></figcaption></figure><figure class="face"><img src="guide/love.png" width="220" height="220" alt="Влюблён" loading="lazy"><figcaption><b>Влюблён</b><span>Гладь 3–4 секунды: сердечки в глазах и румянец.</span></figcaption></figure><figure class="face"><img src="guide/curious.png" width="220" height="220" alt="Любопытство → решает, как к тебе относится" loading="lazy"><figcaption><b>Любопытство → решает, как к тебе относится</b><span>Нажми нижнюю кнопку на лице. Он сначала любопытный, а потом (по настроению) влюбляется, смущается, подозревает или сердится.</span></figcaption></figure></div><h3>Подвигал</h3><div class="faces"><figure class="face"><img src="guide/dizzy.png" width="220" height="220" alt="Кружится голова" loading="lazy"><figcaption><b>Кружится голова</b><span>Встряхни один-два раза.</span></figcaption></figure><figure class="face"><img src="guide/nauseous_gag.png" width="220" height="220" alt="Тошнит" loading="lazy"><figcaption><b>Тошнит</b><span>Встряхни три раза подряд в течение минуты: он позеленеет, трижды дёрнется, рыгнёт и… получится лужица. Тапни по ней — сотрётся. Потом ещё минуту ему не по себе.</span></figcaption></figure><figure class="face"><img src="guide/puzzled.png" width="220" height="220" alt="Озадачен" loading="lazy"><figcaption><b>Озадачен</b><span>Переверни его вверх ногами.</span></figcaption></figure><figure class="face"><img src="guide/asleep.png" width="220" height="220" alt="Спит" loading="lazy"><figcaption><b>Спит</b><span>Положи экраном вниз: через секунду экран гаснет. Перевернул обратно — просыпается.</span></figcaption></figure><figure class="face"><img src="guide/surprised.png" width="220" height="220" alt="Удивлён" loading="lazy"><figcaption><b>Удивлён</b><span>Разбуди его, а потом он ещё посидит сонным минут пятнадцать.</span></figcaption></figure><figure class="face"><img src="guide/indignant.png" width="220" height="220" alt="Возмущён" loading="lazy"><figcaption><b>Возмущён</b><span>Разбуди его второй раз за 15 минут.</span></figcaption></figure><figure class="face"><img src="guide/shocked.png" width="220" height="220" alt="Шок" loading="lazy"><figcaption><b>Шок</b><span>Уронить или очень громкий хлопок рядом.</span></figcaption></figure><figure class="face"><img src="guide/afraid.png" width="220" height="220" alt="Страх" loading="lazy"><figcaption><b>Страх</b><span>Громкий звук рядом. Он пугливый ещё полминуты.</span></figcaption></figure></div><h3>Кормить и играть</h3><div class="faces"><figure class="face"><img src="guide/hungry.png" width="220" height="220" alt="Голоден" loading="lazy"><figcaption><b>Голоден</b><span>Ему хочется есть, когда «Еда» ниже 35%: умоляющие глаза и слюнка. Покорми его.</span></figcaption></figure><figure class="face"><img src="guide/content.png" width="220" height="220" alt="Сыт и доволен" loading="lazy"><figcaption><b>Сыт и доволен</b><span>Ем: три куска — это одно кормление. См. «Как покормить» выше.</span></figcaption></figure><figure class="face"><img src="guide/refuse.png" width="220" height="220" alt="Не хочет есть" loading="lazy"><figcaption><b>Не хочет есть</b><span>Он сытый (еда выше 85%): отворачивается, мотает головой, а еда падает с экрана.</span></figcaption></figure><figure class="face"><img src="guide/happy_play.png" width="220" height="220" alt="Играет" loading="lazy"><figcaption><b>Играет</b><span>На странице «Биб» нажми «Играть» и выбери игрушку.</span></figcaption></figure><figure class="face"><img src="guide/bored.png" width="220" height="220" alt="Наигрался" loading="lazy"><figcaption><b>Наигрался</b><span>Если веселья уже под завязку, он быстро теряет интерес к игрушке.</span></figcaption></figure><figure class="face"><img src="guide/no.png" width="220" height="220" alt="Нет сил играть" loading="lazy"><figcaption><b>Нет сил играть</b><span>Энергия почти кончилась: он мотает головой, а «Играть» серая, пока он не выспится.</span></figcaption></figure></div><h3>Время и забота</h3><div class="faces"><figure class="face"><img src="guide/love_back.png" width="220" height="220" alt="Рад, что вернулись" loading="lazy"><figcaption><b>Рад, что вернулись</b><span>Появись после нескольких часов, когда он ещё не скучал. Он обрадуется.</span></figcaption></figure><figure class="face"><img src="guide/hurt.png" width="220" height="220" alt="Обиделся" loading="lazy"><figcaption><b>Обиделся</b><span>Оставь его на много часов (10+) и потрогай — обидится. Поглаживание помирит.</span></figcaption></figure><figure class="face"><img src="guide/gloomy.png" width="220" height="220" alt="Мрачный, одинокий, скучает" loading="lazy"><figcaption><b>Мрачный, одинокий, скучает</b><span>Не трогай его два-пять дней: лица сменяют друг друга. Поиграй с ним и покорми.</span></figcaption></figure><figure class="face"><img src="guide/sleepy.png" width="220" height="220" alt="Сонный" loading="lazy"><figcaption><b>Сонный</b><span>После пробуждения, а также ночью, если мало энергии.</span></figcaption></figure><figure class="face"><img src="guide/comfy.png" width="220" height="220" alt="Уют" loading="lazy"><figcaption><b>Уют</b><span>Минуту на зарядке.</span></figcaption></figure><figure class="face"><img src="guide/curious_walk.png" width="220" height="220" alt="Гуляет" loading="lazy"><figcaption><b>Гуляет</b><span>Ходи с ним 15 секунд и больше: любопытный или удивлённый.</span></figcaption></figure><figure class="face"><img src="guide/nervous.png" width="220" height="220" alt="Нервничает, устал, заболел" loading="lazy"><figcaption><b>Нервничает, устал, заболел</b><span>Батарея ниже 20% — нервничает, ниже 10% — устал, ниже 4% — заболел. Поставь на зарядку.</span></figcaption></figure></div><h3>Телефон</h3><div class="faces"><figure class="face"><img src="guide/dismayed.png" width="220" height="220" alt="Растерян" loading="lazy"><figcaption><b>Растерян</b><span>Три и больше уведомлений за 10 секунд.</span></figcaption></figure><figure class="face"><img src="guide/yes.png" width="220" height="220" alt="Да" loading="lazy"><figcaption><b>Да</b><span>Ответил на звонок на Бибе, или ты выиграла в игре.</span></figcaption></figure><figure class="face"><img src="guide/no.png" width="220" height="220" alt="Нет" loading="lazy"><figcaption><b>Нет</b><span>Отклонил звонок.</span></figcaption></figure></div>
+
+<h2 id="little">Мелочи</h2>
+<div class="faces"><figure class="face"><img src="guide/dream.png" width="220" height="220" alt="Мечтает" loading="lazy"><figcaption><b>Мечтает</b><span>Если с ним ничего не происходит секунд 12, глаза уплывают вверх и появляются пузыри мыслей. Прикоснись — очнётся.</span></figcaption></figure><figure class="face"><img src="guide/hic.png" width="220" height="220" alt="Икает" loading="lazy"><figcaption><b>Икает</b><span>Бывает сам, редко. Лицо подпрыгивает с «ик». Испугай его: тапни по лицу, хлопни или урони. Или подожди минуту.</span></figcaption></figure></div>
+<h3>Он сам выбирает, что показать</h3>
+<p class="note">Если ничего особенного не происходит, он по настроению дня показывает одно из этих лиц и меняет их каждые несколько минут. Выбрать конкретное нельзя: добрый день и забота дают весёлые, заброшенность даёт хмурые.</p>
+<div class="faces small"><figure class="face small"><img src="guide/e_neutral.png" width="220" height="220" alt="спокойный" loading="lazy"><figcaption><b>спокойный</b></figcaption></figure><figure class="face small"><img src="guide/e_skeptical.png" width="220" height="220" alt="скептичный" loading="lazy"><figcaption><b>скептичный</b></figcaption></figure><figure class="face small"><img src="guide/e_cheeky.png" width="220" height="220" alt="дерзкий" loading="lazy"><figcaption><b>дерзкий</b></figcaption></figure><figure class="face small"><img src="guide/e_amazed.png" width="220" height="220" alt="изумлён" loading="lazy"><figcaption><b>изумлён</b></figcaption></figure><figure class="face small"><img src="guide/e_smug.png" width="220" height="220" alt="самодовольный" loading="lazy"><figcaption><b>самодовольный</b></figcaption></figure><figure class="face small"><img src="guide/e_cynical.png" width="220" height="220" alt="циничный" loading="lazy"><figcaption><b>циничный</b></figcaption></figure><figure class="face small"><img src="guide/e_suspicious.png" width="220" height="220" alt="подозрительный" loading="lazy"><figcaption><b>подозрительный</b></figcaption></figure><figure class="face small"><img src="guide/e_despondent.png" width="220" height="220" alt="унылый" loading="lazy"><figcaption><b>унылый</b></figcaption></figure><figure class="face small"><img src="guide/e_shy.png" width="220" height="220" alt="застенчивый" loading="lazy"><figcaption><b>застенчивый</b></figcaption></figure><figure class="face small"><img src="guide/e_sad.png" width="220" height="220" alt="грустит" loading="lazy"><figcaption><b>грустит</b></figcaption></figure></div>
+<h3>Очень редко</h3>
+<p class="note">Примерно раз в месяц он на двадцать минут получает одну из этих карточек: просто так, без причины.</p>
+<div class="faces small"><figure class="face small"><img src="guide/e_stoned.png" width="220" height="220" alt="Накуренный" loading="lazy"><figcaption><b>Накуренный</b></figcaption></figure><figure class="face small"><img src="guide/e_pinkeye.png" width="220" height="220" alt="Конъюнктивит" loading="lazy"><figcaption><b>Конъюнктивит</b></figcaption></figure></div>
+
+<h2 id="help">Если не получается</h2>
+<div class="card">
+  <ul>
+    <li><b>«Кормить» серая.</b> Он только что отказался от еды. Подожди несколько часов, пока еда упадёт ниже 70%.</li>
+    <li><b>«Играть» серая.</b> Он слишком устал. Пусть выспится: кнопка вернётся, когда энергия выше 35%.</li>
+    <li><b>Экран тёмный.</b> Он спит (положил экраном вниз) или экран выключился от бездействия. Нажми любую кнопку или возьми его в руки.</li>
+    <li><b>Он злится на тебя.</b> Перестань тыкать, поглаживай: через минуту успокоится.</li>
+    <li><b>Он зелёный и ему плохо.</b> Ты его растрясла(-ёл). Сотри лужицу тапом и подожди минуту.</li>
+    <li><b>Он икает.</b> Испугай: тапни по лицу или хлопни рядом.</li>
+  </ul>
+</div>
+<p class="note">Обновление прошивки, имя брелка, погода и списки — в <a href="index.html">панели</a>.</p>
+</div>
+</body>
+</html>

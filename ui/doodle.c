@@ -510,15 +510,24 @@ void doodle_splash(int kind, uint32_t *px, int w, int h)
             uint32_t *p = &px[y * w + x];
             float u = (x + 0.5f - w / 2.0f) / r, v = (y + 0.5f - h / 2.0f) / r, d;
             if (kind == SPLASH_DROP) d = hypotf(u, v) - .92f; /* a round blob */
-            else { /* a flat puddle: blobs melted into one, a lobe or two at the edge */
+            else if (kind == SPLASH_TEAR) { /* a round bulb below, drawn out to a point above */
+                static const float tip[] = {-.5f, .1f, .5f, .1f, 0, -.96f};
+                d = smin(circle(u, v, 0, .42f, .54f), poly(u, v, tip, 3) - .06f, .3f);
+            } else { /* a flat puddle: blobs melted into one, a lobe or two at the edge */
                 float k = (float)w / h;
                 d = smin(ellipse(u, v - .12f, k * .78f, .62f), smin(circle(u, v, -k * .62f, .28f, .3f), circle(u, v, k * .58f, .22f, .34f), .2f), .3f);
                 d = smin(d, circle(u, v, k * .2f, .55f, .3f), .25f);
             }
             float in = clamp01(0.5f - d * r);
-            PAINT(0xFF4E9A2Au, d);                                   /* a darker rim, as drawn with a marker */
-            PAINT(0xFF8BD448u, d + .12f);                            /* bright lime: a cartoon, not the real thing */
-            if (kind == SPLASH_DROP) PAINT_IN(0xFFE6FFC8u, tilted(u, v, -.34f, -.36f, .2f, .12f, -.6f), in);
+            if (kind != SPLASH_TEAR) {
+                PAINT(0xFF4E9A2Au, d);                               /* a darker rim, as drawn with a marker */
+                PAINT(0xFF8BD448u, d + .12f);                        /* bright lime: a cartoon, not the real thing */
+            }
+            if (kind == SPLASH_TEAR) {
+                PAINT(0xFF3F86C8u, d);                                  /* a blue rim and a sky blue body: water, not a white line */
+                PAINT(0xFF8FD3FFu, d + .16f);
+                PAINT_IN(0xFFFFFFFFu, tilted(u, v, -.2f, .36f, .09f, .17f, .35f), in);
+            } else if (kind == SPLASH_DROP) PAINT_IN(0xFFE6FFC8u, tilted(u, v, -.34f, -.36f, .2f, .12f, -.6f), in);
             else {
                 float k = (float)w / h;
                 PAINT_IN(0xFFE6FFC8u, tilted(u, v, -k * .32f, -.18f, k * .2f, .09f, -.05f), in);  /* shine */
