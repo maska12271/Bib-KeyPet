@@ -11,7 +11,13 @@
                  p<id>          side button (0 PWR, 1 BOOT)
                  n<name>        pin a mood by name, e.g. nrage (A turns the automatic mood back on)
                  T<hours>       jump the wall clock (the run starts at 2026-10-10 12:00 UTC)
-                 F / G          feed / play
+                 F / G          feed at once / play (Fg: «Кормить», three foods to pick; Fc<i> a finger takes food i and lets
+                                go where it was; Y1 drags the chosen one (or food 0 while picking) onto his face, Y0 to
+                                the rim; status feed=<off|pick|on>:<bites>:<food, a+b+c while picking>:<ok|full>)
+                 Gg / Gc<i>     «Играть»: three toys (ball, laser, bubbles); a finger taps toy i; Gt taps the toy in play
+                                (the dot, the highest bubble), Gf flicks the ball at his face; status play=<mode>:<catches>:<ok|no>:
+                                <his own bumps and pops>
+                 h / g          hiccups now / a daydream now (as if left alone for daydream_s); status dream=0|1 hic=0|1
                  o<app>         open an app (clock, care, timer, torch, ball, notify, music, camera)
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
@@ -50,6 +56,7 @@
 #include "friend.h"
 #include "games.h"
 #include "ask.h"
+#include "play.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +68,11 @@
 static uint16_t fb[S * S];
 static uint8_t rgb[S * S * 3];
 static struct { bool down; int x, y; } ptr;
+static struct { bool on; float t, dur, hold; int x0, y0, x1, y1; } drag; /* Y, Fc, G: a finger taking food or a toy somewhere */
+static void finger(int x0, int y0, int x1, int y1, float dur, float hold) /* moves for dur s, lets go after hold s */
+{
+    drag.on = true, drag.t = 0, drag.x0 = x0, drag.y0 = y0, drag.x1 = x1, drag.y1 = y1, drag.dur = dur, drag.hold = hold;
+}
 static float acc[3] = {0, 1, 0}; /* held upright, screen facing you */
 static float boot_hold; /* s until the held bottom key is let go */
 static bool shaking, walking;
@@ -171,7 +183,26 @@ static void run_event(const char *ev)
     }
     else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M' || ev[0] == 'H') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
-    else if (ev[0] == 'F') bib_action(BIB_ACT_FEED);
+    else if (ev[0] == 'F' && ev[1] == 'c') { /* a finger takes food i of the three and lets go there */
+        int tx, ty;
+        if (bib_feed_pos(atoi(ev + 2), &tx, &ty)) finger(tx, ty, tx, ty, 0.6f, 0.8f);
+    }
+    else if (ev[0] == 'F') ev[1] == 'g' ? bib_feed_start() : bib_action(BIB_ACT_FEED); /* Fg: «Кормить» */
+    else if (ev[0] == 'Y') { /* the finger takes the food and drags it onto his face (Y1) or to the rim (Y0) */
+        int tx, ty;
+        if (bib_feed_pos(-1, &tx, &ty) || bib_feed_pos(0, &tx, &ty))
+            finger(tx, ty, ev[1] == '0' ? 80 : S / 2, ev[1] == '0' ? 380 : S / 2, 0.6f, 0.8f);
+    }
+    else if (ev[0] == 'h') bib_hiccups();  /* hiccups now */
+    else if (ev[0] == 'g') bib_daydream(); /* as if nothing had happened for a while */
+    else if (ev[0] == 'G' && ev[1] == 'g') bib_play_start(); /* «Играть» */
+    else if (ev[0] == 'G' && ev[1] && strchr("ctf", ev[1])) { /* a finger on a toy: Gc<i> taps toy i on the picker, Gt taps the
+                                                                 toy in play, Gf flicks the ball at his face */
+        int tx, ty;
+        if (!play_pos(ev[1] == 'c' ? atoi(ev + 2) : -1, &tx, &ty)) return;
+        if (ev[1] == 'f') finger(tx, ty, tx + (S / 2 - tx) / 3, ty + (S / 2 - ty) / 3, 0.08f, 0.08f);
+        else finger(tx, ty, tx, ty, 0, 0.1f);
+    }
     else if (ev[0] == 'G') bib_action(BIB_ACT_PLAY);
     else if (ev[0] == 'R') pet_rare_now(bib_pet(), bib_find_mood(ev + 1));
     else if (ev[0] == 'K' && strchr(ev, '=')) {
@@ -286,6 +317,11 @@ int main(int argc, char **argv)
             run_event(strchr(ev, ':') ? strchr(ev, ':') + 1 : ev);
             ev = strtok_r(NULL, " ", &save);
         }
+        if (drag.on) { /* grabs it, drags it for dur s, lets go at hold s */
+            float k = drag.dur > 0 ? fminf(1, (drag.t += dt) / drag.dur) : (drag.t += dt, 1);
+            ptr.x = (int)(drag.x0 + (drag.x1 - drag.x0) * k), ptr.y = (int)(drag.y0 + (drag.y1 - drag.y0) * k), ptr.down = true;
+            if (drag.t >= drag.hold) drag.on = false, ptr.down = false;
+        }
         float sx = shaking ? 2.5f * sinf(ts * 2 * 3.14159f * 7) : 0;
         float wy = walking ? (walk_g ? walk_g : 0.35f) * sinf(ts * 2 * 3.14159f * 1.8f) : 0; /* along gravity: held upright */
         shell_imu(acc[0] + sx, acc[1] + wy, acc[2], dt > 0 ? dt : 1.0f / fps);
@@ -320,10 +356,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(bib_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping());
     return pclose(ff) ? 1 : 0;
 }

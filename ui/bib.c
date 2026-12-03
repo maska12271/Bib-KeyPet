@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include "doodle.h"
 #include "pet.h"
+#include "play.h"
 #include "voice.h"
 #include <math.h>
 #include <string.h>
@@ -45,7 +46,7 @@ typedef struct {
     uint32_t text_color;
 } mood_def_t;
 
-enum { FX_NONE, FX_SWEAR, FX_RAIN };
+enum { FX_NONE, FX_SWEAR, FX_RAIN, FX_DROOL };
 
 #define S(...) .s = {__VA_ARGS__}
 static const mood_def_t moods[BIB_MOOD_COUNT] = {
@@ -66,7 +67,7 @@ static const mood_def_t moods[BIB_MOOD_COUNT] = {
                          .gy = .1f, .head_roll = .1f, .tint = 0xFFE4E0, .look_amp = .5f, .slow = .75f, .sway_x = .06f, .sway_y = .04f, .blink = .6f},
     [BIB_PINKEYE]     = {"pinkeye", S(.w = 118, .h = 128, .lid = .25f, .tilt = -.1f), .gy = .2f, .lid_asym = .4f, .size_asym = .08f, .tint = 0xFF8C88, .slow = .2f, .blink = 2.5f},
     [BIB_NAUSEOUS]    = {"nauseous", S(.w = 116, .h = 124, .roll = -.06f, .lid = .3f, .tilt = -.2f, .pw = .38f, .ph = .4f), .gy = .2f, .lid_asym = .12f,
-                         .tint = 0xD2F2B4, .slow = .4f, .sway_x = .12f, .sway_y = .08f},
+                         .tint = 0xD2F2B4, .slow = .4f, .sway_x = .12f, .sway_y = .08f}, /* green: shaken till he gags */
     [BIB_SICK]        = {"sick", S(.w = 112, .h = 118, .lid = .38f, .tilt = -.15f, .pw = .36f, .ph = .38f), .gy = .35f, .tint = 0xC6D0DA, .slow = .5f, .tremble = 1, .blink = 1.5f},
     [BIB_TIRED]       = {"tired", S(.w = 120, .h = 120, .lid = .45f, .tilt = -.12f, .pw = .42f, .ph = .44f), .gy = .3f, .look_amp = .6f, .slow = .45f, .blink = 1.8f},
     [BIB_EXHAUSTED]   = {"exhausted", S(.w = 118, .h = 112, .roll = -.06f, .lid = .62f, .tilt = -.15f), .gy = .45f, .head_roll = .12f, .slow = .7f, .sway_y = .05f, .blink = 2},
@@ -83,8 +84,6 @@ static const mood_def_t moods[BIB_MOOD_COUNT] = {
     [BIB_HURT]        = {"hurt", S(.w = 114, .h = 124, .roll = -.12f, .lid = .2f, .tilt = -.32f, .pw = .5f, .ph = .54f, .glint = 1, .wet = 1),
                          .gx = -.3f, .gy = .3f, .head_roll = -.12f, .look_amp = .3f, .slow = .3f, .tremble = .4f},
 
-    [BIB_DISGUSTED]   = {"disgusted", S(.w = 118, .h = 104, .roll = -.1f, .lid = .3f, .tilt = -.1f, .smile = .25f, .pw = .32f, .ph = .34f), .gx = -.8f, .gy = .35f,
-                         .head_roll = -.15f, .lid_asym = .2f, .tint = 0xE8F4D4},
     [BIB_SUSPICIOUS]  = {"suspicious", S(.w = 124, .h = 86, .lid = .44f, .tilt = .08f, .pw = .32f, .ph = .3f), .head_roll = .08f, .lid_asym = .08f,
                          .look_rate = .25f, .look_amp = .12f, .slow = .3f}, /* stares right at you */
     [BIB_CYNICAL]     = {"cynical", S(.w = 120, .h = 108, .lid = .42f, .tilt = -.08f, .pw = .34f, .ph = .36f), .gx = .3f, .gy = -.85f, .head_roll = .1f, .lid_asym = .1f,
@@ -124,6 +123,11 @@ static const mood_def_t moods[BIB_MOOD_COUNT] = {
                          .look_rate = .1f, .look_amp = .1f, .nod = .13f},
     [BIB_NO]          = {"no", S(.w = 118, .h = 120, .roll = .04f, .lid = .2f, .tilt = .2f, .pw = .36f, .ph = .4f), .look_rate = .1f, .look_amp = .1f,
                          .wag = .2f},
+    /* turns his face away, eyes half shut and a stern lid, and shakes his head */
+    [BIB_REFUSE]      = {"refuse", S(.w = 116, .h = 112, .roll = .05f, .lid = .5f, .tilt = .1f, .pw = .3f, .ph = .34f), .gx = -.9f, .gy = .15f,
+                         .head_roll = -.1f, .look_rate = .1f, .look_amp = .1f, .wag = .26f, .blink = .5f},
+    [BIB_HUNGRY]      = {"hungry", S(.w = 124, .h = 142, .roll = -.08f, .lid = .08f, .tilt = -.3f, .pw = .5f, .ph = .54f, .glint = 1),
+                         .gy = -.5f, .head_roll = .08f, .look_rate = .4f, .look_amp = .35f, .slow = .2f, .fx = FX_DROOL}, /* pleading up, drooling */
 };
 #undef S
 
@@ -159,10 +163,19 @@ static struct {
     /* reaction: a mood shown for a while on top of the base mood */
     int react_mood;
     float react_left, annoy, pet_total, pet_recent;
+    bool toy;  /* this press is on a toy (play.c) */
+    bool wipe; /* this press wiped the gag's puddle */
+    float hic_left, hic_next, hic_roll; /* hiccups: how long they go on, the next one, the next roll of the dice */
+    float untouched, dream_k;           /* nothing has happened this long; the daydream fading in (0..1) */
+    bool dream;
+    lv_obj_t *drool, *dream_bub[3];
+    float drool_t;
+    int heaves;     /* gagging after a shaking: heaves to go (HEAVE_S each, once the shaking stops) */
+    float heave_t;
     const char *react_name;
     bool meet_pending;
     spring_t shape[2][SHAPE_N];
-    spring_t open, squash, look_x, look_y, head_yaw, head_pitch, head_roll, dizzy;
+    spring_t open, squash, look_x, look_y, head_yaw, head_pitch, head_roll, dizzy, lunge_x, lunge_y;
     spring_t tint[3], blush, tremble, nod, wag;
     const char *text_shown;
     float wink_t, next_wink;
@@ -212,17 +225,17 @@ static int mood_voice(int mood)
     switch (mood) {
     case BIB_OUCH: return VOICE_POKE;
     case BIB_HAPPY: case BIB_CONTENT: case BIB_CHEEKY: case BIB_YES: return VOICE_HAPPY;
-    case BIB_SAD: case BIB_HURT: case BIB_DESPONDENT: case BIB_LONELY: case BIB_GLOOMY: return VOICE_SAD;
+    case BIB_SAD: case BIB_HURT: case BIB_DESPONDENT: case BIB_LONELY: case BIB_GLOOMY: case BIB_HUNGRY: return VOICE_SAD;
     case BIB_ANGRY: case BIB_ANNOYED: case BIB_FURIOUS: case BIB_RAGE: case BIB_BELLIGERENT: case BIB_INDIGNANT: return VOICE_GROWL;
     case BIB_SURPRISED: case BIB_SHOCKED: case BIB_AMAZED: case BIB_AFRAID: case BIB_DISMAYED: return VOICE_OH;
     case BIB_LOVE: return VOICE_LOVE;
-    case BIB_NAUSEOUS: return VOICE_BURP;
     case BIB_ASLEEP: case BIB_SLEEPY: case BIB_TIRED: case BIB_EXHAUSTED: return VOICE_YAWN;
     case BIB_DIZZY: case BIB_STONED: return VOICE_DIZZY;
     case BIB_DULL: return VOICE_DERP;
+    case BIB_NAUSEOUS: return VOICE_BURP;
     case BIB_CURIOUS: case BIB_PUZZLED: case BIB_SUSPICIOUS: return VOICE_HM;
     case BIB_SWEARING: return VOICE_CENSOR;
-    case BIB_SKEPTICAL: case BIB_CYNICAL: case BIB_DISGUSTED: case BIB_SMUG: case BIB_NO: return VOICE_HMPH;
+    case BIB_SKEPTICAL: case BIB_CYNICAL: case BIB_SMUG: case BIB_NO: case BIB_REFUSE: return VOICE_HMPH;
     }
     return -1;
 }
@@ -244,16 +257,18 @@ static void say(int sound)
     s.last_voice = s.t;
 }
 
+#define HEAVE_S 0.8f
 static void react(int mood, float secs, const char *name)
 {
     bool fresh = mood != s.react_mood || name != s.react_name;
+    s.untouched = 0, s.dream = false; /* something happened: no daydreaming */
     s.react_mood = mood;
     s.react_left = secs;
     s.react_name = name;
     if (!fresh) return; /* petting refreshes the same reaction every frame */
     static const struct { const char *name; int sound; } said[] = {
-        {"yum", VOICE_NOM}, {"charging", VOICE_NOM}, {"blown", VOICE_OH}, {"too full", VOICE_BURP}, {"dislikes you", VOICE_HMPH}, {"time's up", VOICE_ALARM},
-        {"fed up", VOICE_GROWL}, {"pet", VOICE_PURR}, {"meet", VOICE_HM}, {"face down", VOICE_YAWN}, {"won", VOICE_HAPPY}, {"lost", VOICE_SAD},
+        {"yum", VOICE_NOM}, {"blown", VOICE_OH}, {"dislikes you", VOICE_HMPH}, {"time's up", VOICE_ALARM},
+        {"fed up", VOICE_GROWL}, {"gag", -1 /* the heaves end in a burp */}, {"hic", VOICE_HIC}, {"pet", VOICE_PURR}, {"meet", VOICE_HM}, {"face down", VOICE_YAWN}, {"won", VOICE_HAPPY}, {"lost", VOICE_SAD},
     };
     for (unsigned i = 0; i < sizeof said / sizeof said[0]; i++)
         if (!strcmp(name, said[i].name)) { say(said[i].sound); return; }
@@ -291,7 +306,7 @@ void bib_wake_up(void) { s.intro = 0, s.open.x = 0, s.open.v = 0; }
 
 void bib_battery(int pct, bool charging)
 {
-    if (charging && !s.bat_charging && s.bat_pct >= 0 && FEAT(BIB_F_BATTERY)) react(BIB_HAPPY, 4.0f, "charging");
+    if (charging && !s.bat_charging && s.bat_pct >= 0 && FEAT(BIB_F_BATTERY)) say(VOICE_NOM); /* plugged in: a happy nom; no face, the charging screen covers it */
     s.bat_pct = pct, s.bat_charging = charging;
 }
 
@@ -299,8 +314,230 @@ void bib_action(int act)
 {
     int r = pet_event(&s.pet, act == BIB_ACT_FEED ? PET_FEED : PET_PLAY);
     if (r >= 0)
-        react(r, 2.0f, act == BIB_ACT_PLAY ? (r == BIB_NO ? "worn out" : "play")
-                       : r == BIB_NAUSEOUS ? "too full" : r == BIB_DISGUSTED ? "enough" : "yum");
+        react(r, 2.0f, act == BIB_ACT_PLAY ? (r == BIB_NO ? "worn out" : "play") : "yum");
+}
+
+/* ---------- feeding: «Кормить» lays three foods (of ten) along the bottom of the glass; a finger picks one and the others
+   fall away. Drag it onto his face; while he chews three new ones come (never the one he just had): three pieces make a
+   feed. Very hungry (food < feed_snap) he does not wait: his tongue whips out and snaps the food off the rim, like a
+   gecko's; held out in a finger, he may snap it at once, after a moment, or wait to be fed (hand_now, hand_never);
+   starving (food < feed_grab) he snaps at once and does not even wait for you to pick. Full, he turns his
+   nose up, the food falls off the glass, and «Кормить» stays greyed out until he is hungry again (pet_feed_ok) ---------- */
+#define FEED_OPTS 3
+#define FEED_BITES 3
+#define FEED_GRAB 60.0f   /* a finger this near a food takes it */
+#define FEED_FACE 110.0f  /* let go this near the middle of his face and he eats it */
+#define FEED_IDLE_S 12.0f /* nobody takes it: it falls away */
+#define FEED_WAIT_S 0.9f  /* chewing, before the next three */
+#define FEED_EYE_S 1.2f   /* starving: he looks them over this long, then takes one himself */
+#define SNAP_LOOK_S 0.45f /* the gecko: he spots it, */
+#define SNAP_OUT_S 0.12f  /* the tongue shoots out */
+#define SNAP_IN_S 0.18f   /* and comes back with it */
+#define MOUTH_Y (SCR / 2 + 56)
+#define TREAT 84
+enum { FEED_OFF, FEED_PICK, FEED_ON };
+typedef struct { lv_obj_t *o; lv_draw_buf_t *b; int kind; bool falling; float x, y, hx, hy, vx, vy; } food_t;
+static struct {
+    int mode, cur, last, bites, chews;
+    bool held, finger; /* held: the food follows the finger; finger: this press took food (its release is no poke) */
+    float idle, wait, chew_t, snap_t, ox, oy;
+    float held_t, patience; /* how long the food has been held out to him, and how long he can bear it */
+    food_t f[FEED_OPTS];
+} feed = {.cur = -1};
+static lv_obj_t *tongue;
+static lv_point_precise_t tongue_pts[2];
+
+static bool food_shown(const food_t *f) { return !lv_obj_has_flag(f->o, LV_OBJ_FLAG_HIDDEN); }
+static void food_drop(food_t *f, float vx) { f->falling = true, f->vx = vx, f->vy = -240; } /* a little hop, then off the glass */
+static void tongue_hide(void) { lv_obj_add_flag(tongue, LV_OBJ_FLAG_HIDDEN); }
+static void tongue_to(float x, float y) /* from under his eyes out to x, y */
+{
+    tongue_pts[0] = (lv_point_precise_t){SCR / 2 + s.lunge_x.x, MOUTH_Y + s.lunge_y.x};
+    tongue_pts[1] = (lv_point_precise_t){x, y};
+    lv_line_set_points(tongue, tongue_pts, 2);
+    lv_obj_remove_flag(tongue, LV_OBJ_FLAG_HIDDEN);
+}
+void bib_tongue(bool on, float x, float y) { on ? tongue_to(x, y) : tongue_hide(); }
+void bib_lunge(float dx, float dy) { s.lunge_x.v += dx * 9, s.lunge_y.v += dy * 9; }
+void bib_bump(float v) { s.squash.v += v; }
+void bib_tilt(float *x, float *y) { *x = s.imu.tilt_x, *y = s.imu.tilt_y; }
+
+static void feed_end(bool drop) /* drop: whatever food is out falls off the glass, else it just goes */
+{
+    for (int i = 0; i < FEED_OPTS; i++) {
+        food_t *f = &feed.f[i];
+        if (!food_shown(f) || f->falling) continue;
+        if (drop) food_drop(f, f->x < SCR / 2 ? -70 : 70);
+        else lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
+    }
+    feed.mode = FEED_OFF, feed.held = false;
+    tongue_hide();
+}
+
+static void feed_pick(int not) /* three different foods rise along the bottom of the glass, none of them `not` */
+{
+    for (int i = 0; i < FEED_OPTS; i++) {
+        food_t *f = &feed.f[i];
+        bool again;
+        do {
+            f->kind = (int)lv_rand(0, FOOD_COUNT - 1), again = f->kind == not;
+            for (int j = 0; j < i; j++) again |= feed.f[j].kind == f->kind;
+        } while (again);
+        doodle_food(f->kind, (uint32_t *)f->b->data, TREAT, TREAT);
+        lv_obj_invalidate(f->o);
+        float a = 1.5708f + (i - 1) * 0.62f;
+        f->hx = f->x = SCR / 2 + cosf(a) * 158, f->hy = SCR / 2 + sinf(a) * 158, f->y = f->hy + 90; /* they rise into view */
+        f->falling = false;
+        lv_obj_remove_flag(f->o, LV_OBJ_FLAG_HIDDEN);
+    }
+    feed.mode = FEED_PICK, feed.cur = -1;
+    feed.held = false, feed.idle = feed.wait = feed.snap_t = 0;
+}
+
+void bib_feed_start(void)
+{
+    if (s.pet.asleep) { bib_action(BIB_ACT_FEED); return; } /* nothing to play with: as before */
+    if (!pet_feed_ok(&s.pet)) { react(BIB_REFUSE, 1.6f, "refuses"); return; } /* he said no a moment ago */
+    play_stop();
+    feed_end(false);
+    feed.bites = feed.chews = 0;
+    feed_pick(-1);
+}
+
+void bib_feed_stop(void) { feed_end(false); }
+
+static void feed_choose(int i, bool hang) /* one of the three is taken: the others fall away */
+{
+    for (int j = 0; j < FEED_OPTS; j++)
+        if (j != i) food_drop(&feed.f[j], feed.f[j].x < feed.f[i].x ? -90 : 90);
+    feed.mode = FEED_ON, feed.cur = i, feed.idle = feed.snap_t = 0;
+    food_t *f = &feed.f[i];
+    if (hang) { /* picked by a finger: it floats up to the rim (unless the finger brings it along) */
+        float a = frand(-2.6f, -0.54f);
+        f->hx = SCR / 2 + cosf(a) * 160, f->hy = SCR / 2 + sinf(a) * 160;
+    } else {
+        f->hx = f->x, f->hy = f->y; /* he took it himself: it stays where it was */
+    }
+}
+
+bool bib_feed_pos(int i, int *x, int *y)
+{
+    if (i >= 0 ? feed.mode != FEED_PICK || i >= FEED_OPTS : feed.mode != FEED_ON || feed.wait > 0) return false;
+    food_t *f = &feed.f[i >= 0 ? i : feed.cur];
+    *x = (int)f->hx, *y = (int)f->hy;
+    return true;
+}
+
+bool bib_can_feed(void) { return pet_feed_ok(&s.pet); }
+
+const char *bib_feed_report(void)
+{
+    static char r[80];
+    static const char *const mode[] = {"off", "pick", "on"};
+    char food[48] = "-"; /* the chosen one, or while picking the three on offer */
+    if (feed.cur >= 0) snprintf(food, sizeof food, "%s", doodle_food_name(feed.f[feed.cur].kind));
+    else if (feed.mode == FEED_PICK)
+        snprintf(food, sizeof food, "%s+%s+%s", doodle_food_name(feed.f[0].kind), doodle_food_name(feed.f[1].kind), doodle_food_name(feed.f[2].kind));
+    snprintf(r, sizeof r, "%s:%d:%s:%s", mode[feed.mode], feed.bites, food, pet_feed_ok(&s.pet) ? "ok" : "full");
+    return r;
+}
+
+static void feed_eat(void)
+{
+    food_t *f = &feed.f[feed.cur];
+    int r = pet_event(&s.pet, PET_BITE);
+    feed.held = false, feed.snap_t = 0;
+    tongue_hide();
+    if (r == BIB_REFUSE) { /* already full: nose up, a shake of the head, and the food falls off the glass */
+        react(r, 1.6f, "refuses");
+        food_drop(f, lv_rand(0, 1) ? 170 : -170); /* knocked aside */
+        feed_end(true);
+        return;
+    }
+    lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
+    feed.chews = 3, feed.chew_t = 0, feed.last = f->kind;
+    if (++feed.bites >= FEED_BITES || s.pet.food > pet_tune.full_line) { /* that is a feed (or he has had all he wants) */
+        react(r, 2.0f, "yum");
+        feed_end(false);
+    } else {
+        react(r, FEED_WAIT_S - 0.2f, "yum"); /* over before the next one, so each bite has its own nom */
+        feed.wait = FEED_WAIT_S;
+    }
+}
+
+static bool feed_snap(food_t *f, float dt) /* the gecko: true once the food is his */
+{
+    float t = feed.snap_t += dt, k;
+    bib_glance(f->x, f->y, 0.2f);
+    if (t < SNAP_LOOK_S) return false;
+    if (t < SNAP_LOOK_S + SNAP_OUT_S) k = (t - SNAP_LOOK_S) / SNAP_OUT_S, feed.ox = f->x, feed.oy = f->y; /* out to it: on the rim, in a finger */
+    else if ((k = 1 - (t - SNAP_LOOK_S - SNAP_OUT_S) / SNAP_IN_S) > 0) /* snatched: back with it */
+        feed.held = false, f->x = SCR / 2 + (feed.ox - SCR / 2) * k, f->y = MOUTH_Y + (feed.oy - MOUTH_Y) * k;
+    else {
+        s.squash.v -= 3.0f; /* gulp */
+        feed_eat();
+        return true;
+    }
+    tongue_to(SCR / 2 + (feed.ox - SCR / 2) * k, MOUTH_Y + (feed.oy - MOUTH_Y) * k);
+    return false;
+}
+
+static void feed_hold(void) /* a finger took the food: how long a hungry Bib holds back before snatching it */
+{
+    float r = frand(0, 1);
+    feed.held = feed.finger = true, feed.held_t = feed.snap_t = 0;
+    feed.patience = s.pet.food < pet_tune.feed_grab || r < pet_tune.hand_now ? 0         /* at once */
+                    : r < pet_tune.hand_now + pet_tune.hand_never         ? 1e9f        /* he waits to be fed */
+                                                                          : frand(1, 3); /* a moment of good manners */
+}
+
+static void food_place(const food_t *f, float bob) { lv_obj_set_pos(f->o, (int32_t)f->x - TREAT / 2, (int32_t)(f->y + bob) - TREAT / 2); }
+
+static void feed_update(float dt)
+{
+    for (int i = 0; i < FEED_OPTS; i++) { /* food dropped: it falls off the glass whatever else goes on */
+        food_t *f = &feed.f[i];
+        if (!f->falling) continue;
+        f->vy += 1500 * dt, f->x += f->vx * dt, f->y += f->vy * dt;
+        if (f->y > SCR + TREAT) f->falling = false, lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
+        food_place(f, 0);
+    }
+    if (feed.mode == FEED_OFF) return;
+    if (s.pet.asleep) { feed_end(false); return; } /* face down: bedtime */
+    if (feed.chews > 0 && (feed.chew_t -= dt) <= 0) feed.chew_t = 0.22f, feed.chews--, s.squash.v += 2.0f;
+    float k = fminf(1, dt * 8); /* food let go floats back to where it hung */
+    if (feed.mode == FEED_PICK) {
+        if ((feed.idle += dt) > FEED_IDLE_S) { feed_end(true); return; } /* nobody chose: they fall away */
+        for (int i = 0; i < FEED_OPTS; i++) {
+            food_t *f = &feed.f[i];
+            f->x += (f->hx - f->x) * k, f->y += (f->hy - f->y) * k;
+            food_place(f, sinf(s.t * 3 + i * 2.1f) * 4);
+        }
+        const food_t *f = &feed.f[(int)(s.t / 1.1f) % FEED_OPTS]; /* he looks them over, one after another */
+        bib_glance(f->hx, f->hy, 0.25f);
+        if (s.pet.food < pet_tune.feed_grab && feed.idle > FEED_EYE_S) feed_choose((int)lv_rand(0, FEED_OPTS - 1), false); /* starving: any will do */
+        return;
+    }
+    if (feed.wait > 0) {
+        if ((feed.wait -= dt) <= 0) feed_pick(feed.last);
+        return;
+    }
+    food_t *f = &feed.f[feed.cur];
+    if (feed.held && feed.snap_t <= SNAP_LOOK_S) f->x = s.fx, f->y = s.fy, feed.idle = 0;
+    bool hungry = s.pet.food < pet_tune.feed_snap, may = !feed.held || (feed.held_t += dt) >= feed.patience;
+    if (feed.snap_t > 0 || (hungry && may)) { /* the gecko */
+        if (!feed.held && feed.snap_t < SNAP_LOOK_S) f->x += (f->hx - f->x) * k, f->y += (f->hy - f->y) * k;
+        if (feed_snap(f, dt)) return;
+    } else if (feed.held) {
+        if (hungry) bib_glance(f->x, f->y, 0.2f); /* eyes on it, holding back */
+        else if (s.pet.food > pet_tune.full_line && hypotf(f->x - SCR / 2, f->y - SCR / 2) < FEED_FACE)
+            react(BIB_REFUSE, 0.3f, "refuses"); /* he sees it coming and turns away */
+    } else {
+        if ((feed.idle += dt) > FEED_IDLE_S) { feed_end(true); return; } /* he gives up waiting: it falls away */
+        f->x += (f->hx - f->x) * k, f->y += (f->hy - f->y) * k;
+        bib_glance(f->x, f->y, 0.25f);
+    }
+    food_place(f, feed.held || feed.snap_t > SNAP_LOOK_S ? 0 : sinf(s.t * 3) * 4);
 }
 
 void bib_game(int result)
@@ -391,6 +628,64 @@ static void meet(void)
     s.meet_pending = true;
 }
 
+/* ---------- hiccups: now and then (hic_per_h) for a minute or so the face jumps with a «ик»; a scare cures them:
+   a tap on his face ("boo!"), a bang, a drop ---------- */
+void bib_hiccups(void)
+{
+    if (s.pet.asleep) return;
+    s.hic_left = frand(40, 80), s.hic_next = 0.6f;
+}
+
+static void hic(void)
+{
+    s.lunge_y.v -= 320, s.squash.v -= 3.5f; /* the face jumps */
+    blink();
+    react(BIB_SURPRISED, 0.35f, "hic");
+}
+
+static bool scared(void) /* true: there were hiccups, and the scare cured them */
+{
+    if (s.hic_left <= 0) return false;
+    s.hic_left = 0;
+    return true;
+}
+
+static void hiccups(float dt)
+{
+    if (s.hic_left > 0) {
+        if (s.pet.asleep) { s.hic_left = 0; return; }
+        s.hic_left -= dt;
+        if ((s.hic_next -= dt) <= 0) hic(), s.hic_next = frand(1.4f, 3.5f);
+    } else if ((s.hic_roll -= dt) <= 0) { /* a roll a minute, awake and on show */
+        s.hic_roll = 60;
+        if (!s.pet.asleep && !s.dark && lv_rand(0, 9999) < pet_tune.hic_per_h / 60 * 10000) bib_hiccups();
+    }
+}
+
+bool bib_hiccupping(void) { return s.hic_left > 0; }
+
+/* ---------- daydreaming: nothing has happened for a while (daydream_s), his eyes drift slowly off, lids heavy, little
+   thought bubbles rise; a touch snaps him out of it ---------- */
+void bib_daydream(void) { s.untouched = pet_tune.daydream_s + 1, s.react_mood = -1; }
+bool bib_dreaming(void) { return s.dream; }
+
+static void daydream(float dt)
+{
+    s.untouched += dt;
+    bool can = !s.pet.asleep && !s.dark && s.react_mood < 0 && feed.mode == FEED_OFF && !play_busy() && s.hic_left <= 0 &&
+               s.intro < 0 && !s.touching;
+    s.dream = can && s.untouched > pet_tune.daydream_s;
+    s.dream_k = s.dream ? fminf(1, s.dream_k + dt / 1.5f) : 0;
+    static const float bx[3] = {186, 154, 118}, by[3] = {84, 66, 56}, br[3] = {7, 11, 16}; /* over his left eye, toward where he gazes */
+    for (int i = 0; i < 3; i++) { /* the bubbles come one after another and bob */
+        float a = fminf(1, fmaxf(0, s.dream_k * 3 - i));
+        lv_obj_set_flag(s.dream_bub[i], LV_OBJ_FLAG_HIDDEN, a <= 0);
+        if (a <= 0) continue;
+        lv_obj_set_style_bg_opa(s.dream_bub[i], (lv_opa_t)(a * 220), 0);
+        lv_obj_set_pos(s.dream_bub[i], (int32_t)(bx[i] - br[i]), (int32_t)(by[i] - br[i] + sinf(s.t * 1.3f + i) * 4));
+    }
+}
+
 static void poke(void)
 {
     blink();
@@ -399,14 +694,15 @@ static void poke(void)
         react(r, 2.5f, "woken up");
         return;
     }
+    if (scared()) { react(BIB_SURPRISED, 1.4f, "boo"); s.squash.v -= 4; return; } /* boo! the hiccups are gone */
     if (s.greet_t > 0) return; /* the touch that brought him back is not a poke */
     pet_event(&s.pet, PET_POKE);
     if ((s.annoy += 1) >= 2.5f) { /* about three pokes in a row; keep at it and he goes furious, red, swearing */
         int r = pet_event(&s.pet, PET_FED_UP);
         react(r, r == BIB_SWEARING ? 4.0f : 2.5f, "fed up");
         s.annoy = 0;
-    } else {
-        react(BIB_OUCH, 0.45f, "poke");
+    } else if (!(s.react_mood >= 0 && s.react_left > 0 && !strcmp(s.react_name, "fed up"))) {
+        react(BIB_OUCH, 0.45f, "poke"); /* not over a fed-up face: tapping on must show furious, rage, swearing */
     }
 }
 
@@ -414,6 +710,7 @@ void bib_meet(void) { meet(); }
 
 void bib_button(int id)
 {
+    s.untouched = 0;
     if (id == BIB_BTN_PWR) meet();
     else blink(); /* BOOT: free for now */
 }
@@ -461,10 +758,13 @@ void bib_imu(float ax, float ay, float az, float dt)
     }
     if ((ev & IMU_UPSIDE) && !s.pet.asleep) react(BIB_PUZZLED, INFINITY, "upside down"); /* the world turned over */
     if ((ev & IMU_UPRIGHT) && s.react_mood >= 0 && !strcmp(s.react_name, "upside down")) s.react_left = 0;
-    if ((ev & IMU_FALL) && !s.pet.asleep) { pet_event(&s.pet, PET_FRIGHT); react(BIB_SHOCKED, 2.0f, "dropped"); }
+    if ((ev & IMU_FALL) && !s.pet.asleep) { pet_event(&s.pet, PET_FRIGHT); react(BIB_SHOCKED, 2.0f, "dropped"); scared(); }
     if ((ev & IMU_SHAKE) && !s.imu.face_down && !s.no_shakes && FEAT(BIB_F_SHAKE)) {
         pet_event(&s.pet, PET_SHAKE);
-        if ((s.shakes += 1) >= 2.5f) { react(BIB_DULL, 40, "shaken silly"); s.shakes = 0; } /* about three in a row */
+        if ((s.shakes += 1) >= 2.5f) { /* about three in a row: he goes green and gags, and is queasy for a while */
+            react(pet_event(&s.pet, PET_GAG), 4.5f, "gag");
+            s.shakes = 0, s.heaves = 3, s.heave_t = -0.35f; /* a beat after the shaking stops, the heaves */
+        }
         else react(BIB_DIZZY, 3.0f, "dizzy");
     }
     if (ev & IMU_STEP) pet_event(&s.pet, PET_STEP);
@@ -524,6 +824,92 @@ static lv_obj_t *sprite(lv_obj_t *parent, int w, int h, void (*draw)(uint32_t *,
     return img;
 }
 
+/* ---------- the gag's splash (a cartoon): on the last heave a spurt of green drops from under his eyes splats into a
+   puddle at the bottom of the glass; it fades after a while, or a finger wipes it away ---------- */
+#define PUKE_N 9
+#define DROP_PX 30
+#define PUDDLE_W 210
+#define PUDDLE_H 70
+#define PUDDLE_Y (SCR - 78)  /* the puddle's middle */
+#define PUDDLE_S 7.0f        /* how long it lies there */
+static struct {
+    bool drawn;
+    lv_draw_buf_t *drop_b, *pool_b;
+    struct { lv_obj_t *o; float x, y, vx, vy; bool on; } d[PUKE_N];
+    lv_obj_t *pool;
+    float pool_t, pool_in; /* time left; how long it has been there */
+} puke;
+
+static void puke_create(lv_obj_t *parent)
+{
+    puke.pool = lv_image_create(parent);
+    lv_obj_add_flag(puke.pool, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < PUKE_N; i++) {
+        puke.d[i].o = lv_image_create(parent);
+        lv_obj_add_flag(puke.d[i].o, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void puke_spurt(void) /* drawn the first time he needs it, not at power-on */
+{
+    if (!puke.drawn) {
+        puke.drawn = true;
+        puke.drop_b = lv_draw_buf_create(DROP_PX, DROP_PX, LV_COLOR_FORMAT_ARGB8888, 0);
+        puke.pool_b = lv_draw_buf_create(PUDDLE_W, PUDDLE_H, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(puke.drop_b);
+        LV_ASSERT_MALLOC(puke.pool_b);
+        doodle_splash(SPLASH_DROP, (uint32_t *)puke.drop_b->data, DROP_PX, DROP_PX);
+        doodle_splash(SPLASH_PUDDLE, (uint32_t *)puke.pool_b->data, PUDDLE_W, PUDDLE_H);
+        lv_image_set_src(puke.pool, puke.pool_b);
+        lv_obj_set_pos(puke.pool, SCR / 2 - PUDDLE_W / 2, PUDDLE_Y - PUDDLE_H / 2);
+        for (int i = 0; i < PUKE_N; i++) lv_image_set_src(puke.d[i].o, puke.drop_b);
+    }
+    for (int i = 0; i < PUKE_N; i++) { /* a fan of drops, out and down */
+        float k = (i + 0.5f) / PUKE_N - 0.5f; /* from under his eyes, spread left to right */
+        puke.d[i].x = SCR / 2 + s.lunge_x.x + k * 30, puke.d[i].y = SCR / 2 + 88 + s.lunge_y.x;
+        puke.d[i].vx = k * 400 + frand(-30, 30), puke.d[i].vy = frand(-300, -120), puke.d[i].on = true;
+        lv_obj_remove_flag(puke.d[i].o, LV_OBJ_FLAG_HIDDEN);
+    }
+    s.lunge_y.v += 260; /* the spurt throws him forward */
+}
+
+static void puke_update(float dt)
+{
+    for (int i = 0; i < PUKE_N; i++) {
+        if (!puke.d[i].on) continue;
+        puke.d[i].vy += 1400 * dt, puke.d[i].x += puke.d[i].vx * dt, puke.d[i].y += puke.d[i].vy * dt;
+        if (puke.d[i].y >= PUDDLE_Y - 6 && puke.d[i].vy > 0) { /* splat: it joins the puddle */
+            puke.d[i].on = false;
+            lv_obj_add_flag(puke.d[i].o, LV_OBJ_FLAG_HIDDEN);
+            if (puke.pool_t <= 0) puke.pool_in = 0, lv_obj_remove_flag(puke.pool, LV_OBJ_FLAG_HIDDEN);
+            puke.pool_t = PUDDLE_S;
+            continue;
+        }
+        lv_obj_set_pos(puke.d[i].o, (int32_t)puke.d[i].x - DROP_PX / 2, (int32_t)puke.d[i].y - DROP_PX / 2);
+    }
+    if (puke.pool_t <= 0) return;
+    puke.pool_in += dt;
+    if ((puke.pool_t -= dt) <= 0) { lv_obj_add_flag(puke.pool, LV_OBJ_FLAG_HIDDEN); return; }
+    float a = fminf(1, fminf(puke.pool_in / 0.15f, puke.pool_t)); /* spreads in, fades out over the last second */
+    lv_obj_set_style_image_opa(puke.pool, (lv_opa_t)(a * 255), 0);
+}
+
+static bool puke_wipe(float x, float y) /* a finger on the puddle wipes it away */
+{
+    if (puke.pool_t <= 0 || fabsf(x - SCR / 2) > PUDDLE_W / 2 + 10 || fabsf(y - PUDDLE_Y) > PUDDLE_H / 2 + 14) return false;
+    puke.pool_t = fminf(puke.pool_t, 0.3f);
+    return true;
+}
+
+const char *bib_puke_report(void)
+{
+    static char r[16];
+    int n = 0;
+    for (int i = 0; i < PUKE_N; i++) n += puke.d[i].on;
+    snprintf(r, sizeof r, "%d/%d", n, puke.pool_t > 0);
+    return r;
+}
+
 static void effects(int fx, float dt)
 {
     if (fx != s.fx_shown) {
@@ -543,6 +929,14 @@ static void effects(int fx, float dt)
         s.spawn_t = 5.0f; /* one curse at a time, with its beep */
         if (s.t - s.last_voice > 1) say(VOICE_CENSOR);
     }
+    if (fx == FX_DROOL) { /* a drop swells at the corner of the mouth he hasn't got, lets go and falls */
+        float t = s.drool_t = fmodf(s.drool_t + dt, 2.8f), x = SCR / 2 + 34 + s.lunge_x.x, y = SCR / 2 + 84 + s.lunge_y.x, h = 10;
+        if (t < 1.5f) h = 10 + 22 * t / 1.5f;
+        else y += 0.5f * 1400 * (t - 1.5f) * (t - 1.5f), h = 32;
+        lv_obj_set_flag(s.drool, LV_OBJ_FLAG_HIDDEN, t > 2.1f);
+        lv_obj_set_size(s.drool, 17, (int32_t)h);
+        lv_obj_set_pos(s.drool, (int32_t)x - 8, (int32_t)y);
+    } else lv_obj_add_flag(s.drool, LV_OBJ_FLAG_HIDDEN);
     if (fx == FX_RAIN && s.spawn_t <= 0 && (p = free_part(drops, N_DROPS))) {
         float cx = lv_obj_get_x(s.rain_cloud);
         launch(p, cx + frand(30, 140), 92, -25, frand(300, 360), 1.0f);
@@ -564,6 +958,7 @@ static void step(float dt, const mood_def_t *m, bool dizzy)
     }
     spring(&s.open, 1 - m->closed, 30, 1.0f, dt);
     spring(&s.squash, 0, 300, 0.25f, dt);
+    spring(&s.lunge_x, 0, 160, 0.35f, dt), spring(&s.lunge_y, 0, 160, 0.35f, dt); /* a pounce, a headbutt: out and back */
     spring(&s.dizzy, dizzy, 20, 1.0f, dt);
     uint32_t tint = m->tint ? m->tint : 0xFFFFFF;
     for (int c = 0; c < 3; c++) spring(&s.tint[c], ((tint >> (16 - 8 * c)) & 255) / 255.0f, 20, 1.0f, dt);
@@ -606,9 +1001,17 @@ static void power(float dt)
 static void update(float dt)
 {
     power(dt);
+    feed_update(dt);
+    play_update(dt);
+    puke_update(dt);
+    hiccups(dt);
     /* reactions */
     s.annoy = fmaxf(0, s.annoy - dt * 0.4f);
     s.shakes = fmaxf(0, s.shakes - dt / 20); /* three shakes within about a minute */
+    if (s.heaves > 0 && !s.imu.shaking && (s.heave_t += dt) >= HEAVE_S) { /* gagging: a heave, a heave, a heave and a burp */
+        s.heave_t = 0;
+        if (--s.heaves == 0) say(VOICE_BURP), puke_spurt(); /* ...and up it comes */
+    }
     if (s.petting && s.touching && (s.pet_recent -= dt) > 0) {
         s.pet_total += dt;
         if ((s.stroke_t += dt) > 0.5f) { s.stroke_t = 0; pet_event(&s.pet, PET_STROKE); }
@@ -631,6 +1034,7 @@ static void update(float dt)
             if ((s.bang_wait -= dt) <= 0 && !mic_blowing() && !s.pet.asleep) {
                 pet_event(&s.pet, PET_FRIGHT);
                 react(s.bang_db >= pet_tune.shock_db ? BIB_SHOCKED : BIB_AFRAID, 2.0f, "bang");
+                scared(); /* a fright cures hiccups */
             }
         } else if (ears && s.mic_t >= 2 && db >= pet_tune.loud_db && db - s.room_db >= pet_tune.loud_jump && s.t - s.last_bang > 3 && !mic_blowing())
             s.bang_wait = 0.45f, s.bang_db = db, s.last_bang = s.t;
@@ -675,6 +1079,14 @@ static void update(float dt)
         if (t >= 3.0f && t - dt < 3.0f) s.squash.v -= 4, say(VOICE_DIZZY);
         if (s.intro >= 0) m = &wake;
     }
+    daydream(dt);
+    static mood_def_t dream;
+    if (s.dream_k > 0) { /* lids heavier, slower, blinks far apart */
+        dream = *m;
+        dream.s.lid = m->s.lid + (fmaxf(m->s.lid, 0.3f) - m->s.lid) * s.dream_k;
+        dream.slow = fmaxf(m->slow, 0.7f * s.dream_k), dream.blink = 0.35f;
+        m = &dream;
+    }
     bool awake = m->closed < 1 && s.intro < 0;
     float rate = or1(m->look_rate), amp = or1(m->look_amp);
 
@@ -704,6 +1116,10 @@ static void update(float dt)
         s.tgx = (s.glance_x - SCR / 2) / 160.0f;
         s.tgy = (s.glance_y - SCR / 2) / 160.0f;
         if (s.glance_left <= 0) s.next_look = frand(0.3f, 0.8f);
+    } else if (s.dream) { /* off somewhere: the eyes drift slowly, mostly up and away from the bubbles */
+        s.tgx = -0.4f + 0.35f * sinf(s.t * 0.29f);
+        s.tgy = -0.55f + 0.25f * sinf(s.t * 0.21f + 1.3f);
+        s.idle_roll = 0.12f * sinf(s.t * 0.17f);
     } else if (mood == BIB_DIZZY) {
         s.tgx = cosf(s.t * 6) * 0.6f;
         s.tgy = sinf(s.t * 6) * 0.4f;
@@ -717,7 +1133,7 @@ static void update(float dt)
         s.idle_roll = lv_rand(0, 100) < 25 ? frand(-0.12f, 0.12f) : 0; /* curious head tilt now and then */
         s.next_look = frand(0.5f, 2.2f) / rate;
     }
-    if (awake && rate >= 0.2f && (s.next_micro -= dt) <= 0) {
+    if (awake && rate >= 0.2f && !s.dream && (s.next_micro -= dt) <= 0) {
         s.micro_x = frand(-0.08f, 0.08f);
         s.micro_y = frand(-0.06f, 0.06f);
         s.next_micro = frand(0.15f, 0.5f);
@@ -733,10 +1149,14 @@ static void update(float dt)
     }
     s.t += dt;
 
-    float cx = SCR / 2, cy = SCR / 2 + sinf(s.t * (awake ? 1.6f : 0.9f)) * (awake ? 2.5f : 5.0f);
+    /* a heave: he hunches down and flattens, then jerks up and stretches */
+    float heave_y = 0, heave_sq = 0, heave_shut = 0, hp_ = s.heaves > 0 && !s.imu.shaking ? s.heave_t / HEAVE_S : -1;
+    if (hp_ >= 0 && hp_ < 0.6f) { float e = sinf(hp_ / 0.6f * 1.5708f); heave_y = 30 * e, heave_sq = 0.32f * e; }
+    else if (hp_ >= 0.6f) { float q = (hp_ - 0.6f) / 0.4f, j = sinf(q * 3.14159f); heave_y = 30 * (1 - q) - 18 * j, heave_sq = 0.32f * (1 - q) - 0.4f * j, heave_shut = 0.6f * j; } /* eyes screwed up */
+    float cx = SCR / 2 + s.lunge_x.x, cy = SCR / 2 + sinf(s.t * (awake ? 1.6f : 0.9f)) * (awake ? 2.5f : 5.0f) + s.lunge_y.x + heave_y;
     float swing = sinf(s.t * 13); /* yes / no: the head swings about twice a second, the pupils stay on you */
     float hy = s.head_yaw.x + s.wag.x * swing, hp = s.head_pitch.x + s.nod.x * swing, hr = s.head_roll.x;
-    float open = fmaxf(s.open.x, 0) * (1 - shut), sq = s.squash.x;
+    float open = fmaxf(s.open.x, 0) * (1 - shut) * (1 - heave_shut), sq = s.squash.x + heave_sq;
     float trem = fmaxf(s.tremble.x, 0), jx = frand(-1, 1) * trem, jy = frand(-1, 1) * trem;
     for (int i = 0; i < 2; i++) {
         float side = i ? 1.0f : -1.0f;
@@ -1023,18 +1443,41 @@ static void touch_cb(lv_event_t *e)
         s.fy = p.y;
         s.path += d;
         if (d > 1.5f) s.pet_recent = 0.3f;
-        if (lv_tick_elaps(s.press_tick) > 450 && s.path > 80) s.petting = true; /* quicker is a swipe */
+        if (lv_tick_elaps(s.press_tick) > 450 && s.path > 80 && !feed.finger && !s.toy) s.petting = true; /* quicker is a swipe; food or a toy dragged is no stroke */
+        if (code == LV_EVENT_PRESSING && s.toy) play_touch(PLAY_MOVE, s.fx, s.fy);
     }
     if (code == LV_EVENT_PRESSED) {
+        if (s.dream) react(BIB_SURPRISED, 0.8f, "daydream over"), blink(), s.greet_t = 1.2f; /* snapped out: that touch is no poke */
+        s.untouched = 0;
         bib_seen();
         s.sx = s.fx, s.sy = s.fy;
         s.press_tick = lv_tick_get();
         s.touching = true;
         s.petting = false;
         s.path = s.pet_total = 0;
+        if (feed.mode == FEED_PICK) { /* picked one of the three (a tap sends it up to the rim, a drag brings it along) */
+            for (int i = 0; i < FEED_OPTS && !feed.held; i++)
+                if (hypotf(s.fx - feed.f[i].x, s.fy - feed.f[i].y) < FEED_GRAB) feed_choose(i, true), feed_hold();
+        } else if (feed.mode == FEED_ON && feed.wait <= 0 && feed.snap_t <= SNAP_LOOK_S &&
+                   hypotf(s.fx - feed.f[feed.cur].x, s.fy - feed.f[feed.cur].y) < FEED_GRAB)
+            feed_hold(); /* took it (not once his tongue is out) */
+        if (!feed.finger) s.toy = play_touch(PLAY_DOWN, s.fx, s.fy); /* a toy took this press */
+        if (!feed.finger && !s.toy) s.wipe = puke_wipe(s.fx, s.fy);   /* or the puddle: wiped */
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         s.touching = false;
         s.next_look = frand(0.4f, 1.0f);
+        if (feed.finger) { /* let go of the food: on his face he eats it, anywhere else it floats back (if his tongue left any) */
+            feed.finger = false;
+            if (feed.held && code == LV_EVENT_RELEASED && hypotf(s.fx - SCR / 2, s.fy - SCR / 2) < FEED_FACE) feed_eat();
+            else feed.held = false;
+            return;
+        }
+        if (s.wipe) { s.wipe = false; return; } /* wiping is no poke */
+        if (s.toy) { /* let go of a toy (a flick throws the ball) */
+            s.toy = false;
+            play_touch(PLAY_UP, s.fx, s.fy);
+            return;
+        }
         float dx = s.fx - s.sx, dy = s.fy - s.sy;
         uint32_t ms = lv_tick_elaps(s.press_tick);
         /* a quick one-way flick is a swipe (to the apps, the settings); slow back-and-forth strokes stay petting */
@@ -1085,6 +1528,7 @@ void bib_create(lv_obj_t *parent)
     s.face.vein_color = 0xD9A7;  /* #D8343A */
     s.face.water_color = 0xAEDF; /* #A8D8FF */
     s.wink_t = -1;
+    s.hic_roll = 60;
 
     s.rain_cloud = sprite(parent, 170, 80, doodle_rain_cloud);
     for (int i = 0; i < N_DROPS; i++) {
@@ -1102,6 +1546,35 @@ void bib_create(lv_obj_t *parent)
         lv_obj_set_size(l, 60, 58);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    tongue = lv_line_create(parent); /* under the food and the toys: its tip carries them */
+    lv_obj_set_style_line_width(tongue, 18, 0);
+    lv_obj_set_style_line_rounded(tongue, true, 0);
+    lv_obj_set_style_line_color(tongue, lv_color_hex(0xFF6F91), 0);
+    lv_obj_add_flag(tongue, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < FEED_OPTS; i++) { /* drawn when «Кормить» picks the foods */
+        feed.f[i].b = lv_draw_buf_create(TREAT, TREAT, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(feed.f[i].b);
+        feed.f[i].o = lv_image_create(parent);
+        lv_image_set_src(feed.f[i].o, feed.f[i].b);
+        lv_obj_add_flag(feed.f[i].o, LV_OBJ_FLAG_HIDDEN);
+    }
+    play_create(parent);
+    puke_create(parent);
+    s.drool = lv_obj_create(parent);
+    lv_obj_remove_style_all(s.drool);
+    lv_obj_set_style_radius(s.drool, 9, 0);
+    lv_obj_set_style_bg_opa(s.drool, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s.drool, lv_color_hex(0xBFE6FF), 0);
+    lv_obj_add_flag(s.drool, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 3; i++) { /* the daydream's thought bubbles: 14, 22, 32 px */
+        lv_obj_t *b = s.dream_bub[i] = lv_obj_create(parent);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, 14 + i * 8 + (i == 2) * 2, 14 + i * 8 + (i == 2) * 2);
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0xE8F0FF), 0);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
     }
 
     s.text = lv_label_create(parent);

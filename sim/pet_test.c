@@ -73,8 +73,17 @@ int main(void)
     for (int i = 0; i < 3; i++) pet_event(&p, PET_PLAY);
     for (int i = 0; i < 3000; i++) pet_event(&p, PET_STEP);
     CHECK(p.food > 0.9f && p.love > 0.9f && p.fun > 0.9f && p.walk > 0.9f, "needs refilled");
-    CHECK(pet_event(&p, PET_FEED) == BIB_NAUSEOUS, "overfed");
-    CHECK(pet_event(&p, PET_FEED) == BIB_DISGUSTED, "overfed twice in a row -> disgusted");
+    CHECK(pet_event(&p, PET_FEED) == BIB_CONTENT && pet_event(&p, PET_BITE) == BIB_REFUSE, "overfed: eats on, but a treat is turned down");
+    CHECK(!pet_feed_ok(&p), "turned food down: feeding is off");
+    {
+        pet_t q = p;
+        q.stuffed_at = q.last; /* what older firmware saved after an overfeed: not a no */
+        pet_update(&q, q.last + 60, 0);
+        CHECK(pet_feed_ok(&q), "an overfeed saved by older firmware does not grey out «Кормить»");
+        q = p, q.food = 0.6f;
+        pet_update(&q, q.last + 60, 0);
+        CHECK(pet_feed_ok(&q), "hungry again (under feed_again): feeding is back on");
+    }
     p.energy = 0.9f; /* a nap: tired would speak over the walk */
     CHECK(pet_mood(&p, 0) == BIB_AMAZED || pet_mood(&p, 0) == BIB_CURIOUS, "just walked 3000 steps -> out on a walk");
     CHECK(why_kind(&p) == PET_WHY_SITU, "the walk is a situation");

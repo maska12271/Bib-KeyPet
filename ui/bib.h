@@ -28,6 +28,23 @@ void bib_set_mood(int mood);                      /* pin a mood by hand (turns t
 void bib_auto(bool on);                           /* mood follows the pet's needs and day */
 void bib_time(int64_t unix_s, int tz_min);        /* wall clock, call often; the pet catches up any gap */
 void bib_action(int act);                         /* BIB_ACT_*: feed, play */
+void bib_feed_start(void);                        /* «Кормить»: three foods to pick from, then drag it onto his face */
+bool bib_feed_pos(int i, int *x, int *y);         /* where food i of the three hangs while picking, -1: the chosen one (false: none) */
+void bib_hiccups(void);                           /* hiccups start now (they also come on by themselves now and then) */
+bool bib_hiccupping(void);
+void bib_daydream(void);                          /* as if nothing had happened for a while: he drifts off */
+bool bib_dreaming(void);
+const char *bib_puke_report(void);                /* the gag's splash: "<drops in the air>/<puddle 0|1>" */
+const char *bib_feed_report(void);                /* "<off|pick|on>:<bites>:<food, or a+b+c while picking>:<ok|full>" */
+bool bib_can_feed(void);                          /* false after he turned food down, until he is hungry again */
+void bib_feed_stop(void);                         /* the food goes (play is starting) */
+void bib_play_start(void);                        /* «Играть»: three toys to pick, then play with him (play.c) */
+bool bib_can_play(void);                          /* false after he was too tired to play, until he has rested */
+/* for play.c: his body */
+void bib_tongue(bool on, float x, float y);       /* his tongue out from under his eyes to a screen point, or in */
+void bib_lunge(float dx, float dy);               /* a pounce or a headbutt toward a direction, px; springs back */
+void bib_bump(float v);                           /* a squash (+) or stretch (-) kick */
+void bib_tilt(float *x, float *y);                /* where downhill is, -1..1 (imu.h) */
 /* The pet state to persist, and restoring it (false if it is from another version). */
 const void *bib_pet_state(size_t *size);
 bool bib_pet_restore(const void *data, size_t size);

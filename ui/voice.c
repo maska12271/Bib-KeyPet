@@ -80,6 +80,9 @@ static void compose(phrase_t *p, int sound)
             add(p, (syl_t){.f0 = base * .55f, .f1 = base * .5f, .dur = .08f, .gap = .07f, .bright = 1.8f, .open = 1.1f, .amp = .8f});
         add(p, (syl_t){.f0 = base, .f1 = base * 1.5f, .dur = .12f});
         break;
+    case VOICE_HIC:
+        add(p, (syl_t){.f0 = base * 1.2f, .f1 = base * 2.4f, .dur = .07f, .bright = 6, .open = 2, .noise = .3f, .amp = .8f});
+        break;
     case VOICE_BURP:
         add(p, (syl_t){.f0 = 130, .f1 = 85, .dur = .38f, .rough = 1, .bright = 7, .open = 1.5f, .wave = 1, .noise = .15f});
         break;
@@ -146,7 +149,7 @@ bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
 const char *voice_name(int sound)
 {
     static const char *const names[VOICE_COUNT] = {"poke", "happy", "sad", "growl", "oh", "love", "purr", "nom",
-                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "find"};
+                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "find", "hic"};
     return sound >= 0 && sound < VOICE_COUNT ? names[sound] : "";
 }
 

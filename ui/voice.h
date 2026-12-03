@@ -23,6 +23,7 @@ enum {
     VOICE_HMPH,    /* doesn't like you */
     VOICE_TICK,    /* a detent click: the menu wheel passing a row */
     VOICE_FIND,    /* a soft chime, over and over while he calls to be found */
+    VOICE_HIC,     /* a hiccup: a short squeak with a catch of breath */
     VOICE_COUNT
 };
 

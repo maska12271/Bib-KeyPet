@@ -10,11 +10,13 @@ enum {
     /* anger, from mild to red */
     BIB_ANNOYED, BIB_FURIOUS, BIB_RAGE, BIB_SWEARING, BIB_INDIGNANT, BIB_BELLIGERENT, BIB_HURT,
     /* dark side */
-    BIB_DISGUSTED, BIB_SUSPICIOUS, BIB_CYNICAL, BIB_AFRAID, BIB_NERVOUS, BIB_DESPONDENT, BIB_LONELY, BIB_GLOOMY, BIB_DULL,
+    BIB_SUSPICIOUS, BIB_CYNICAL, BIB_AFRAID, BIB_NERVOUS, BIB_DESPONDENT, BIB_LONELY, BIB_GLOOMY, BIB_DULL,
     BIB_SHY, BIB_SMUG, BIB_BORED, BIB_SHOCKED, BIB_DISMAYED, BIB_PUZZLED,
     /* bright side */
     BIB_AMAZED, BIB_CHEEKY, BIB_CONTENT, BIB_COMFY,
     /* answers: a nod, a head shake */
     BIB_YES, BIB_NO,
+    BIB_REFUSE, /* full: turns his face away from the food */
+    BIB_HUNGRY, /* wants food: big pleading eyes up, drooling (before he gets hangry) */
     BIB_MOOD_COUNT
 };

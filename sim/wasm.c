@@ -2,6 +2,7 @@
 #include "fakephone.h"
 #include "lvgl.h"
 #include "bib.h"
+#include "pet.h"
 #include "shell.h"
 #include "voice.h"
 #include <emscripten.h>
@@ -49,6 +50,19 @@ EMSCRIPTEN_KEEPALIVE void sim_key(int k) { bib_key((char)k); }
 EMSCRIPTEN_KEEPALIVE void sim_time(double unix_s, int tz_min) { shell_time((int64_t)unix_s, tz_min); }
 EMSCRIPTEN_KEEPALIVE void sim_action(int act) { bib_action(act); }
 EMSCRIPTEN_KEEPALIVE void sim_auto(int on) { bib_auto(on); }
+EMSCRIPTEN_KEEPALIVE void sim_feed_game(void) { bib_feed_start(); } /* the same as «Кормить» on his care page: three foods to pick */
+EMSCRIPTEN_KEEPALIVE void sim_play_game(void) { bib_play_start(); } /* the same as «Играть»: three toys to pick */
+EMSCRIPTEN_KEEPALIVE void sim_hiccups(void) { bib_hiccups(); }
+EMSCRIPTEN_KEEPALIVE void sim_daydream(void) { bib_daydream(); }
+/* a slider on the page: 0 food, 1 energy, 2 fun, 3 love, 4 walk (0..1), 5 the day's mood (-1..1) */
+EMSCRIPTEN_KEEPALIVE void sim_set_need(int which, float v)
+{
+    pet_t *p = bib_pet();
+    float *f[] = {&p->food, &p->energy, &p->fun, &p->love, &p->walk, &p->day_mood};
+    if (which < 0 || which > 5) return;
+    *f[which] = v;
+    if (which == 5) p->day_base = v; /* he drifts around this through the day */
+}
 /* persistence: JS copies the pet state to localStorage and back through this buffer */
 static uint8_t pet_buf[256];
 EMSCRIPTEN_KEEPALIVE uint8_t *sim_pet_buf(void) { return pet_buf; }
@@ -91,9 +105,10 @@ EMSCRIPTEN_KEEPALIVE const char *sim_status(void)
     snprintf(buf, sizeof buf,
              "{\"mood\":\"%s\",\"reaction\":\"%s\",\"steps\":%d,\"tilt\":[%.2f,%.2f],\"shake\":%.2f,\"faceDown\":%s,"
              "\"food\":%.3f,\"energy\":%.3f,\"fun\":%.3f,\"love\":%.3f,\"walk\":%.3f,\"dayMood\":%.2f,"
-             "\"asleep\":%s,\"auto\":%s,\"hour\":%d,\"screen\":\"%s\"}",
+             "\"asleep\":%s,\"auto\":%s,\"hour\":%d,\"screen\":\"%s\",\"canFeed\":%s,\"canPlay\":%s,\"dream\":%s,\"hic\":%s}",
              in.mood, in.reaction, in.steps, in.tilt_x, in.tilt_y, in.shake, in.face_down ? "true" : "false",
              in.food, in.energy, in.fun, in.love, in.walk, in.day_mood, in.asleep ? "true" : "false",
-             in.auto_mood ? "true" : "false", in.hour, shell_where());
+             in.auto_mood ? "true" : "false", in.hour, shell_where(), bib_can_feed() ? "true" : "false", bib_can_play() ? "true" : "false",
+             bib_dreaming() ? "true" : "false", bib_hiccupping() ? "true" : "false");
     return buf;
 }

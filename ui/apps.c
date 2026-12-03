@@ -420,7 +420,7 @@ static void meter_set(meter_t *m, float v)
 
 static struct {
     meter_t m[5];
-    lv_obj_t *state;
+    lv_obj_t *state, *feed, *play;
     lv_timer_t *timer;
 } care;
 
@@ -435,10 +435,16 @@ static void care_tick(lv_timer_t *t)
     char s[64];
     snprintf(s, sizeof s, "%s, шагов: %d", in.asleep ? "спит" : "не спит", in.steps);
     lv_label_set_text(care.state, th_label(s));
+    bool ok = bib_can_feed(); /* he turned food down: not till he is hungry again */
+    lv_obj_set_state(care.feed, LV_STATE_DISABLED, !ok);
+    lv_obj_set_style_text_color(lv_obj_get_child(care.feed, 0), lv_color_hex(ok ? th->bg : th->dim), 0); /* a label has no state of its own */
+    ok = bib_can_play(); /* too tired to play: not till he has rested */
+    lv_obj_set_state(care.play, LV_STATE_DISABLED, !ok);
+    lv_obj_set_style_text_color(lv_obj_get_child(care.play, 0), lv_color_hex(ok ? th->text : th->faint), 0);
 }
 
-static void care_feed(lv_event_t *e) { (void)e; bib_action(BIB_ACT_FEED); shell_home(); }
-static void care_play(lv_event_t *e) { (void)e; bib_action(BIB_ACT_PLAY); shell_home(); }
+static void care_feed(lv_event_t *e) { (void)e; shell_home(); bib_feed_start(); } /* three foods to pick, then onto his face */
+static void care_play(lv_event_t *e) { (void)e; shell_home(); bib_play_start(); } /* three toys to pick, then a game */
 
 static void care_open(lv_obj_t *scr)
 {
@@ -460,8 +466,9 @@ static void care_open(lv_obj_t *scr)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 340);
-    th_button(row, "Кормить", true, care_feed);
-    th_button(row, "Играть", false, care_play);
+    care.feed = th_button(row, "Кормить", true, care_feed);
+    lv_obj_set_style_bg_color(care.feed, lv_color_hex(th->faint), LV_STATE_DISABLED);
+    care.play = th_button(row, "Играть", false, care_play);
     care_tick(NULL);
     care.timer = lv_timer_create(care_tick, 500, NULL);
 }

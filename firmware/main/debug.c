@@ -7,7 +7,7 @@
      @T {json}          the urges [need, line, mood, other face]
    why = [kind, which, value]: the branch of the tree that picked the mood (ui/pet.h pet_mood_why).
    Commands in: mood <i> | auto | react <i> <s> | need <0-4> <v> | day <v> | annoy <v> | urge <i> <line>
-                pool <great> <good> <meh> | set <knob> <v> | feat <f> <0|1> | friend [send n|meet|forget] | eco <0|1> | bat [clear] | demo <s> [i ...] | hist | names | tune
+                pool <great> <good> <meh> | set <knob> <v> | feat <f> <0|1> | hic | dream | friend [send n|meet|forget] | eco <0|1> | bat [clear] | demo <s> [i ...] | hist | names | tune
                 open <app> | home | btn <0|1> | meet | feed | play | sleep | wake | rare [mood] | game <0 won|1 lost|2 record> */
 #include "board.h"
 #include "esp_pm.h"
@@ -569,6 +569,8 @@ static void command(char *line)
     else if (!strcmp(c, "dev")) bib_dev(n > 1 ? a1 != 0 : !bib_dev_on()); /* the developer overlay */
     else if (!strcmp(c, "feed")) bib_action(BIB_ACT_FEED);
     else if (!strcmp(c, "play")) bib_action(BIB_ACT_PLAY);
+    else if (!strcmp(c, "hic")) bib_hiccups();
+    else if (!strcmp(c, "dream")) bib_daydream();
     else if (!strcmp(c, "sleep")) pet_event(p, PET_SLEEP);
     else if (!strcmp(c, "wake")) pet_event(p, PET_WAKE);
     ui_unlock();

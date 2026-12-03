@@ -30,7 +30,7 @@ static uint32_t next(uint32_t *s) /* xorshift32: deterministic, and saved with t
 static float rnd(uint32_t *s, float a, float b) { return a + (b - a) * (next(s) % 10000) / 10000.0f; }
 
 pet_tune_t pet_tune = {
-    .urges = {{0, .10f, BIB_ANGRY, BIB_FURIOUS},      {0, .22f, BIB_ANNOYED, BIB_BELLIGERENT}, /* hangry */
+    .urges = {{0, .10f, BIB_ANGRY, BIB_FURIOUS},      {0, .35f, BIB_HUNGRY, BIB_ANNOYED}, /* hungry, then hangry */
               {1, .12f, BIB_EXHAUSTED, BIB_DULL},     {1, .25f, BIB_TIRED, BIB_SLEEPY},
               {3, .10f, BIB_LONELY, BIB_DESPONDENT},  {3, .22f, BIB_HURT, BIB_SAD},
               {2, .12f, BIB_BORED, BIB_CYNICAL},      {4, .10f, BIB_GLOOMY, BIB_NERVOUS}}, /* cooped up, restless */
@@ -42,12 +42,13 @@ pet_tune_t pet_tune = {
     .waking_min = 15, .walk_now = 20,
     .away_h = 4, .sulk_love = 0.35f,
     .after_win = 180, .after_lose = 120, .after_record = 120, .after_fright = 30, .after_flood = 60, .after_sulk = 180,
-    .after_missed = 60, .after_fed_up = 60,
+    .after_missed = 60, .after_fed_up = 60, .after_gag = 60,
+    .daydream_s = 12, .hic_per_h = 0.3f,
     .loud_db = 75, .loud_jump = 20, .shock_db = 88,
     .flood_n = 3, .flood_s = 10,
     .furious = 5, .rage = 8, .swear = 11,
     .meet_like = 50, .meet_shy = 0.3f, .meet_wary = 0.5f, .meet_rude = 2,
-    .full_line = 0.85f, .disgust_s = 120, .play_tired = 0.15f, .play_bored = 0.3f,
+    .full_line = 0.85f, .feed_again = 0.7f, .feed_snap = 0.3f, .feed_grab = 0.1f, .hand_now = 0.3f, .hand_never = 0.25f, .play_tired = 0.15f, .play_bored = 0.3f, .play_again = 0.35f, .fun_full = 0.95f,
     .rewake_min = 5,
     .near_room = -80, .near_close = -60, .near_touch = -40, .near_gone_s = 60, .near_apart_h = 8,
     .after_friend = 120, .after_parted = 90, .after_feeling = 60,
@@ -60,10 +61,10 @@ const pet_knob_t pet_knobs[] = {
     K(bat_low, 0, 50), K(bat_tired, 0, 30), K(bat_empty, 0, 15),
     K(waking_min, 0, 60), K(walk_now, 3, 60), K(away_h, 0.5f, 12), K(sulk_love, 0, 1),
     K(after_win, 0, 900), K(after_lose, 0, 900), K(after_record, 0, 900), K(after_fright, 0, 300), K(after_flood, 0, 300),
-    K(after_sulk, 0, 900), K(after_missed, 0, 300), K(after_fed_up, 0, 300),
+    K(after_sulk, 0, 900), K(after_missed, 0, 300), K(after_fed_up, 0, 300), K(after_gag, 0, 300), K(daydream_s, 3, 120), K(hic_per_h, 0, 60),
     K(loud_db, 50, 110), K(loud_jump, 5, 50), K(shock_db, 60, 120), K(flood_n, 2, 8), K(flood_s, 5, 120),
     K(furious, 2, 20), K(rage, 3, 25), K(swear, 4, 30), K(meet_like, -50, 150), K(meet_shy, 0, 1), K(meet_wary, 0, 1), K(meet_rude, 0, 6),
-    K(full_line, 0.5f, 1), K(disgust_s, 10, 600), K(play_tired, 0, 0.5f), K(play_bored, 0, 1), K(rewake_min, 0, 30),
+    K(full_line, 0.5f, 1), K(feed_again, 0.1f, 0.9f), K(feed_snap, 0, 1), K(feed_grab, 0, 1), K(hand_now, 0, 1), K(hand_never, 0, 1), K(play_tired, 0, 1), K(play_bored, 0, 1), K(play_again, 0, 1), K(fun_full, 0, 1), K(rewake_min, 0, 30),
     K(near_room, -100, -30), K(near_close, -90, -20), K(near_touch, -80, -10), K(near_gone_s, 10, 600), K(near_apart_h, 0.5f, 48),
     K(after_friend, 0, 900), K(after_parted, 0, 900), K(after_feeling, 0, 900),
 };
@@ -124,6 +125,8 @@ static void advance(pet_t *p, int64_t t, int dt, int tz_min)
         if (((night && p->energy < 0.6f) || p->energy < 0.06f) && t >= p->up_until) p->asleep = true, p->after_mood = -1;
     }
     p->annoy = fmaxf(0, p->annoy - dt / 90.0f);
+    /* hungry again: feeding is back on (> 0: an overfeed saved by older firmware, not a no) */
+    if (p->stuffed_at > 0 || (p->stuffed_at && p->food < pet_tune.feed_again)) p->stuffed_at = 0;
     p->stride *= expf(-dt / 30.0f);
     if (p->after_mood >= 0 && t + dt >= p->after_until) p->after_mood = -1;
     p->food = clamp01(p->food), p->energy = clamp01(p->energy), p->fun = clamp01(p->fun);
@@ -151,21 +154,30 @@ static void played(pet_t *p)
     p->fun = clamp01(p->fun + 0.35f), p->love = clamp01(p->love + 0.05f), p->energy = clamp01(p->energy - 0.04f);
 }
 
+bool pet_feed_ok(const pet_t *p) { return p->stuffed_at >= 0; }
+
 int pet_event(pet_t *p, int ev)
 {
     const pet_tune_t *k = &pet_tune;
     switch (ev) {
-    case PET_FEED: {
-        bool stuffed = p->food > k->full_line, again = stuffed && p->stuffed_at && p->last - p->stuffed_at < (int64_t)k->disgust_s;
-        p->food = clamp01(p->food + 0.4f), p->fun = clamp01(p->fun + 0.05f);
-        if (stuffed) p->stuffed_at = p->last;
-        return again ? BIB_DISGUSTED : stuffed ? BIB_NAUSEOUS : BIB_CONTENT;
+    case PET_FEED: case PET_BITE: {
+        float part = ev == PET_BITE ? 1 / 3.0f : 1; /* three bites make a feed */
+        bool stuffed = p->food > k->full_line;
+        if (ev == PET_BITE && stuffed) { p->annoy += 0.3f, p->stuffed_at = -(p->last ? p->last : 1); return BIB_REFUSE; } /* a treat offered to a full Bib: he turns it down */
+        p->food = clamp01(p->food + 0.4f * part), p->fun = clamp01(p->fun + 0.05f * part);
+        return BIB_CONTENT;
     }
     case PET_PLAY: {
         if (p->energy < k->play_tired) return BIB_NO; /* too tired to play */
         bool bored = p->fun < k->play_bored;
         played(p);
         return bored ? BIB_YES : BIB_HAPPY;
+    }
+    case PET_TOY: { /* a fifth of a play, a bit at a time */
+        if (p->energy < k->play_tired) return BIB_NO;
+        bool had = p->fun > k->fun_full;
+        p->fun = clamp01(p->fun + 0.07f), p->love = clamp01(p->love + 0.01f), p->energy = clamp01(p->energy - 0.008f);
+        return had ? BIB_BORED : BIB_HAPPY;
     }
     case PET_STROKE:
         p->love = clamp01(p->love + 0.05f), p->fun = clamp01(p->fun + 0.01f);
@@ -205,6 +217,9 @@ int pet_event(pet_t *p, int ev)
         if (p->asleep) return -1;
         after(p, BIB_LONELY, k->after_parted, PET_AFTER_PARTED);
         return BIB_SAD;
+    case PET_GAG: /* shaken till he gagged: the fun goes out of him, and he stays green a while */
+        p->fun = clamp01(p->fun - 0.15f), p->love = clamp01(p->love - 0.05f), p->annoy += 1;
+        return after(p, BIB_NAUSEOUS, k->after_gag, PET_AFTER_GAG);
     case PET_FED_UP: {
         int m = p->annoy < k->furious ? BIB_ANGRY : p->annoy < k->rage ? BIB_FURIOUS : p->annoy < k->swear ? BIB_RAGE : BIB_SWEARING;
         after(p, BIB_ANNOYED, k->after_fed_up, PET_AFTER_FED_UP); /* it takes a minute to calm down */

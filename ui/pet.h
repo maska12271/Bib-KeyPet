@@ -35,7 +35,7 @@ typedef struct {
     float day_base;
     float stride;             /* recent steps, fading in half a minute: walking now */
     float unseen;             /* hours awake since anyone touched him */
-    int64_t after_until, rare_at, hold_since, charge_since, woke_at, stuffed_at;
+    int64_t after_until, rare_at, hold_since, charge_since, woke_at, stuffed_at; /* stuffed_at: minus the time he turned food down (0: never, or hungry again since) */
 } pet_t;
 _Static_assert(sizeof(pet_t) <= 256, "the firmware reads it back into a 256-byte buffer (main.c pet_load)");
 
@@ -49,18 +49,23 @@ enum { PET_FEED, PET_PLAY, PET_STROKE, PET_POKE, PET_STEP, PET_SHAKE, PET_WAKE, 
        PET_FED_UP,   /* poked once too often: the face for how much he has had */
        PET_FRIEND_HI,  /* the other Bib came into the room */
        PET_FRIEND_HI_LONG, /* the same, after hours apart */
-       PET_FRIEND_BYE }; /* it left */
+       PET_FRIEND_BYE,   /* it left */
+       PET_BITE,         /* one treat of the feeding game: a third of a feed */
+       PET_TOY,          /* one catch in a toy game (a headbutt, a pounce, a pop): a fifth of a play */
+       PET_GAG };        /* shaken three times in a row: he gags, and is queasy and glum for a while */
 /* How near the other Bib is, from its signal */
 enum { PET_NEAR_NONE, PET_NEAR_FAR, PET_NEAR_ROOM, PET_NEAR_CLOSE, PET_NEAR_TOUCH };
 /* What an aftertaste came from */
 enum { PET_AFTER_WIN, PET_AFTER_LOSE, PET_AFTER_RECORD, PET_AFTER_FRIGHT, PET_AFTER_FLOOD, PET_AFTER_SULK, PET_AFTER_MISSED,
-       PET_AFTER_FED_UP, PET_AFTER_FRIEND, PET_AFTER_PARTED, PET_AFTER_FEELING };
+       PET_AFTER_FED_UP, PET_AFTER_FRIEND, PET_AFTER_PARTED, PET_AFTER_FEELING, PET_AFTER_GAG };
 
 void pet_init(pet_t *p, int64_t now, int tz_min, uint32_t seed);
 /* Advance to `now`, catching up any gap (minutes or days off) in small steps, sleep included. */
 void pet_update(pet_t *p, int64_t now, int tz_min);
 /* Returns a mood to react with (BIB_*), or -1. */
 int pet_event(pet_t *p, int ev);
+/* false after he turned food down, until he is hungry again (pet_tune.feed_again): «Кормить» is greyed out */
+bool pet_feed_ok(const pet_t *p);
 /* A feeling the other Bib sent: it lingers as an aftertaste. */
 void pet_feeling(pet_t *p, int mood);
 /* Who he thinks you are when handed over: roll is 0..99. */
@@ -104,15 +109,22 @@ typedef struct {
     float bat_low, bat_tired, bat_empty; /* %: nervous, tired, sick */
     float waking_min, walk_now;         /* sleepy after waking up; steps lately that make a walk */
     float away_h, sulk_love;            /* back after hours alone: sulks if love is under sulk_love, glad otherwise */
-    float after_win, after_lose, after_record, after_fright, after_flood, after_sulk, after_missed, after_fed_up; /* s */
+    float after_win, after_lose, after_record, after_fright, after_flood, after_sulk, after_missed, after_fed_up, after_gag; /* s */
+    float daydream_s;                   /* nothing has happened this long (no touch, no reaction): his eyes drift off, dreaming */
+    float hic_per_h;                    /* hiccups: how often they come on, a chance per hour awake */
     float loud_db, loud_jump, shock_db; /* a bang: this loud, this much over the room; shocked over shock_db */
     float flood_n, flood_s;             /* notifications: this many within this many seconds */
     float furious, rage, swear;         /* annoyance (pokes) for each step up from angry when fed up */
     float meet_like, meet_shy, meet_wary, meet_rude; /* meeting: % chance to like at valence 0 (±35 at ±1); the share of
                                                         likes that come out shy, of dislikes that stay wary; annoyed
                                                         this much a dislike is belligerent */
-    float full_line, disgust_s;         /* fed over full_line: nauseous, and again within disgust_s: disgusted */
+    float full_line, feed_again;        /* fed over full_line: the food is turned down, and feeding is off until food < feed_again */
+    float feed_snap;                    /* hungrier than this he snaps the food off the rim or out of a finger (a gecko's tongue) */
+    float feed_grab;                    /* starving, under this: he takes one of the three himself, nobody has to pick */
+    float hand_now, hand_never;         /* food held out to a hungry Bib: the share of times he snaps it at once, and never
+                                           (waits to be fed); the rest he holds out 1-3 s. Starving: always at once */
     float play_tired, play_bored;       /* play: refuses under this energy, can't wait under this fun */
+    float play_again, fun_full;         /* «Играть» back on once rested to this energy; over fun_full he loses interest */
     float rewake_min;                   /* woken again this soon after the last time: indignant */
     /* the other Bib: signal (dBm) for each step nearer, the s it must be unheard to be gone, hours apart that make a
        reunion, how long meeting, parting and a sent feeling linger (s) */

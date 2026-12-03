@@ -32,6 +32,7 @@
   button { background: var(--btn); color: var(--text); border: 1px solid #353844; border-radius: 8px; padding: 7px 6px;
            font: inherit; cursor: pointer; transition: background .1s; }
   button:hover { background: var(--btn-hover); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
   button.on { background: var(--accent); border-color: var(--accent); color: #0b0c0e; }
   button.cur { border-color: var(--accent); }
   #mood { font-size: 22px; font-weight: 600; }
@@ -53,9 +54,8 @@
             background: #141519; color: var(--text); font: inherit; }
   #moods button { font-size: 12px; padding: 6px 4px; }
   .need { display: grid; grid-template-columns: 110px 1fr 38px; gap: 8px; align-items: center; margin: 3px 0; font-size: 12px; }
-  .bar { height: 8px; border-radius: 4px; background: #262830; overflow: hidden; position: relative; }
-  .bar > i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); border-radius: 4px; }
-  .bar.low > i { background: var(--warn); }
+  .need input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+  .need input[type=range].low { accent-color: var(--warn); }
   .val { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -112,8 +112,10 @@
   <div id="needs"></div>
   <div class="mono" id="petinfo"></div>
   <div class="grid" style="margin-top:8px">
-    <button id="feed">Покормить</button>
+    <button id="feed" title="Три угощения на выбор, затем перетащите его на лицо">Покормить</button>
     <button id="play">Поиграть</button>
+    <button id="hic" title="Икота на минуту; вылечить — испугать: тапнуть по лицу">Икота</button>
+    <button id="dream" title="Будто его давно не трогали (сам начинает мечтать через 12 с без касаний)">Мечтать</button>
     <button id="auto" class="on">Авто-настроение</button>
   </div>
   <div class="grid" style="margin-top:6px" id="speeds">
@@ -165,14 +167,14 @@ const RU = {
   asleep: 'спит', skeptical: 'скептичный', curious: 'любопытство', love: 'влюблён', dizzy: 'кружится голова', ouch: 'ай!',
   stoned: 'накуренный', pinkeye: 'конъюнктивит', nauseous: 'тошнит', sick: 'заболел', tired: 'устал', exhausted: 'истощение',
   annoyed: 'раздражение', furious: 'бешенство', rage: 'ярость (красная)', swearing: 'маты', indignant: 'возмущение',
-  belligerent: 'воинственность', hurt: 'обида', disgusted: 'отвращение',
+  belligerent: 'воинственность', hurt: 'обида',
   suspicious: 'подозрительность', cynical: 'цинизм', afraid: 'страх', nervous: 'нервозность',
   despondent: 'уныние', lonely: 'одиночество', gloomy: 'мрачность', dull: 'отсталость', shy: 'застенчивость', smug: 'самодовольство',
   bored: 'скука', shocked: 'шок', dismayed: 'смятение', puzzled: 'озадаченность',
-  amazed: 'изумление', cheeky: 'дерзость', content: 'удовлетворённость', comfy: 'комфорт', yes: 'согласие', no: 'отказ',
+  amazed: 'изумление', cheeky: 'дерзость', content: 'удовлетворённость', comfy: 'комфорт', yes: 'согласие', no: 'отказ', refuse: 'воротит нос', hungry: 'голоден', refuses: 'не хочет есть', hic: 'ик!', boo: 'испугался — икота прошла', 'daydream over': 'очнулся', 'had enough': 'наигрался',
   meet: 'знакомится…', 'likes you': 'ты ему понравился', 'dislikes you': 'ты ему не понравился', wary: 'насторожился',
-  poke: 'тык', 'fed up': 'надоели тычки', 'shaken silly': 'растрясли', "time's up": 'время вышло!', yum: 'ням!', 'too full': 'объелся',
-  enough: 'хватит кормить!', play: 'играем!', 'worn out': 'нет сил играть', 'woken up': 'разбудили', pet: 'гладят',
+  poke: 'тык', 'fed up': 'надоели тычки', gag: 'растрясли до тошноты', "time's up": 'время вышло!', yum: 'ням!',
+  play: 'играем!', 'worn out': 'нет сил играть', 'woken up': 'разбудили', pet: 'гладят',
   'face down': 'лежит экраном вниз', 'woke up': 'проснулся', bang: 'громкий звук!', dropped: 'уронили!', 'upside down': 'вверх ногами',
   flood: 'много уведомлений', answered: 'ответили на звонок', declined: 'отклонили звонок', 'missed call': 'пропущенный звонок',
   paired: 'телефон подключён', 'glad you\'re back': 'рад, что вернулись', sulks: 'обиделся, что долго не заходили',
@@ -435,9 +437,16 @@ const SCREENS = { pair: 'сопряжение', call: 'звонок', banner: '�
   games: 'игры', xo: 'крестики-нолики', eight: 'шар-восьмёрка', coin: 'монетка', dice: 'кубик', noise: 'шумомер', settings: 'настройки', reaction: 'реакция', weather: 'погода', find: 'где телефон' };
 const NEEDS = [['food', 'Еда'], ['energy', 'Энергия'], ['fun', 'Веселье'], ['love', 'Внимание'], ['walk', 'Прогулки'], ['dayMood', 'Настроение дня']];
 const needsEl = document.getElementById('needs');
-needsEl.innerHTML = NEEDS.map(([k, t]) => `<div class="need"><span>${t}</span><div class="bar" id="bar-${k}"><i></i></div><span class="val" id="val-${k}"></span></div>`).join('');
-document.getElementById('feed').onclick = () => M._sim_action(0);
-document.getElementById('play').onclick = () => M._sim_action(1);
+needsEl.innerHTML = NEEDS.map(([k, t]) => `<div class="need"><span>${t}</span><input type="range" id="bar-${k}" min="${k === 'dayMood' ? -100 : 0}" max="100" step="1"><span class="val" id="val-${k}"></span></div>`).join('');
+NEEDS.forEach(([k], i) => { /* a slider sets that need; it follows him again once let go */
+  const el = document.getElementById('bar-' + k);
+  el.oninput = () => M._sim_set_need(i, el.value / 100);
+  el.onchange = () => el.blur();
+});
+document.getElementById('feed').onclick = () => M._sim_feed_game(); /* the same as «Кормить» on his page */
+document.getElementById('play').onclick = () => M._sim_play_game(); /* the same as «Играть» on his page */
+document.getElementById('hic').onclick = () => M._sim_hiccups();
+document.getElementById('dream').onclick = () => M._sim_daydream();
 const autoBtn = document.getElementById('auto');
 autoBtn.onclick = () => M._sim_auto(1);
 for (const b of document.querySelectorAll('#speeds [data-speed]')) b.onclick = () => {
@@ -544,19 +553,21 @@ function tick(now) {
     reactEl.textContent = st.reaction ? '↳ ' + (RU[st.reaction] || st.reaction) : '';
     for (const b of moodsEl.children) b.classList.toggle('cur', b.dataset.mood === st.mood);
     autoBtn.classList.toggle('on', st.auto);
+    document.getElementById('feed').disabled = !st.canFeed; /* he turned food down: not till he is hungry again */
+    document.getElementById('play').disabled = !st.canPlay; /* too tired to play: not till he has rested */
     const on = M._sim_get_volume() > 0;
     muteBtn.classList.toggle('on', on);
     muteBtn.textContent = on ? 'Звук включён' : 'Звук выключен';
     for (const [k] of NEEDS) {
-      const v = st[k], frac = k === 'dayMood' ? (v + 1) / 2 : v;
-      document.querySelector(`#bar-${k} > i`).style.width = (frac * 100).toFixed(1) + '%';
-      document.getElementById('bar-' + k).classList.toggle('low', frac < 0.25);
+      const v = st[k], frac = k === 'dayMood' ? (v + 1) / 2 : v, el = document.getElementById('bar-' + k);
+      if (document.activeElement !== el) el.value = Math.round(v * 100);
+      el.classList.toggle('low', frac < 0.25);
       document.getElementById('val-' + k).textContent = k === 'dayMood' ? (v >= 0 ? '+' : '') + v.toFixed(2) : Math.round(v * 100) + '%';
     }
     const clock = new Date(simNow() * 1000).toLocaleString('ru-RU', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
     document.getElementById('petinfo').textContent =
       `время Биба  ${clock}${timeSpeed > 1 ? '  (×' + timeSpeed + ')' : ''}\n` +
-      `состояние   ${st.asleep ? 'спит' : 'не спит'}, ${RU[st.mood] || st.mood}${st.auto ? '' : ' (выбрано вручную)'}\n` +
+      `состояние   ${st.asleep ? 'спит' : 'не спит'}, ${RU[st.mood] || st.mood}${st.auto ? '' : ' (выбрано вручную)'}${st.dream ? ', мечтает' : ''}${st.hic ? ', икает' : ''}\n` +
       `экран       ${SCREENS[st.screen] || st.screen}`;
     const f = v => (v >= 0 ? ' ' : '') + v.toFixed(2);
     readout.textContent =
