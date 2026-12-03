@@ -24,6 +24,9 @@ enum {
     PHONE_FOUND,        /* Bib itself was found: the app's «Найти» is over */
     PHONE_LIST_DONE,    /* «Список»: ticked, unticked on Bib (uid: the item) */
     PHONE_LIST_UNDONE,
+    PHONE_SEEK,         /* music: play from second uid (the Android app; the iPhone cannot be told a place) */
+    PHONE_SHUFFLE,      /* music: the iPhone's next shuffle / repeat mode (AMS); Android does not tell us its modes */
+    PHONE_REPEAT,
     PHONE_CMD_COUNT
 };
 
@@ -34,6 +37,7 @@ void phone_note_gone(uint32_t uid);
 void phone_call(uint32_t uid, const char *name, const char *kind);             /* name NULL: the call is over */
 void phone_track(const char *title, const char *artist, int dur_s, float pos_s, bool playing); /* title NULL: nothing */
 void phone_volume(float v);                                                     /* 0..1 */
+void phone_queue(int shuffle, int repeat); /* the iPhone's shuffle and repeat: 0 off, 1 one, 2 all (-1: not told) */
 
 void phone_find_ack(void);  /* the app is ringing */
 void phone_find_over(void); /* the phone was found there */

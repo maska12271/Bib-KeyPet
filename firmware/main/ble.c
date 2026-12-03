@@ -2,7 +2,8 @@
    Bib advertises asking for Apple's notification and media services; the phone pairs once (numeric comparison: the
    same 6 digits on both screens) and bonds. Then, as a GATT client of the phone:
      ANCS  notifications and incoming calls -> phone_note / phone_call; dismiss, answer, decline go back
-     AMS   now playing (title, artist, duration, position, volume) -> phone_track; play/pause, tracks, volume go back
+     AMS   now playing (title, artist, duration, position, volume, shuffle, repeat) -> phone_track, phone_queue;
+           play/pause, tracks, volume, the next shuffle and repeat modes go back
      CTS   the phone's clock and time zone -> the system clock (Bib's day and the clock app)
    Bib is also a tiny Bluetooth keyboard with two media keys (HID): iOS lists keyboards in Settings -> Bluetooth
    (a plain BLE device it would not show), and "volume up" is the Camera app's shutter.
@@ -202,7 +203,7 @@ static void ancs_action(uint32_t uid, uint8_t action) /* 0 positive (answer), 1 
 }
 
 /* ---------- AMS: now playing ---------- */
-static struct { char title[64], artist[48]; float dur, pos; bool playing; float vol; } np;
+static struct { char title[64], artist[48]; float dur, pos; bool playing; float vol; int shuffle, repeat; } np = {.shuffle = -1, .repeat = -1};
 
 static void ui_track(void *a)
 {
@@ -210,6 +211,7 @@ static void ui_track(void *a)
     phone_track(np.title[0] ? np.title : NULL, np.artist, (int)np.dur, np.pos, np.playing);
 }
 static void ui_volume(void *a) { (void)a; phone_volume(np.vol); }
+static void ui_queue(void *a) { (void)a; phone_queue(np.shuffle, np.repeat); }
 
 static void ams_update(const uint8_t *d, int len) /* entity, attribute, flags, value */
 {
@@ -227,6 +229,10 @@ static void ams_update(const uint8_t *d, int len) /* entity, attribute, flags, v
         np.vol = strtof(v, NULL);
         ui(ui_volume, NULL);
         return;
+    } else if (d[0] == 1 && (d[1] == 2 || d[1] == 3)) { /* the queue: shuffle, repeat (0 off, 1 one, 2 all) */
+        *(d[1] == 2 ? &np.shuffle : &np.repeat) = atoi(v);
+        ui(ui_queue, NULL);
+        return;
     } else if (d[0] == 2 && d[1] == 0) snprintf(np.artist, sizeof np.artist, "%.47s", v), trim_utf8(np.artist);
     else if (d[0] == 2 && d[1] == 2) snprintf(np.title, sizeof np.title, "%.63s", v), trim_utf8(np.title);
     else if (d[0] == 2 && d[1] == 3) np.dur = strtof(v, NULL);
@@ -240,7 +246,12 @@ bool ble_app_here(void) { return app_phone && ble_debug_on(); }
 
 static void command(int cmd, uint32_t uid)
 {
-    if (cmd >= PHONE_FIND_PHONE) { /* only the app can do these; a web page ignores them */
+    if ((cmd == PHONE_SHUFFLE || cmd == PHONE_REPEAT) && !app_phone) { /* AMS: Advance Shuffle Mode 8, Advance Repeat Mode 7 */
+        uint8_t rc = cmd == PHONE_SHUFFLE ? 8 : 7;
+        if (b.rc) ble_gattc_write_flat(b.conn, b.rc, &rc, 1, NULL, NULL);
+        return;
+    }
+    if (cmd >= PHONE_FIND_PHONE) { /* only the app can do these (seeking too); a web page ignores them */
         if (ble_debug_on()) {
             char t[48];
             snprintf(t, sizeof t, "@A %s %u\n", phone_command_name(cmd), (unsigned)uid);
@@ -428,9 +439,14 @@ static void step(void)
             started = b.eu && !ble_gattc_write_flat(b.conn, b.eu, track, sizeof track, on_written, NULL);
             break;
         }
-        case 14: started = b.lt && !ble_gattc_read(b.conn, b.lt, on_read, &b.lt); break;
-        case 15: started = b.ct && !ble_gattc_read(b.conn, b.ct, on_read, &b.ct); break;
-        case 16:
+        case 14: { /* the queue's shuffle and repeat modes */
+            static const uint8_t queue[] = {1, 2, 3};
+            started = b.eu && !ble_gattc_write_flat(b.conn, b.eu, queue, sizeof queue, on_written, NULL);
+            break;
+        }
+        case 15: started = b.lt && !ble_gattc_read(b.conn, b.lt, on_read, &b.lt); break;
+        case 16: started = b.ct && !ble_gattc_read(b.conn, b.ct, on_read, &b.ct); break;
+        case 17:
             if (!b.ns && !b.eu && !b.ct && b.retries++ < 3) { /* nothing at all: the phone was not ready to be asked yet */
                 ESP_LOGW(TAG, "no services found, looking again in 2 s");
                 ble_npl_callout_reset(&again, ble_npl_time_ms_to_ticks32(2000));

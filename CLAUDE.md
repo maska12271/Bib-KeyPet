@@ -150,7 +150,10 @@ the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the
 (main.c marks a new version good after 15 s).
 
 **Android music** (`BibMedia.kt`): the phone's active media session -> `track <dur> <pos> <0|1> title|artist`,
-`track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Bib's buttons -> the session's controls.
+`track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Bib's buttons -> the session's controls,
+a finger on the music screen's bar -> `@A seek <s>` -> `seekTo` (Android only). The iPhone instead tells its shuffle/repeat modes
+(AMS queue entity -> `phone_queue`) and takes «advance» commands (`PHONE_SHUFFLE`, `PHONE_REPEAT`): those buttons show only then.
+Music screen buttons y 344 (shuffle/repeat at the ends, y 330); bibsim status `music=<playing>:<s>:<shuffle>:<repeat>`.
 
 **Finding** (`shell_find`, «Где телефон» in phone.c, `BibRing.kt`): app -> `find` / `find stop`; Bib -> `@A found`,
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Bib calls, `voice_shout` ignores

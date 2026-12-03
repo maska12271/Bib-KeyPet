@@ -335,6 +335,7 @@ object BibLink {
             "play_pause" -> main.post { if (!BibMedia.command("play_pause")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
             "next" -> main.post { if (!BibMedia.command("next")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT) }
             "prev" -> main.post { if (!BibMedia.command("prev")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+            "seek" -> p.getOrNull(2)?.toLongOrNull()?.let { s -> main.post { BibMedia.seek(s) } } // a place on Bib's bar
             "vol_up" -> volume(ctx, AudioManager.ADJUST_RAISE)
             "vol_down" -> volume(ctx, AudioManager.ADJUST_LOWER)
         }

@@ -133,6 +133,11 @@ object BibMedia {
         return true
     }
 
+    /** Play from second [s] of the track (a finger on Bib's bar). Only a session can; the media keys cannot. */
+    fun seek(s: Long) {
+        controller?.transportControls?.seekTo(s.coerceAtLeast(0) * 1000)
+    }
+
     /** One line, no field separator, within the bytes Bib keeps. */
     private fun clean(s: String, maxBytes: Int): String {
         val one = s.replace('|', '/').replace('\n', ' ').trim()

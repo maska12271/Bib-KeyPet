@@ -35,6 +35,7 @@ static struct {
     int clicks, rclicks, mx, my, moves, scroll, drags, held; /* what the remote sent it */
     const char *media;                 /* the last media key */
     bool noinput;                      /* the Android phone has not switched Bib's keys on */
+    int shuffle, repeat;               /* the iPhone's modes */
 } fp = {.vol = 0.5f, .last = ""};
 
 static float pos_now(void) { return fp.pos + (fp.playing ? lv_tick_elaps(fp.at) / 1000.0f : 0); }
@@ -59,6 +60,9 @@ static void on_command(int cmd, uint32_t uid)
     case PHONE_VOL_UP:
     case PHONE_VOL_DOWN: fp.vol = fmaxf(0, fminf(1, fp.vol + (cmd == PHONE_VOL_UP ? 1 : -1) / 16.0f)), phone_volume(fp.vol); break;
     case PHONE_SHUTTER: fp.shots++; break;
+    case PHONE_SEEK: fp.pos = (float)uid, fp.at = lv_tick_get(), send_track(); break; /* the app: play from there */
+    case PHONE_SHUFFLE: fp.shuffle = fp.shuffle ? 0 : 2, phone_queue(fp.shuffle, fp.repeat); break; /* an iPhone: off, all */
+    case PHONE_REPEAT: fp.repeat = (fp.repeat + 2) % 3, phone_queue(fp.shuffle, fp.repeat); break; /* off, all, one */
     case PHONE_FIND_PHONE: if (fp.link == PHONE_ON) phone_find_ack(); break; /* the app answers */
     case PHONE_PAIR_OK:
         if (fp.host == HOST_PAIRING) { fp.host = HOST_ON, phone_host(HOST_ON, 0); break; } /* it was the computer asking */
@@ -116,6 +120,13 @@ const char *fake_host_report(void)
     return s;
 }
 const char *fake_phone_last(void) { return fp.last; }
+const char *fake_music_report(void)
+{
+    static char s[48];
+    float pos = fp.pos + (fp.playing ? lv_tick_elaps(fp.at) / 1000.0f : 0);
+    snprintf(s, sizeof s, "music=%d:%d:%d:%d", fp.playing, (int)pos, fp.shuffle, fp.repeat);
+    return s;
+}
 int fake_phone_shots(void) { return fp.shots; }
 
 void fake_phone(char kind, int arg)
@@ -126,6 +137,7 @@ void fake_phone(char kind, int arg)
         fp.link = arg == 1 ? PHONE_PAIRING : arg >= 2 ? PHONE_ON : PHONE_OFF;
         phone_link(fp.link, 482913);
         if (fp.link == PHONE_ON) phone_volume(fp.vol), send_track();
+        if (fp.link == PHONE_ON && !fp.app) phone_queue(fp.shuffle, fp.repeat); /* only an iPhone tells its modes */
     } else if (kind == 'H') {
         fp.noinput = arg != 0; /* the Android phone has (0) or has not (1) switched Bib's keys on */
     } else if (fp.link != PHONE_ON) {
