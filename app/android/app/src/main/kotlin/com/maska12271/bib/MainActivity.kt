@@ -103,7 +103,12 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "night" -> {
-                    BibLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7)
+                    BibLink.setNight(call.argument<Boolean>("on") ?: false, call.argument<Int>("from") ?: 23, call.argument<Int>("to") ?: 7,
+                        call.argument<Int>("pct"))
+                    result.success(status())
+                }
+                "nightNow" -> {
+                    BibLink.setNightNow(call.argument<Boolean>("on") ?: false)
                     result.success(status())
                 }
                 "bibSetting" -> {

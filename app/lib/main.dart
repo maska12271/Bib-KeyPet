@@ -234,6 +234,8 @@ class _HomePageState extends State<HomePage> {
     ];
   }
 
+  double? nightDrag; // the night's brightness while the finger is on its slider
+
   List<Widget> _nightRows(String state) {
     final n = (st['night'] as List?)?.map((e) => (e as num).toInt()).toList();
     if (n == null) {
@@ -245,9 +247,17 @@ class _HomePageState extends State<HomePage> {
             sub: state == 'on' ? 'Читаю настройку с Биба…' : 'Настраивается, когда Биб на связи'),
       ];
     }
-    final on = n[0] != 0, from = n[1], to = n[2];
-    Future<void> set(bool on, int from, int to) async {
-      final s = await _call('night', {'on': on, 'from': from, 'to': to});
+    final sched = n[0] != 0, from = n[1], to = n[2];
+    final full = n.length >= 5; // a Bib from before 1.20 knows only the schedule
+    final pct = full ? n[3] : 25, now = full && n[4] != 0;
+    String hh(int h) => '${h.toString().padLeft(2, '0')}:00';
+    Future<void> set(bool sched, int from, int to, [int? pct]) async {
+      final s = await _call('night', {'on': sched, 'from': from, 'to': to, 'pct': ?pct});
+      if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+    }
+
+    Future<void> switchNow(bool on) async {
+      final s = await _call('nightNow', {'on': on});
       if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
     }
 
@@ -258,46 +268,93 @@ class _HomePageState extends State<HomePage> {
           borderRadius: BorderRadius.circular(14),
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text),
           items: [
-            for (var h = 0; h < 24; h++) DropdownMenuItem(value: h, child: Text('${h.toString().padLeft(2, '0')}:00')),
+            for (var h = 0; h < 24; h++) DropdownMenuItem(value: h, child: Text(hh(h))),
           ],
           onChanged: (h) => h == null ? null : pick(h),
         );
 
+    final hours = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const SizedBox(width: 50),
+          Text('с', style: TextStyle(fontSize: 16, color: P.sub)),
+          const SizedBox(width: 10),
+          hour(from, (h) => set(sched, h, to)),
+          const SizedBox(width: 18),
+          Text('до', style: TextStyle(fontSize: 16, color: P.sub)),
+          const SizedBox(width: 10),
+          hour(to, (h) => set(sched, from, h)),
+        ]),
+        if (from == to)
+          Padding(
+            padding: const EdgeInsets.only(left: 50, bottom: 4),
+            child: Text('Начало и конец совпадают: по расписанию не включится.', style: TextStyle(color: P.accentText, fontSize: 12)),
+          ),
+      ]),
+    );
+
+    if (!full) { // the older Bib: its one switch is the schedule
+      return [
+        _Row(
+          icon: 'moon',
+          tint: _nightTint,
+          title: 'Ночной режим',
+          sub: 'Экран тусклый, без звуков; уведомления ждут утра. Обнови Биба: появятся включение вручную и яркость',
+          onTap: () => set(!sched, from, to),
+          trailing: _toggle(sched, (v) => set(v, from, to)),
+        ),
+        hours,
+      ];
+    }
+
+    final shown = nightDrag ?? pct.toDouble().clamp(5, 100);
     return [
       _Row(
         icon: 'moon',
         tint: _nightTint,
         title: 'Ночной режим',
-        sub: 'Экран тусклый, без звуков; уведомления ждут утра',
-        onTap: () => set(!on, from, to),
-        trailing: _toggle(on, (v) => set(v, from, to)),
+        sub: switch ((now, sched && from != to)) {
+          (true, true) => 'Включён до ${hh(to)}',
+          (true, false) => 'Включён, пока не выключишь',
+          (false, true) => 'Включится в ${hh(from)}',
+          (false, false) => 'Экран тусклый, без звуков; уведомления ждут утра',
+        },
+        onTap: () => switchNow(!now),
+        trailing: _toggle(now, switchNow),
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: _nightTint.withAlpha(P.dark ? 40 : 30), borderRadius: BorderRadius.circular(11)),
-              child: const Center(child: Ico('clock', size: 20, color: _nightTint)),
-            ),
-            const SizedBox(width: 14),
-            Text('с', style: TextStyle(fontSize: 16, color: P.sub)),
-            const SizedBox(width: 10),
-            hour(from, (h) => set(on, h, to)),
-            const SizedBox(width: 18),
-            Text('до', style: TextStyle(fontSize: 16, color: P.sub)),
-            const SizedBox(width: 10),
-            hour(to, (h) => set(on, from, h)),
-          ]),
-          if (from == to)
-            Padding(
-              padding: const EdgeInsets.only(left: 50, bottom: 4),
-              child: Text('Начало и конец совпадают: ночной режим не включится.', style: TextStyle(color: P.accentText, fontSize: 12)),
-            ),
-        ]),
+      _Row(
+        icon: 'clock',
+        tint: _nightTint,
+        title: 'По расписанию',
+        sub: sched ? 'Каждый день сам включится и выключится' : 'Выключено: только вручную',
+        onTap: () => set(!sched, from, to),
+        trailing: _toggle(sched, (v) => set(v, from, to)),
       ),
+      if (sched) hours,
+      Column(children: [
+        _Row(
+          icon: 'sun',
+          tint: _nightTint,
+          title: 'Яркость ночью',
+          sub: 'Экран не ярче этого, пока ночь',
+          trailing: Text('${shown.round()}%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: P.sub)),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(42, 0, 2, 6),
+          child: Slider(
+            value: shown.toDouble(),
+            min: 5,
+            max: 100,
+            divisions: 19,
+            onChanged: (v) => setState(() => nightDrag = v),
+            onChangeEnd: (v) async {
+              await set(sched, from, to, v.round());
+              if (mounted) setState(() => nightDrag = null);
+            },
+          ),
+        ),
+      ]),
     ];
   }
 

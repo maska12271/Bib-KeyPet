@@ -157,6 +157,13 @@ static void report(void) /* once a second: who is listening, and what they need 
         snprintf(s, sizeof s, "@A privacy %d\n", privacy_told);
         put(s);
     }
+    static int night_told = -1; /* night changed on Bib, or by the clock: the app asks for @C again */
+    int night_now = apps_night_on() | apps_night_now() << 1 | apps_night_from() << 2 | apps_night_to() << 7 | apps_night_pct() << 12;
+    if (!ble) night_told = -1;
+    else if (night_now != night_told) {
+        if (night_told >= 0) put("@A night\n");
+        night_told = night_now;
+    }
     if (usb || (ble && ble_full)) status(usb, ble && ble_full);
     if (ble && !ble_full) {
         bool ch;
@@ -231,9 +238,9 @@ static void config(void) /* @C: everything the settings page shows */
     snprintf(other, sizeof other, "%s", friend_name());
     for (char *c = other; *c; c++)
         if (*c == '"' || *c == '\\' || (unsigned char)*c < ' ') *c = ' ';
-    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"night\":[%d,%d,%d],\"feat\":[",
+    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"night\":[%d,%d,%d,%d,%d],\"feat\":[",
                      esp_app_get_description()->version, ble_name(), bib_power_after(), settings_brightness(), bib_eco_on(),
-                     phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to());
+                     phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to(), apps_night_pct(), apps_night_now());
     for (int f = 0; f < BIB_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", bib_feature_on(f));
     snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"far\":\"%s\",\"mtu\":%d}\n", other, friend_code(), ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
     put(b);
@@ -532,8 +539,15 @@ static void command(char *line)
         return;
     }
     if (!strcmp(c, "links")) { char t[240]; ble_links(t, sizeof t); put(t); return; }
+    if (!strcmp(c, "loops")) { char t[120]; loop_report(t, sizeof t); put(t); return; }
+    if (!strcmp(c, "qmi") && n > 1) { /* "qmi r <reg> [n]", "qmi w <reg> <val>", "qmi fifo", "qmi unit [bytes]"; hex or decimal */
+        char t[200];
+        qmi_debug(arg[1], n > 2 ? (int)strtol(arg[2], NULL, 0) : 0, n > 3 ? (int)strtol(arg[3], NULL, 0) : n > 2 && !strcmp(arg[1], "unit") ? (int)strtol(arg[2], NULL, 0) : 0, t, sizeof t);
+        put(t);
+        return;
+    }
     if (!strcmp(c, "timers")) { esp_timer_dump(stdout); return; } /* every esp_timer: period, times armed and fired (with ESP_TIMER_PROFILING) */
-    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2 (both by default), for measuring; answers "@P <bits>" */
+    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2, PWR_BATCH 4, PWR_CALM 8 (all by default), for measuring; answers "@P <bits>" */
         if (n > 1) power_bits_set(atoi(arg[1]));
         char t[24];
         snprintf(t, sizeof t, "@P %d\n", power_bits());
@@ -576,8 +590,11 @@ static void command(char *line)
         else shell_home();
     } else if (!strcmp(c, "open") && n > 1) shell_open(arg[1]);
     else if (!strcmp(c, "home")) shell_home();
-    else if (!strcmp(c, "night") && n > 1) /* night 1 23 7: on, from 23:00 to 07:00 */
-        apps_night(a1 != 0, n > 2 ? (int)a2 : apps_night_from(), n > 3 ? atoi(arg[3]) : apps_night_to()), settings_save();
+    else if (!strcmp(c, "night") && n > 1) { /* night 1 23 7 [25]: the schedule on, from 23:00 to 07:00 [at 25 %] */
+        apps_night(a1 != 0, n > 2 ? (int)a2 : apps_night_from(), n > 3 ? atoi(arg[3]) : apps_night_to());
+        if (n > 4) apps_night_level(atoi(arg[4]));
+        settings_save();
+    } else if (!strcmp(c, "nightnow") && n > 1) apps_night_set(a1 != 0), settings_save(); /* night by hand: 1 on, 0 off */
     else if (!strcmp(c, "dice") && n > 1) apps_dice_roll((int)a1); /* dice 20: throw a d20 */
     else if (!strcmp(c, "btn") && n > 1) shell_button((int)a1), shell_button_up((int)a1); /* a press, let go at once */
     else if (!strcmp(c, "meet")) bib_meet();

@@ -277,7 +277,7 @@ static void react(int mood, float secs, const char *name)
     s.react_name = name;
     if (!fresh) return; /* petting refreshes the same reaction every frame */
     static const struct { const char *name; int sound; } said[] = {
-        {"yum", VOICE_NOM}, {"blown", VOICE_OH}, {"dislikes you", VOICE_HMPH}, {"time's up", VOICE_ALARM},
+        {"yum", VOICE_NOM}, {"blown", VOICE_OH}, {"dislikes you", VOICE_HMPH}, {"time's up", -1 /* the timer rings itself, his voice on or off */},
         {"fed up", VOICE_GROWL}, {"gag", -1 /* the heaves end in a burp */}, {"hic", VOICE_HIC}, {"pet", VOICE_PURR}, {"meet", VOICE_HM}, {"face down", VOICE_YAWN}, {"won", VOICE_HAPPY}, {"lost", VOICE_SAD},
     };
     for (unsigned i = 0; i < sizeof said / sizeof said[0]; i++)
@@ -941,8 +941,8 @@ static void effects(int fx, float dt)
         lv_label_set_text(p->o, t);
         lv_obj_set_style_text_color(p->o, lv_color_hex(colors[lv_rand(0, 3)]), 0);
         launch(p, SCR / 2 + frand(-35, 35), 372, frand(-55, 55), frand(-130, -90), frand(1.2f, 1.7f));
-        s.spawn_t = 5.0f; /* one curse at a time, with its beep */
-        if (s.t - s.last_voice > 1) say(VOICE_CENSOR);
+        s.spawn_t = frand(0.9f, 1.4f); /* a curse every second or so, at most two in the air */
+        if (s.t - s.last_voice > 4) say(VOICE_CENSOR); /* the beep once a spell, not per symbol */
     }
     if (fx == FX_DROOL) { /* a drop swells at the corner of the mouth he hasn't got, lets go and falls */
         static const int sz[3][2] = {{14, 20}, {20, 28}, {26, 36}}; /* width, height of the three stages */

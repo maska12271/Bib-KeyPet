@@ -11,6 +11,7 @@ void shell_imu(float ax, float ay, float az, float dt); /* accelerometer in g, d
 void shell_button(int id);                              /* top BIB_BTN_PWR = menu / open, bottom BIB_BTN_BOOT = back / meet */
 void shell_button_up(int id);                           /* a key let go (only the bottom one tells: the top is the PMU's) */
 const char *shell_where(void);                          /* "bib", "menu" or the open app's id */
+bool shell_calm(void);                                  /* a plain page: the board may slow down between touches */
 bool shell_open(const char *id);                        /* jump straight into an app */
 void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
 
@@ -46,8 +47,11 @@ bool shell_locked(void);
 void apps_find_light(bool on);          /* the screen at full while he calls */
 void apps_version(const char *version); /* the firmware's, shown at the foot of the settings panel */
     /* force: show this % for now, never kept (-1: the owner's own again): the torch's full, the night's dim */
-void apps_night(bool on, int from, int to); /* night mode by the hour: from..to (wrapping midnight), kept by the host */
-bool apps_night_on(void);
+void apps_night(bool sched, int from, int to); /* night's schedule: on at `from`, off at `to` (hours, wrapping midnight) */
+void apps_night_set(bool on);               /* night by hand now, till the schedule's next start or end */
+void apps_night_level(int pct);             /* the night's brightness, 5..100 (25 at first); all kept by the host */
+int apps_night_pct(void);
+bool apps_night_on(void);                   /* the schedule is on */
 int apps_night_from(void);
 int apps_night_to(void);
 bool apps_night_now(void);                  /* it is night now: dim, silent, no pop-ups */

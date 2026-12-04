@@ -83,6 +83,9 @@ static void compose(phrase_t *p, int sound)
     case VOICE_HIC:
         add(p, (syl_t){.f0 = base * 1.2f, .f1 = base * 2.4f, .dur = .07f, .bright = 6, .open = 2, .noise = .3f, .amp = .8f});
         break;
+    case VOICE_POP: /* not a voice: a short rising plip with a splash in it */
+        add(p, (syl_t){.f0 = 700, .f1 = 1700, .dur = .045f, .bright = 3, .open = 1.5f, .noise = .25f, .amp = .9f});
+        break;
     case VOICE_BURP:
         add(p, (syl_t){.f0 = 130, .f1 = 85, .dur = .38f, .rough = 1, .bright = 7, .open = 1.5f, .wave = 1, .noise = .15f});
         break;
@@ -129,7 +132,14 @@ static void compose(phrase_t *p, int sound)
 }
 
 void voice_init(int rate) { v.rate = rate; v.i = v.cur.n = 0; v.rng = 0x1234567u; v.noise = 99; }
-void voice_say(int sound) { if (sound >= 0 && sound < VOICE_COUNT) v.pending = sound; }
+static void (*on_say)(void);
+void voice_on_say(void (*cb)(void)) { on_say = cb; }
+void voice_say(int sound)
+{
+    if (sound < 0 || sound >= VOICE_COUNT) return;
+    v.pending = sound;
+    if (on_say) on_say();
+}
 void voice_set_volume(float vol) { v.volume = vol < 0 ? 0 : vol > 1 ? 1 : vol; }
 float voice_volume(void) { return v.volume; }
 static bool muted;
@@ -142,6 +152,7 @@ void voice_shout(bool on)
 {
     if (on && !shout) shouted = 0;
     shout = on;
+    if (on && on_say) on_say();
 }
 bool voice_shouting(void) { return shout; }
 bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
@@ -149,7 +160,7 @@ bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
 const char *voice_name(int sound)
 {
     static const char *const names[VOICE_COUNT] = {"poke", "happy", "sad", "growl", "oh", "love", "purr", "nom",
-                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "find", "hic"};
+                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "find", "hic", "pop"};
     return sound >= 0 && sound < VOICE_COUNT ? names[sound] : "";
 }
 

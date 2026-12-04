@@ -583,9 +583,9 @@ function batStarts(rows) { /* one per start of the keychain, newest last */
 function batShow(rows) {
   $('batShow').disabled = false;
   $('batShow').textContent = 'Обновить';
-  const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent,asleep_percent,wakeups_per_s,pwr_wakes,pwr_radio\n' +
+  const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent,asleep_percent,wakeups_per_s,pwr_wakes,pwr_radio,pwr_batch,pwr_calm\n' +
     rows.map(([seq, up, mv, pct, fl, lit, asleep = -1, wakes = -1]) =>
-      [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit, asleep, wakes, fl >> 3 & 1, fl >> 4 & 1].join(',')).join('\n') + '\n';
+      [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit, asleep, wakes, fl >> 3 & 1, fl >> 4 & 1, fl >> 5 & 1, fl >> 6 & 1].join(',')).join('\n') + '\n';
   $('batCsv').href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
   $('batCsv').hidden = $('batChart').hidden = $('batNote').hidden = !rows.length;
   const c = $('batChart'), w = c.width = c.clientWidth * devicePixelRatio, h = c.height = 160 * devicePixelRatio, g = c.getContext('2d');
@@ -654,8 +654,11 @@ function wxLine(j, city) {
   const code = (c, isDay) => isDay === 0 ? c + 100 : c; /* night: Bib draws a moon */
   let from = h.time.findIndex(t => t > cur.time); /* the city's local times, both */
   if (from < 0) from = h.time.length;
-  const hours = h.time.slice(from, from + 24).map((t, k) =>
-    `${+t.slice(11, 13)},${r(h.temperature_2m[from + k])},${code(h.weather_code[from + k], h.is_day[from + k])}`).join(';') || '-';
+  let hours = h.time.slice(from, from + 24).map((t, k) =>
+    `${+t.slice(11, 13)},${r(h.temperature_2m[from + k])},${code(h.weather_code[from + k], h.is_day[from + k])}`);
+  const hm = s => typeof s === 'string' && s.length >= 16 ? s.slice(11, 13) + s.slice(14, 16) : null;
+  if (hm(d.sunrise?.[0]) && hm(d.sunset?.[0])) hours.push(`sun${hm(d.sunrise[0])}-${hm(d.sunset[0])}`); /* today's; older Bibs stop reading there */
+  hours = hours.join(';') || '-';
   const t = r(cur.temperature_2m);
   return {line: `${local} ${t} ${code(cur.weather_code, cur.is_day)} ${day(0)} ${day(1)} ${hours} ${city.replace(/\s+/g, ' ').slice(0, 24)}`,
           text: `${t}°, сегодня ${r(d.temperature_2m_min[0])}°…${r(d.temperature_2m_max[0])}°`};
@@ -696,7 +699,7 @@ async function weather(force) {
     try {
       const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto&forecast_days=3` +
         '&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day' +
-        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max');
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset');
       if (!res.ok) throw new Error(res.status);
       const got = {at: Date.now(), ...wxLine(await res.json(), c.name)};
       const now = towns(), at = now.findIndex(t => t.lat === c.lat && t.lon === c.lon); /* it may have been removed meanwhile */

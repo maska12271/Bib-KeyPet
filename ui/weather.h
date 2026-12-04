@@ -2,7 +2,8 @@
    One line (all times are the phone's local time, temperatures in whole °C, codes are WMO weather codes):
      <fetched, local seconds> <now_t> <now_code> <min> <max> <code> <rain%> <min1> <max1> <code1> <rain1%>
      <hours "h,t,code;h,t,code;..." or "-"> <city, may have spaces>
-   The first four numbers after the time and the next four are today and tomorrow. */
+   The first four numbers after the time and the next four are today and tomorrow. The hours may end with today's
+   sunrise and sunset, ";sun0841-1535" (or "sun0841-1535" alone for no hours): firmware from before stops reading there. */
 #pragma once
 #include "lvgl.h"
 #include <stdbool.h>

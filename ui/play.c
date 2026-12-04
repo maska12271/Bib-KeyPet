@@ -13,6 +13,7 @@
 #include "doodle.h"
 #include "moods.h"
 #include "pet.h"
+#include "voice.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -160,7 +161,10 @@ static void pop(int i, bool yours) /* only the ones you pop count: his own are j
     pl.bub[i].pop = 0.18f;
     lv_image_set_src(pl.bub[i].o, pl.pop_b);
     if (yours) hit();
-    else bib_react(BIB_HAPPY, 0.6f, "play"), pl.his++;
+    else {
+        bib_react(BIB_HAPPY, 0.6f, "play"), pl.his++;
+        if (bib_feature_on(BIB_F_VOICE)) voice_say(VOICE_POP); /* his tongue bursts it: the plip, not a chirp */
+    }
 }
 
 /* his tongue out to (sx, sy) and back; true at the moment it gets there */

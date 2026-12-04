@@ -170,6 +170,18 @@ const char *shell_where(void)
     return a == sh.bib_scr ? "bib" : a == sh.menu_scr ? "menu" : sh.open >= 0 ? apps[sh.open].id : "?";
 }
 
+/* plain pages: nothing on them needs the chip flat out, the microphone or the radio's fast pace, so the board may
+   slow down there between touches (main.c). Not Bib's face (drawn on both cores, listens), nor the games, the tilt
+   and shake pages, the radio's (remote, camera, find, friend, bt) or the microphone's (ask, noise) */
+bool shell_calm(void)
+{
+    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "timer", "stopwatch", "music", "settings", "notify", "torch"};
+    const char *w = shell_where();
+    for (int i = 0; i < (int)(sizeof calm / sizeof calm[0]); i++)
+        if (!strcmp(w, calm[i])) return true;
+    return false;
+}
+
 static void open_app(int i);
 static void group_leave(void);
 

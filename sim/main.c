@@ -176,7 +176,7 @@ static void run_event(const char *ev)
         char s[420];
         long long at = START + (int64_t)0;
         if (atoi(ev + 1) == 2) snprintf(s, sizeof s, "%lld -12 73 -15 -9 73 80 -18 -11 3 10 13,-12,73;14,-11,71;15,-12,75;16,-13,95;17,-14,56;18,-14,45;19,-14,51;20,-15,65;21,-15,3;22,-15,100;23,-16,102;0,-16,173;1,-16,171;2,-17,100;3,-17,100;4,-17,103;5,-18,145;6,-18,100;7,-17,102;8,-16,3;9,-15,2;10,-13,0;11,-12,71;12,-11,73 Тарту", at);
-        else snprintf(s, sizeof s, "%lld 9 61 6 11 61 82 4 8 2 30 13,10,61;14,10,63;15,11,80;16,10,3;17,9,2;18,8,0;19,8,100;20,7,100;21,7,102;22,7,103;23,6,161;0,6,151;1,6,100;2,5,100;3,5,102;4,5,103;5,4,103;6,4,145;7,4,2;8,5,2;9,6,3;10,7,61;11,8,80;12,8,3 Санкт-Петербург", at);
+        else snprintf(s, sizeof s, "%lld 9 61 6 11 61 82 4 8 2 30 13,10,61;14,10,63;15,11,80;16,10,3;17,9,2;18,8,0;19,8,100;20,7,100;21,7,102;22,7,103;23,6,161;0,6,151;1,6,100;2,5,100;3,5,102;4,5,103;5,4,103;6,4,145;7,4,2;8,5,2;9,6,3;10,7,61;11,8,80;12,8,3;sun0958-1555 Санкт-Петербург", at);
         weather_set(s);
         if (atoi(ev + 1) == 3) { /* two towns: the rainy one, then a snowy one */
             snprintf(s, sizeof s, "%lld -12 73 -15 -9 73 80 -18 -11 3 10 - Тарту", at);
@@ -217,6 +217,14 @@ static void run_event(const char *ev)
     else if (ev[0] == 'a' && sscanf(ev + 1, "%f,%f,%f", &acc[0], &acc[1], &acc[2]) == 3) {}
     else if (ev[0] == 'X') fake_host(atoi(ev + 1));
     else if (strchr("beijczqy", ev[0])) fake_friend(ev[0], ev + 1);
+    else if (ev[0] == 'x') { /* night as the app sets it: x1 / x0 by hand; xs<from>,<to> the schedule on (xs alone: off); xp<pct> */
+        if (ev[1] == 's') {
+            int f = 23, t = 7;
+            bool on = sscanf(ev + 2, "%d,%d", &f, &t) == 2;
+            apps_night(on, f, t);
+        } else if (ev[1] == 'p') apps_night_level(atoi(ev + 2));
+        else apps_night_set(atoi(ev + 1) != 0);
+    }
     else if (ev[0] == 'v') fake_voice_phone(atoi(ev + 1)); /* «Спросить»: the pretend phone */
     else if (ev[0] == 'I') phone_set_privacy(atoi(ev + 1)); /* notification privacy, PHONE_PRIV_* */
     else if (ev[0] == 't') { /* a notification with a given title, to see what is kept secret */
@@ -362,10 +370,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(bib_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f calm=%d\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr);
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm());
     return pclose(ff) ? 1 : 0;
 }

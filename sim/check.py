@@ -362,6 +362,11 @@ for what, ev, most in (("the clock, once a second", "0.2:oclock", 1.5), ("a stop
                        ("a timer not running, never", "0.2:otimer", 0), ("paused music, never", "0.1:L2 0.2:M1 0.3:omusic 0.6:P", 0)):
     _, st = run(ev, 4.0, fps=60)
     ok &= check(f"power: {what} redrawn", float(st["refr"]) <= most, st["refr"])
+# power: plain pages let the board slow down between touches (shell_calm); Bib's face, the games and the radio's and microphone's pages never
+calm = {ev: run(ev, 1.5)[1]["calm"] for ev in ("0.3:P", "0.3:oclock", "0.3:otimer", "0.3:omusic", "0.3:osettings", "0.3:onotify", "0.3:otorch",
+                                               "", "0.3:oball", "0.3:oremote", "0.3:ocamera", "0.3:ocare", "0.3:onoise", "0.3:oask")}
+ok &= check("power: calm on the menu, clock, timer, music, settings, notifications, torch; not on Bib, games, remote, camera, care, noise, ask",
+            [calm[e] for e in calm] == ["1"] * 7 + ["0"] * 7, calm)
 shaken = "0.3:S 1.9:S 2.5:S 4.1:S 4.7:S 6.3:S" # three shakes like the web page's button, 1.6 s each
 times = {t: run(shaken, t)[1]["puke"] for t in (8.5, 9.6, 10.2, 18.5)}
 ok &= check("gag: once the shaking stops he heaves, then a spurt of drops splats into a puddle that fades",
@@ -470,20 +475,48 @@ ok &= check("battery: the charging screen goes by itself", st["screen"] == "bib"
 _, st = run("0:a0,0,-1 2.5:J50 3.0:J50+", 3.4)
 ok &= check("battery: face down asleep, the cable in wakes the screen to show it", st["display"] == "1" and st["screen"] == "charging", (st["display"], st["screen"]))
 
-# night: the moon in the settings turns it on (23:00 to 07:00); the run starts at 12:00, T11 makes it 23:00
-night = "0.3:osettings 0.7:d95,344 0.75:u 1.0:B"
-_, st = run(night, 1.4)
-ok &= check("night: the moon turns night mode on and keeps it", st["saves"] == "1" and st["night"] == "0", (st["saves"], st["night"]))
-_, st = run(night + " 1.2:T11", 3.0)
-ok &= check("night: at 23:00 the screen dims to 20 %", (st["night"], st["bnow"], st["bright"]) == ("1", "20", "80"), (st["night"], st["bnow"]))
+# night: the moon in the settings switches it now; a schedule (as the app sets it: xs23,7) switches it at 23:00 and 07:00;
+# the run starts at 12:00, T11 makes it 23:00. The night's brightness is 25 % unless set (xp<pct>).
+moon = "0.3:osettings 0.7:d95,344 0.75:u 1.0:B"
+sched = "0.2:xs23,7"
+_, st = run(moon, 1.6)
+ok &= check("night: the moon switches it on at once, at noon too, dimmed to 25 %, and keeps it", (st["night"], st["bnow"], st["bright"], st["saves"]) == ("1", "25", "80", "1"), st)
+_, st = run(moon + " 1.2:osettings 1.6:d95,344 1.65:u", 2.3)
+ok &= check("night: the moon again switches it off", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
+_, st = run(sched, 1.0)
+ok &= check("night: a schedule set at noon leaves the day alone", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
+_, st = run(sched + " 1.2:T11", 3.0)
+ok &= check("night: on the schedule at 23:00 the screen dims to 25 %", (st["night"], st["bnow"], st["bright"]) == ("1", "25", "80"), (st["night"], st["bnow"]))
 _, st = run("1.2:T11", 3.0)
-ok &= check("night: off by default, nothing changes at 23:00", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
-_, st = run(night + " 1.2:T11 2.2:T9", 4.0)
-ok &= check("night: over at 08:00", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
-_, st = run("0.1:L2 " + night + " 1.2:T11 2.5:N", 3.0)
+ok &= check("night: no schedule, nothing changes at 23:00", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
+_, st = run(sched + " 1.2:T11 2.2:T9", 4.0)
+ok &= check("night: the schedule ends it at 08:00", (st["night"], st["bnow"]) == ("0", "80"), (st["night"], st["bnow"]))
+_, st = run(sched + " 1.2:T11 2.3:osettings 2.7:d95,344 2.75:u 3.0:B", 3.6)
+ok &= check("night: switched off by hand in the scheduled night, it stays off", st["night"] == "0", st["night"])
+_, st = run(sched + " 1.2:T11 2.3:osettings 2.7:d95,344 2.75:u 3.0:B 3.3:T9 4.5:T15", 5.8)
+ok &= check("night: ...and the schedule brings it again the next evening", st["night"] == "1", st["night"])
+_, st = run(sched + " " + moon + " 1.6:T11 2.6:T9", 4.0)
+ok &= check("night: switched on by hand in the day, the schedule's morning ends it", st["night"] == "0", st["night"])
+_, st = run("0.1:xs23,7 0.3:osettings 0.7:d95,344 0.75:u", 2.5)
+ok &= check("night: with a schedule, the moon at noon still switches it on (the schedule waits for its 23:00)", st["night"] == "1", st["night"])
+_, st = run(sched + " 0.6:xs", 1.4)
+ok &= check("night: the schedule off: no night", st["night"] == "0", st["night"])
+_, st = run("0.1:L2 " + sched + " 1.2:T11 2.5:N", 3.0)
 ok &= check("night: a notification brings no banner", st["screen"] == "bib", st["screen"])
-_, st = run(night + " 1.2:T11 2.3:osettings 2.7:d150,106 2.8:m200,106 2.9:m250,106 3.0:u", 3.4)
-ok &= check("night: dragging the brightness undoes the dim till morning", st["bnow"] == st["bright"] and st["bnow"] != "20", (st["bnow"], st["bright"]))
+_, st = run(sched + " 1.2:T11 2.3:osettings 2.7:d150,106 2.8:m200,106 2.9:m250,106 3.0:u", 3.4)
+ok &= check("night: dragging the brightness undoes the dim till morning", st["bnow"] == st["bright"] and st["bnow"] != "25", (st["bnow"], st["bright"]))
+ok &= check("night: the slider starts from the dim 25 %, no jump to the day's 80 %", 45 <= int(st["bright"]) <= 65, st["bright"])
+_, st = run(sched + " 1.2:T11 2.3:osettings 2.7:d150,106 2.8:u", 3.2)
+ok &= check("night: a touch on the slider without a drag keeps the dim and the day's brightness", (st["bnow"], st["bright"]) == ("25", "80"), (st["bnow"], st["bright"]))
+fade = "0.3:osettings 0.5:T11 0.7:d95,344 0.75:u"
+glide = [run(fade, s)[1]["bnow"] for s in (0.95, 1.4)] + [run(fade + " 1.6:d95,344 1.65:u", 2.4)[1]["bnow"]]
+ok &= check("night switched by the moon: the brightness glides down to 25 %, and back to 80 % when switched off", 25 < int(glide[0]) < 80 and glide[1:] == ["25", "80"], glide)
+glide = [run("0.3:osettings 0.7:x1", s)[1]["bnow"] for s in (0.95, 1.4)]
+ok &= check("night switched from the app while the panel is open: it glides too", 25 < int(glide[0]) < 80 and glide[1] == "25", glide)
+glide = [run("0.2:x1 0.9:xp50", s)[1]["bnow"] for s in (0.8, 1.15, 1.6)]
+ok &= check("night: its brightness set from the app (50 %) glides there", glide[0] == "25" and 25 < int(glide[1]) < 50 and glide[2] == "50", glide)
+_, st = run("0.2:xp90 0.4:x1", 1.2)
+ok &= check("night: a night brightness above the owner's own leaves the screen as it is", st["bnow"] == "80", st["bnow"])
 
 # the torch: the panel at full while it is open, the owner's own after; a vertical drag never closes it
 _, st = run("0.3:otorch", 1.0)
@@ -492,7 +525,7 @@ _, st = run("0.3:otorch 0.7:B", 1.2)
 ok &= check("torch: back to the owner's 80 % after", (st["screen"], st["bnow"]) == ("bib", "80"), (st["screen"], st["bnow"]))
 _, st = run("0.3:otorch 0.7:d233,100 0.75:m233,200 0.8:m233,300 0.85:m233,400 0.9:u", 1.4)
 ok &= check("torch: dragging down dims it and stays open", st["screen"] == "torch", st["screen"])
-_, st = run(night + " 1.2:T11 2.3:otorch", 3.0)
+_, st = run(sched + " 1.2:T11 2.3:otorch", 3.0)
 ok &= check("torch: full at night too", st["bnow"] == "100", st["bnow"])
 _, st = run("0.3:otorch", 36)
 ok &= check("the torch holds him awake", (st["display"], st["screen"]) == ("1", "torch"), st)
@@ -848,7 +881,7 @@ ok &= check("timer: a pull down from the top still leaves", st["screen"] == "men
 _, st = run("0.3:oweather", 0.9)
 ok &= check("weather: without a forecast it says so", st["wx"] == "none" and st["screen"] == "weather", st["wx"])
 _, st = run("0.2:w1 0.3:oweather", 0.9)
-ok &= check("weather: the forecast shows", st["wx"] == "t=9,days=0,page=0", st["wx"])
+ok &= check("weather: the forecast shows", st["wx"] == "t=9,days=0,sun=0958-1555,page=0", st["wx"])
 _, st = run("0.2:w1 0.3:oweather 0.7:d233,233 0.75:u", 1.2)
 ok &= check("weather: a tap shows the hours", st["wx"].endswith("page=1"), st["wx"])
 _, st = run("0.2:w1 0.3:oweather 0.7:P 1.0:P", 1.4)
@@ -1012,10 +1045,12 @@ quiet, poked = loudness("0.5:d233,233 0.55:u", 1.0, [(0, .45), (.5, .8)])
 ok &= check("silent at rest, a poke says eep", quiet < 50 and poked > 1000, (quiet, poked))
 rings = loudness("0.2:otimer 0.4:d62,320 0.5:m85,350 0.6:m100,372 0.7:u 0.9:d179,325 0.95:u", 63, [(61.0, 62.5)])[0]
 ok &= check("the timer sings when it rings", rings > 1000, rings)
+rings = loudness("0.2:osettings 0.7:d233,252 0.75:u 1.1:B 1.7:otimer 1.9:d62,320 2.0:m85,350 2.1:m100,372 2.2:u 2.4:d179,325 2.45:u", 64.5, [(62.5, 64.0)])[0]
+ok &= check("the timer rings with Bib's voice off too", rings > 1000, rings)
 ticks = loudness("0.2:P 0.6:d233,330 0.63:m233,280 0.66:m233,230 0.69:m233,180 0.7:u", 2.0, [(0.3, 0.55), (0.6, 1.4)])
 ok &= check("the menu wheel clicks as rows pass, silent before", ticks[0] < 50 and ticks[1] > 300, ticks)
-curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 4.8), (5.0, 5.5), (6.2, 9.8), (10.0, 10.5)])
-ok &= check("swearing: one curse and its beep every 5 s, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
+curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 3.9), (4.0, 4.5), (5.2, 8.4), (8.5, 9.0), (9.7, 10.9)])
+ok &= check("swearing: a curse a second, its beep only every 4 s or so, quiet between", min(curse[0::2]) > 1000 and max(curse[1::2]) < 50, curse)
 night_quiet = loudness("0.3:osettings 0.7:d95,344 0.75:u 1.0:B 1.2:T11 2.5:d233,233 2.55:u", 3.0, [(2.55, 2.9)])[0]
 ok &= check("night: Bib makes no sound", night_quiet < 50, night_quiet)
 muted = loudness("0.2:osettings 0.7:d380,168 0.75:m250,168 0.8:m120,168 0.82:m60,168 0.85:u 1.1:B 2:d233,233 2.05:u", 2.6, [(2.05, 2.4)])[0]

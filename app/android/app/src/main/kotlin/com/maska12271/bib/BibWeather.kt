@@ -125,7 +125,7 @@ object BibWeather {
                         "https://api.open-meteo.com/v1/forecast?latitude=${town.getString("lat")}&longitude=${town.getString("lon")}" +
                             "&timezone=auto&forecast_days=3&current=temperature_2m,weather_code,is_day" +
                             "&hourly=temperature_2m,weather_code,is_day" +
-                            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
                     )
                     val (line, text) = line(j, town.getString("name"))
                     keep(app, town, line, text)
@@ -184,10 +184,16 @@ object BibWeather {
         val from = (0 until times.length()).firstOrNull { times.getString(it) > curTime } ?: times.length()
         // night hours: the code + 100 (Bib draws a moon)
         fun code(c: Int, isDay: Int) = if (isDay == 0) c + 100 else c
-        val hours = (from until minOf(from + 24, times.length())).joinToString(";") { i ->
+        val hourly = (from until minOf(from + 24, times.length())).joinToString(";") { i ->
             "${times.getString(i).substring(11, 13).toInt()},${h.getJSONArray("temperature_2m").getDouble(i).roundToInt()}," +
                 "${code(h.getJSONArray("weather_code").getInt(i), h.getJSONArray("is_day").getInt(i))}"
-        }.ifEmpty { "-" }
+        }
+        // today's sunrise and sunset ("2026-12-05T09:58", local) as the hours' last item: older Bibs stop reading there
+        val sun = runCatching {
+            fun hm(k: String) = d.getJSONArray(k).getString(0).let { it.substring(11, 13) + it.substring(14, 16) }
+            "sun${hm("sunrise")}-${hm("sunset")}"
+        }.getOrNull()
+        val hours = listOfNotNull(hourly.ifEmpty { null }, sun).joinToString(";").ifEmpty { "-" }
         val t = cur.getDouble("temperature_2m").roundToInt()
         val line = "$local $t ${code(cur.getInt("weather_code"), cur.getInt("is_day"))} ${day(0)} ${day(1)} $hours " +
             city.replace('\n', ' ').take(24) // the whole line stays under Bib's 400 bytes

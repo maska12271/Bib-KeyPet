@@ -14,12 +14,19 @@ void ble_set_name(const char *name); /* renamed from the panel: kept in NVS, on 
 void batlog_dump(void (*out)(const char *)); /* the battery log as "@B seq uptime_s mV % flags lit% asleep% wakeups/s" rows, then "@B end" */
 /* saving energy while dark, each part switchable for measuring (debug "pwr <bits>", not kept across a restart) */
 enum { PWR_WAKES = 1, /* the sensors, microphone, speaker and LVGL loops wake less often while dark */
-       PWR_RADIO = 2  /* advertising slows while dark */ };
+       PWR_RADIO = 2, /* advertising slows while dark */
+       PWR_BATCH = 4, /* dark: the accelerometer fills its own FIFO, read 4 times a second; the bottom key wakes by
+                         interrupt; the speaker and microphone loops wait to be called */
+       PWR_CALM = 8   /* lit on a plain page (shell_calm) and left alone: the chip slows down and light-sleeps between
+                         wakeups as in the dark, the accelerometer's FIFO read 20 times a second; a touch, a button or
+                         steady drawing brings it back to full speed */ };
 void power_bits_set(int bits);
 int power_bits(void);
-void ble_dark(bool dark); /* the screen went dark (true) or lit: with PWR_RADIO the advertising slows down */
+void ble_dark(bool dark); /* dark or on a plain page (true), or back: with PWR_RADIO the advertising slows down */
 void ble_links(char *out, int size); /* debug "links": the connections and their intervals, as "@L ..." */
 int ble_host_mode(int m); /* debug "hostpace <m>": how the computer's link is paced while dark (ble.c); -1 just asks */
+void loop_report(char *out, int size); /* "@W ..." how often each loop woke since the last call, a second */
+int qmi_debug(const char *what, int reg, int val, char *out, int size); /* "qmi r|w|fifo": the accelerometer's registers */
 void sleep_report(char *out, int size); /* "@Z ..." why light sleeps ended and how long they lasted, then starts again */
 void batlog_clear(void);
 

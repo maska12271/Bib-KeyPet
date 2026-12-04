@@ -20,6 +20,7 @@ typedef struct {
     day_t day[2];
     struct { int h, t, code; } hour[HOURS];
     int hours;
+    int rise, set; /* today's sunrise and sunset, minutes into the day; -1: not told */
     char city[40];
 } town_t;
 static town_t towns[WEATHER_TOWNS];
@@ -63,6 +64,10 @@ bool weather_set_town(int town, const char *line)
         p += n;
         if (*p == ';') p++;
     }
+    const char *sun = strstr(hours, "sun");
+    int rh, rm, sh, sm;
+    w->rise = w->set = -1;
+    if (sun && sscanf(sun, "sun%2d%2d-%2d%2d", &rh, &rm, &sh, &sm) == 4) w->rise = rh * 60 + rm, w->set = sh * 60 + sm;
     size_t k = strlen(line + used);
     if (k >= sizeof w->city) { /* cut whole letters */
         k = sizeof w->city - 1;
@@ -197,7 +202,7 @@ static void fetched_line(char *t, size_t n)
 {
     long long s = wx.at % 86400;
     int d = days_old();
-    snprintf(t, n, "%s%02d:%02d", d == 0 ? "обновлено " : d == 1 ? "вчера в " : "давно, в ", (int)(s / 3600), (int)(s / 60 % 60));
+    snprintf(t, n, "%s%02d:%02d", d == 1 ? "вчера в " : "давно, в ", (int)(s / 3600), (int)(s / 60 % 60));
 }
 
 /* the first of the kept hours still to come: they start at the hour after the fetch */
@@ -372,19 +377,34 @@ static void paint(void)
     span(t, sizeof t, today), cell(x + CELL_W + 8, 312, "сегодня", t);
     if (app.days == 0) span(t, sizeof t, &wx.day[1]), cell(x + 2 * (CELL_W + 8), 312, "завтра", t);
     else snprintf(t, sizeof t, "%d%%", today->rain), cell(x + 2 * (CELL_W + 8), 312, "осадки", t); /* yesterday's tomorrow: no day after */
-    fetched_line(t, sizeof t);
-    text_at(th->tiny, th->dim, t, 386);
+    bool sun = app.days == 0 && wx.rise >= 0; /* yesterday's times are no good for today */
+    if (sun) { /* a sun and its rise, a moon and the sunset: words would not fit the round glass down here */
+        lv_obj_t *row = th_box(app.body, 0, 384, SCR, 30, 0, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, 8, 0);
+        const int at[2] = {wx.rise, wx.set};
+        for (int i = 0; i < 2; i++) {
+            lv_obj_t *g = glyph(row, i ? GLYPH_MOON : GLYPH_SUN, i ? 22 : 28, i ? 0xE8E3B8 : 0xFFC21A);
+            if (i) lv_obj_set_style_margin_left(g, 26, 0);
+            snprintf(t, sizeof t, "%02d:%02d", at[i] / 60, at[i] % 60);
+            th_text(row, th->small, 0xD0D8E8, t);
+        }
+    }
+    if (app.days > 0) fetched_line(t, sizeof t), text_at(th->tiny, th->dim, t, 386); /* only when it is yesterday's */
     if (hours_ahead()) { /* more under it: a small chevron */
         static const lv_point_precise_t v[3] = {{0, 0}, {9, 7}, {18, 0}};
         lv_obj_t *l = lv_line_create(app.body);
         lv_line_set_points(l, v, 3);
         lv_obj_set_style_line_width(l, 3, 0), lv_obj_set_style_line_rounded(l, true, 0);
         lv_obj_set_style_line_color(l, lv_color_hex(th->dim), 0);
-        lv_obj_set_pos(l, SCR / 2 - 9, 416);
+        lv_obj_set_pos(l, SCR / 2 - 9, sun ? 426 : 416);
     }
     int n = town_count();
     for (int i = 0; n > 1 && i < n; i++) /* which town of them: flick sideways */
-        th_box(app.body, SCR / 2 - n * 9 + i * 18 + 4, 438, 10, 10, LV_RADIUS_CIRCLE, i == shown ? th->text : th->faint);
+        th_box(app.body, SCR / 2 - n * 9 + i * 18 + 4, sun ? 446 : 438, 10, 10, LV_RADIUS_CIRCLE, i == shown ? th->text : th->faint);
     if (!hours_ahead()) return;
     /* every hour to come, under today: drawn by hand, only the rows on the glass */
     int h = HEAD_H + 120; /* room under the last: it can come up to the middle of the round screen */
@@ -414,9 +434,10 @@ const char *weather_report(void)
 {
     static char t[96];
     if (!wx.have) return "none";
-    char town[32] = "";
+    char town[32] = "", sun[48] = "";
     if (town_count() > 1) snprintf(town, sizeof town, "town=%d/%d,", shown + 1, town_count());
-    snprintf(t, sizeof t, "t=%d,days=%d,%spage=%d", wx.now_t, days_old(), town, app.page);
+    if (wx.rise >= 0) snprintf(sun, sizeof sun, "sun=%02d%02d-%02d%02d,", wx.rise / 60, wx.rise % 60, wx.set / 60, wx.set % 60);
+    snprintf(t, sizeof t, "t=%d,days=%d,%s%spage=%d", wx.now_t, days_old(), town, sun, app.page);
     return t;
 }
 

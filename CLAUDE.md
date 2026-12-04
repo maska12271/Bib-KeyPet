@@ -62,14 +62,20 @@ in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
+Lit, on a plain page (`shell_calm()`: menu, clock, timer, music, settings, notifications, weather, lists, torch) after
+1.5 s without a touch, button or redraw, main.c goes calm (`PWR_CALM`, bibsim `calm=`): PM locks released, the
+accelerometer's FIFO read every 50 ms, LVGL every ≥ 30 ms, mic closed, speaker closed after 3 s quiet; a touch ends it.
 The device's own settings (apps.c `qs_*`, a phone-like control centre pulled down from Bib's face, `.panel` in
 `apps[]`, not in the menu) change brightness and volume (NVS `vol`) by sliders, eco, the sleep timer, Bib's voice
 (`BIB_F_VOICE`), do-not-disturb (notification privacy off) and Bluetooth (`phone_set_bt`, NVS `bt`: off, ble.c drops
 every link and neither advertises nor listens, the cable still works; the button held opens the `bt` page);
 it reaches the host through `apps_settings_host()` (main.c, and a pretend one in sim/main.c: `bright= vol= sleep= saves=`
 in the bibsim status). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
-night mode's 20 % (`apps_night`, NVS `night`/`nfrom`/`nto`, debug `night 1 23 7`: dim, `voice_mute`, `phone_hush`);
-bibsim prints `bnow= night=`. The shell's battery screens (`bo_show`: low at 20/10/5 %, charging on plug-in) show as
+night mode's own % (25 at first: dim, `voice_mute`, `phone_hush`). Night is switched by hand (the moon, the app:
+`apps_night_set`, debug `nightnow 0|1`) and, optionally, by a schedule (`apps_night`, debug `night 1 23 7 [pct]`: on at
+23:00, off at 07:00; between, a hand wins till the next edge); NVS `night`/`nfrom`/`nto`/`npct`/`nnow`; `@C` night =
+[schedule, from, to, pct, now], `@A night` when it changes. Night or its % changing glides the panel and the settings
+bar (`bright_glide`). bibsim prints `bnow= night=`, events `x1|x0`, `xs23,7` (`xs` alone: off), `xp<pct>`. The shell's battery screens (`bo_show`: low at 20/10/5 %, charging on plug-in) show as
 `screen=lowbat|charging`. `pm` dumps who holds the chip awake. Energy saving (`bib_eco`): ≤20 fps, no tilt in the gaze, no breath/bang listening (main.c closes the mic when `bib_mic_wanted()`
 is false), BLE off the air while the screen sleeps (`ble_quiet`). `bat [clear]` dumps the battery log (`@B`, a row a minute
 in the `storage` partition at 64 KB) — the panel's dev tab saves it as CSV, for measuring what a charge lasts.

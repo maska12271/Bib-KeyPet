@@ -60,14 +60,26 @@ object BibLink {
     fun address(ctx: Context): String? = prefs(ctx).getString("address", null)
     fun name(ctx: Context): String? = prefs(ctx).getString("name", null)
 
-    /** Night mode as Bib has it, [on, from hour, to hour]; null until it says ("@C", the answer to "config"). */
+    /** Night mode as Bib has it, [schedule on, from hour, to hour, brightness %, night now] (a Bib from before 1.20: the
+     *  first three, its switch being the schedule); null until it says ("@C", the answer to "config"). */
     @Volatile var night: List<Int>? = null
         private set
 
-    fun setNight(on: Boolean, from: Int, to: Int) {
+    /** The schedule (and the night's brightness, if Bib knows it); it says at once whether it is night now. */
+    fun setNight(sched: Boolean, from: Int, to: Int, pct: Int?) {
         if (state != "on") return
-        night = listOf(if (on) 1 else 0, from, to) // shown at once; Bib's answer confirms it
-        send("night ${if (on) 1 else 0} $from $to")
+        val old = night
+        night = listOfNotNull(if (sched) 1 else 0, from, to, pct ?: old?.getOrNull(3), old?.getOrNull(4)) // shown at once; Bib's answer confirms it
+        send("night ${if (sched) 1 else 0} $from $to" + (pct?.let { " $it" } ?: ""))
+        send("config")
+        set(state)
+    }
+
+    /** Night now, by hand: till the schedule's next start or end. */
+    fun setNightNow(on: Boolean) {
+        if (state != "on") return
+        night = night?.mapIndexed { i, v -> if (i == 4) (if (on) 1 else 0) else v }
+        send("nightnow ${if (on) 1 else 0}")
         send("config")
         set(state)
     }
@@ -302,7 +314,7 @@ object BibLink {
                 // the secret the two Bibs share, "" none (an older firmware says 1: no news)
                 (c.opt("far") as? String)?.let { code -> app?.let { BibFar.fromBib(it, code, farFriend) } }
                 val n = c.optJSONArray("night")
-                night = n?.let { listOf(it.getInt(0), it.getInt(1), it.getInt(2)) }
+                night = n?.let { a -> (0 until a.length()).map { a.getInt(it) } }
                 if (c.has("bright")) {
                     val feat = c.optJSONArray("feat")
                     settings = mapOf(
@@ -323,6 +335,7 @@ object BibLink {
         when (p[1]) {
             "far" -> p.getOrNull(2)?.let { BibFar.marker(it) }
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
+            "night" -> send("config") // switched on Bib, or by its clock
             "input" -> p.getOrNull(2)?.toIntOrNull()?.let { input = if (it < 0) null else it; set(state) }
             "askkey" -> p.getOrNull(2)?.let { BibAsk.setKey(ctx, it); set(state) }
             "privacy" -> p.getOrNull(2)?.toIntOrNull()?.let { privacyIs(it); send("config") }

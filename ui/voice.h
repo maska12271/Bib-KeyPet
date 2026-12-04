@@ -24,6 +24,7 @@ enum {
     VOICE_TICK,    /* a detent click: the menu wheel passing a row */
     VOICE_FIND,    /* a soft chime, over and over while he calls to be found */
     VOICE_HIC,     /* a hiccup: a short squeak with a catch of breath */
+    VOICE_POP,     /* a bubble bursts: a quick wet plip */
     VOICE_COUNT
 };
 
@@ -37,6 +38,7 @@ void voice_shout(bool on);      /* to be found, whatever the volume or the night
 #define VOICE_SHOUT_S 15
 bool voice_shouting(void);
 bool voice_busy(void);
+void voice_on_say(void (*cb)(void)); /* called when a sound is asked for (the board wakes its speaker loop) */
 /* Fill n mono 16-bit samples (silence when idle); returns true if anything was audible. */
 bool voice_render(int16_t *out, int n);
 const char *voice_name(int sound);

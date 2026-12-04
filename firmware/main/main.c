@@ -20,6 +20,7 @@
 #include "nvs_flash.h"
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
+#include <math.h>
 #include <string.h>
 #include <time.h>
 #include "board.h"
@@ -92,6 +93,7 @@ void settings_save(void)
     nvs_set_u8(h, "eco", bib_eco_on());
     nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
     nvs_set_u8(h, "night", apps_night_on()), nvs_set_u8(h, "nfrom", (uint8_t)apps_night_from()), nvs_set_u8(h, "nto", (uint8_t)apps_night_to());
+    nvs_set_u8(h, "npct", (uint8_t)apps_night_pct()), nvs_set_u8(h, "nnow", apps_night_now());
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
     nvs_set_u8(h, "bt", phone_bt_on());
     nvs_commit(h);
@@ -112,9 +114,12 @@ static void settings_load(void)
         if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);
         uint8_t bt;
         if (nvs_get_u8(h, "bt", &bt) == ESP_OK) phone_set_bt(bt); /* before ble_start(), which reads it */
-        uint8_t nt, nf, nto;
+        uint8_t nt, nf, nto, npct, nnow;
         if (nvs_get_u8(h, "night", &nt) == ESP_OK && nvs_get_u8(h, "nfrom", &nf) == ESP_OK && nvs_get_u8(h, "nto", &nto) == ESP_OK)
             apps_night(nt, nf, nto);
+        if (nvs_get_u8(h, "npct", &npct) == ESP_OK) apps_night_level(npct);
+        if (nvs_get_u8(h, "nnow", &nnow) == ESP_OK) apps_night_set(nnow); /* by hand before the restart; a schedule decides
+                                                                               again once the clock is known */
         nvs_close(h);
     }
 }
@@ -141,16 +146,36 @@ static void pet_save(void)
 static const struct { int src; float sign; } AXIS[3] = {{1, -1}, {0, 1}, {2, 1}}; /* sensor turned 90 deg on the board */
 
 static i2c_master_dev_handle_t qmi;
+static SemaphoreHandle_t qmi_mx; /* a FIFO read is several transfers: the debug commands must not cut into one */
 static float stream_rows_per_ms, te_wait_ms, stream_mb_s;
 static volatile int frames_sent;
 static int64_t render_start;
 static float render_ms; /* LVGL's own drawing, without waiting for the panel */ /* frames that reached the panel, for the status line */
 static float refr_ms; /* LVGL refresh time, see refr_cb */
 static volatile int panel_want = 100, panel_lit = 100; /* the screen: 0 off (asleep), 25 dimmed, 100; the panel task applies it */
-static volatile int pwr_bits = PWR_WAKES | PWR_RADIO;
-void power_bits_set(int bits) { pwr_bits = bits; ble_dark(!panel_want); } /* the radio's pace at once */
+static volatile int pwr_bits = PWR_WAKES | PWR_RADIO | PWR_BATCH | PWR_CALM;
+/* PWR_CALM: lit on a plain page (shell_calm), and left alone there for CALM_AFTER_US without steady drawing, the chip
+   is let go as in the dark (80 MHz, light sleep between wakeups); a touch, a button or a new page takes it back */
+#define CALM_AFTER_US 1500000
+#define CALM_LVGL_MS 30 /* calm: LVGL (and with it the touch) runs 33 times a second, the chip sleeps between */
+static volatile bool calm_page, calm_now; /* on a plain page (the microphone shut, the radio slow); and let go there */
+static volatile int64_t poked_at;         /* the last touch, button or new page */
+static volatile uint32_t frames_total;    /* frames that reached the panel, never reset: is the page drawing steadily? */
+void power_bits_set(int bits) { pwr_bits = bits; ble_dark(!panel_want || calm_page); } /* the radio's pace at once */
 int power_bits(void) { return pwr_bits; }
 static bool dark_slow(void) { return !panel_want && (pwr_bits & PWR_WAKES); } /* dark: the loops wake less often */
+static bool dark_batch(void) { return !panel_want && (pwr_bits & PWR_BATCH); } /* dark: they wait to be called */
+static volatile uint32_t loops_n[4]; /* wakeups of the sensors, speaker, microphone and LVGL loops: debug "loops" */
+static int64_t loops_at;
+void loop_report(char *out, int size)
+{
+    int64_t now = esp_timer_get_time();
+    float s = (now - loops_at) / 1e6f;
+    snprintf(out, size, "@W sensors=%.1f speaker=%.1f mic=%.1f lvgl=%.1f /s over %.0f s, dark=%d calm=%d/%d\n", loops_n[0] / s,
+             loops_n[1] / s, loops_n[2] / s, loops_n[3] / s, s, !panel_want, calm_page, calm_now);
+    loops_at = now;
+    for (int i = 0; i < 4; i++) loops_n[i] = 0;
+}
 static float face_ms[3]; /* face draw: whole, this core's band, the worker's band (ms, smoothed) */
 static float refr_worst, face_worst; /* the slowest refresh and face draw since the last status line, ms */
 static const char *refr_worst_on = ""; /* the screen it was on */
@@ -178,6 +203,7 @@ static bool qmi_init(i2c_master_bus_handle_t bus)
         uint8_t reg = QMI_WHO_AM_I, id = 0;
         i2c_master_transmit_receive(qmi, &reg, 1, &id, 1, 50);
         ESP_LOGI(TAG, "QMI8658 at 0x%02X, WHO_AM_I=0x%02X (expect 0x05)", addr, id);
+        qmi_mx = xSemaphoreCreateMutex();
         return qmi_write(QMI_CTRL1, 0x40) == ESP_OK && qmi_write(QMI_CTRL2, 0x16) == ESP_OK &&
                qmi_write(QMI_CTRL7, 0x01) == ESP_OK;
     }
@@ -193,6 +219,103 @@ static bool qmi_read(float a[3]) /* accel in g, device axes */
     for (int i = 0; i < 3; i++) v[i] = (int16_t)(raw[2 * i] | raw[2 * i + 1] << 8) / QMI_LSB_PER_G;
     for (int i = 0; i < 3; i++) a[i] = AXIS[i].sign * v[AXIS[i].src];
     return true;
+}
+
+/* Dark (PWR_BATCH): the sensor keeps its own samples in a FIFO at 31 Hz and the chip collects them 4 times a second,
+   so steps, a fall and a turn-over are still all seen, from one wakeup instead of six. Calm (PWR_CALM) the same, read 20 times a second. Lit: no FIFO, one fresh sample
+   a tick as before. A FIFO that does not answer sanely is given up (qmi_broken): the old dark loop then. */
+#define QMI_CTRL8 0x09     /* bit 7: CTRL9 commands say "done" in STATUSINT bit 7 (not on the INT1 pin, not wired) */
+#define QMI_CTRL9 0x0A     /* commands: 0x00 ack, 0x04 empty the FIFO, 0x05 ask to read it */
+#define QMI_FIFO_CTRL 0x14 /* bits 3..2 size (10: 64 samples), bits 1..0 mode (00 bypass, 10 stream: the oldest go) */
+#define QMI_FIFO_CNT 0x15  /* 2 bytes: the count's low byte (2-byte words), then FIFO_STATUS (bits 1..0 the count's top) */
+#define QMI_FIFO_DATA 0x17 /* a burst here pops the FIFO byte after byte (found on the board: auto-increment stays put) */
+#define QMI_STATUSINT 0x2D /* bit 7: the CTRL9 command is done */
+#define QMI_FIFO_ON 0x0A
+#define QMI_FIFO_HZ 31.25f /* CTRL2 rate 1000 */
+#define QMI_FIFO_MAX 64
+static int qmi_cnt_bytes = 2; /* the FIFO count is in 2-byte words (debug "qmi unit <n>" if the board says otherwise) */
+static bool qmi_batch, qmi_broken;
+static bool qmi_fresh;      /* just switched on: its first samples are rubbish (seen on the board: saturated, ±4 g) */
+static int64_t fifo_ok_at;  /* the last sane FIFO read */
+
+static int qmi_get(uint8_t reg, uint8_t *out, size_t n)
+{
+    return i2c_master_transmit_receive(qmi, &reg, 1, out, n, 50) == ESP_OK ? (int)n : -1;
+}
+
+static bool qmi_ctrl9(uint8_t cmd) /* the handshake: the command, wait for done, ack, wait for done to clear */
+{
+    uint8_t st = 0;
+    if (qmi_write(QMI_CTRL9, cmd) != ESP_OK) return false;
+    for (int i = 0; i < 40 && !(st & 0x80); i++)
+        if (qmi_get(QMI_STATUSINT, &st, 1) < 0) return false;
+    bool done = st & 0x80;
+    qmi_write(QMI_CTRL9, 0x00);
+    for (int i = 0; i < 40 && (st & 0x80); i++)
+        if (qmi_get(QMI_STATUSINT, &st, 1) < 0) break;
+    return done;
+}
+
+static void qmi_mode(bool batch)
+{
+    xSemaphoreTake(qmi_mx, portMAX_DELAY);
+    qmi_write(QMI_CTRL7, 0x00); /* settings change with the sensor off */
+    qmi_write(QMI_CTRL8, 0x80);
+    qmi_write(QMI_CTRL2, batch ? 0x18 : 0x16); /* ±4 g at 31 Hz into the FIFO, or 125 Hz read directly */
+    qmi_write(QMI_FIFO_CTRL, batch ? QMI_FIFO_ON : 0x00);
+    if (batch) qmi_ctrl9(0x04);
+    qmi_write(QMI_CTRL7, 0x01);
+    qmi_batch = batch, qmi_fresh = true, fifo_ok_at = esp_timer_get_time();
+    xSemaphoreGive(qmi_mx);
+    ESP_LOGI(TAG, "accelerometer: %s", !batch ? "read every tick" : panel_want ? "FIFO at 31 Hz, read 20 times a second" : "FIFO at 31 Hz, read 4 times a second");
+}
+
+static int qmi_fifo(float (*a)[3], int max, uint8_t *cnt) /* what the FIFO holds, oldest first: the number of samples, -1 on an error */
+{
+    static uint8_t raw[QMI_FIFO_MAX * 6];
+    int n = -1;
+    xSemaphoreTake(qmi_mx, portMAX_DELAY);
+    if (qmi_ctrl9(0x05) && qmi_get(QMI_FIFO_CNT, cnt, 2) == 2) {
+        n = ((cnt[1] & 0x03) << 8 | cnt[0]) * qmi_cnt_bytes / 6;
+        if (n > max) n = max;
+        if (n > QMI_FIFO_MAX) n = QMI_FIFO_MAX;
+        if (n > 0 && qmi_get(QMI_FIFO_DATA, raw, n * 6) < 0) n = -1;
+    }
+    qmi_write(QMI_FIFO_CTRL, QMI_FIFO_ON); /* out of the read mode */
+    xSemaphoreGive(qmi_mx);
+    for (int k = 0; k < n; k++) {
+        float v[3];
+        for (int i = 0; i < 3; i++) v[i] = (int16_t)(raw[6 * k + 2 * i] | raw[6 * k + 2 * i + 1] << 8) / QMI_LSB_PER_G;
+        for (int i = 0; i < 3; i++) a[k][i] = AXIS[i].sign * v[AXIS[i].src];
+    }
+    return n;
+}
+
+int qmi_debug(const char *what, int reg, int val, char *out, int size)
+{
+    if (!qmi) return snprintf(out, size, "@Q no accelerometer\n");
+    if (!strcmp(what, "unit")) {
+        if (val > 0) qmi_cnt_bytes = val;
+        return snprintf(out, size, "@Q unit %d batch=%d broken=%d\n", qmi_cnt_bytes, qmi_batch, qmi_broken);
+    }
+    if (!strcmp(what, "fifo")) {
+        static float a[QMI_FIFO_MAX][3];
+        uint8_t cnt[2] = {0};
+        int n = qmi_fifo(a, QMI_FIFO_MAX, cnt), w = snprintf(out, size, "@Q fifo cnt=%u status=0x%02X n=%d", cnt[0], cnt[1], n);
+        for (int k = 0; k < n && k < 4 && w < size; k++) w += snprintf(out + w, size - w, " (%.2f %.2f %.2f)", a[k][0], a[k][1], a[k][2]);
+        if (w < size) w += snprintf(out + w, size - w, "\n");
+        return w;
+    }
+    xSemaphoreTake(qmi_mx, portMAX_DELAY);
+    uint8_t v[8] = {0};
+    int n = val < 1 ? 1 : val > 8 ? 8 : val;
+    esp_err_t e = !strcmp(what, "w") ? qmi_write((uint8_t)reg, (uint8_t)val) : qmi_get((uint8_t)reg, v, n) == n ? ESP_OK : ESP_FAIL;
+    xSemaphoreGive(qmi_mx);
+    if (!strcmp(what, "w")) return snprintf(out, size, "@Q w 0x%02X=0x%02X %s\n", reg, val, e == ESP_OK ? "ok" : "failed");
+    int w = snprintf(out, size, "@Q r 0x%02X:", reg);
+    for (int i = 0; i < n && w < size; i++) w += snprintf(out + w, size - w, " %02X", v[i]);
+    if (w < size) w += snprintf(out + w, size - w, e == ESP_OK ? "\n" : " failed\n");
+    return w;
 }
 
 /* ---------- AXP2101 power manager (0x34): battery gauge and the PWR key ---------- */
@@ -257,7 +380,7 @@ static void pmu_battery(void)
 #define BATLOG_SECTORS 4
 #define BATLOG_SLOTS (BATLOG_SECTORS * 4096 / 16)
 typedef struct { uint32_t seq, up_s; uint16_t mv; uint8_t pct, flags, lit, asleep, wakes, tag; } batrow_t;
-/* flags: 1 charging, 2 USB, 4 eco, 8 PWR_WAKES, 16 PWR_RADIO; asleep: % of the minute in light sleep; wakes: a second.
+/* flags: 1 charging, 2 USB, 4 eco, 8 PWR_WAKES, 16 PWR_RADIO, 32 PWR_BATCH, 64 PWR_CALM; asleep: % of the minute in light sleep; wakes: a second.
    Rows from before (asleep and wakes unknown) end "Pb1" where these have asleep, wakes, '2' */
 _Static_assert(sizeof(batrow_t) == 16, "a flash slot");
 #define BATROW_OLD(r) ((r).asleep == 'P' && (r).wakes == 'b' && (r).tag == '1')
@@ -280,7 +403,7 @@ static void batlog_put(int lit_pct, int asleep_pct, int wakes)
 {
     if (!batlog || bat.pct < 0) return;
     batrow_t r = {batlog_seq++, (uint32_t)(esp_timer_get_time() / 1000000), (uint16_t)bat.mv, (uint8_t)bat.pct,
-                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2 | (pwr_bits & 3) << 3), (uint8_t)lit_pct,
+                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2 | (pwr_bits & 15) << 3), (uint8_t)lit_pct,
                   (uint8_t)asleep_pct, (uint8_t)(wakes > 255 ? 255 : wakes), '2'};
     if (batlog_next % 256 == 0) esp_partition_erase_range(batlog, BATLOG_AT + batlog_next * 16, 4096);
     esp_partition_write(batlog, BATLOG_AT + batlog_next * 16, &r, 16);
@@ -379,11 +502,36 @@ static void pm_lit(bool lit)
 {
     if (lit) esp_pm_lock_acquire(lit_cpu), esp_pm_lock_acquire(lit_awake);
     else esp_pm_lock_release(lit_awake), esp_pm_lock_release(lit_cpu);
-    ESP_LOGI(TAG, "chip %s", lit ? "awake" : "sleeping between wakeups");
+    ESP_LOGI(TAG, "chip %s", lit ? "awake" : panel_want ? "calm" : "sleeping between wakeups");
+}
+
+static TaskHandle_t sensors_h;
+static void boot_isr(void *arg) /* the bottom key went down while the loop waits (dark): wake it now, not at its next read */
+{
+    (void)arg;
+    gpio_intr_disable(BOOT_GPIO); /* a level interrupt: once, until the loop arms it again */
+    BaseType_t woke = pdFALSE;
+    vTaskNotifyGiveFromISR(sensors_h, &woke);
+    if (woke) portYIELD_FROM_ISR();
+}
+
+/* the dark FIFO looks sane: samples come, and lying still they weigh about 1 g; else it is given up for this run */
+static void fifo_check(int n, float (*s)[3], int64_t now)
+{
+    static int bad;
+    float m = 0;
+    for (int k = 0; k < n; k++) m += sqrtf(s[k][0] * s[k][0] + s[k][1] * s[k][1] + s[k][2] * s[k][2]);
+    if (n > 0 && m / n > 0.3f && m / n < 3.0f) fifo_ok_at = now, bad = 0;
+    else if (n < 0 || n > 0 || now - fifo_ok_at > 1500000) bad++;
+    if (bad >= 4) {
+        qmi_broken = true;
+        ESP_LOGW(TAG, "accelerometer FIFO gave up (n=%d, %.2f g): reading every tick again", n, n > 0 ? m / n : 0);
+    }
 }
 
 static void sensors_task(void *arg)
 {
+    sensors_h = xTaskGetCurrentTaskHandle();
     bool imu = qmi_init(bsp_i2c_get_handle());
     bool power = pmu_init(bsp_i2c_get_handle());
     if (!power) ESP_LOGW(TAG, "AXP2101 not answering: no battery level, no PWR key");
@@ -393,18 +541,40 @@ static void sensors_task(void *arg)
     batlog_load();
     gpio_config_t io = {.pin_bit_mask = 1ULL << BOOT_GPIO, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
     gpio_config(&io);
+    /* dark the loop sleeps 250 ms: the bottom key wakes the chip (light sleep) and the loop (interrupt) at once */
+    gpio_wakeup_enable(BOOT_GPIO, GPIO_INTR_LOW_LEVEL);
+    esp_sleep_enable_gpio_wakeup();
+    gpio_isr_handler_add(BOOT_GPIO, boot_isr, NULL);
+    gpio_intr_disable(BOOT_GPIO);
     int64_t last = esp_timer_get_time(), last_log = last, last_save = last;
     int boot_prev = 1;
     float mic_peak = 0;
+    static float s[QMI_FIFO_MAX][3]; /* the samples of this tick: one, or what the FIFO held */
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(dark_slow() ? 40 : 20)); /* dark: 25 a second still counts steps and catches a fall */
+        bool batch = imu && !qmi_broken && (dark_batch() || calm_now);
+        if (imu && batch != qmi_batch) qmi_mode(batch);
+        if (batch) { /* dark: 4 times a second (the top key, polled over I2C, answers within 0.25 s); calm: 20 (50 ms);
+                        a touch wakes it too (touch_read) */
+            if (gpio_get_level(BOOT_GPIO)) gpio_intr_enable(BOOT_GPIO);
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(dark_batch() ? 250 : 50));
+            gpio_intr_disable(BOOT_GPIO);
+        } else vTaskDelay(pdMS_TO_TICKS(dark_slow() ? 40 : 20)); /* dark: 25 a second still counts steps and catches a fall */
+        loops_n[0]++;
         int64_t now = esp_timer_get_time();
         static bool kept; /* up and running a while: an update over Bluetooth is good, no going back */
         if (!kept && now > 15000000) kept = true, esp_ota_mark_app_valid_cancel_rollback();
-        float dt = (now - last) / 1e6f, a[3];
+        float dt = (now - last) / 1e6f;
         last = now;
-        int boot = gpio_get_level(BOOT_GPIO);
-        bool have_a = imu && qmi_read(a), pwr = power && pmu_pwr_pressed();
+        int boot = gpio_get_level(BOOT_GPIO), n = 0;
+        if (batch) {
+            uint8_t cnt[2];
+            n = qmi_fifo(s, QMI_FIFO_MAX, cnt);
+            if (!qmi_fresh) fifo_check(n, s, now);
+            dt = 1 / QMI_FIFO_HZ;
+        } else n = imu && qmi_read(s[0]);
+        if (qmi_fresh) qmi_fresh = false, n = 0; /* the read just after a switch: thrown away */
+        bool have_a = n > 0, pwr = power && pmu_pwr_pressed();
+        float *a = s[have_a ? n - 1 : 0]; /* the newest, for the log */
 
         ui_lock();
         static bool real_time;
@@ -414,12 +584,13 @@ static void sensors_task(void *arg)
             const pet_t *pet = bib_pet_state(&n);
             if (pet->last < 1735689600) bib_pet_rebase(time(NULL)); /* he lived on a made-up clock: no jump in age */
         }
-        if (have_a) shell_imu(a[0], a[1], a[2], dt);
+        for (int k = 0; k < n; k++) shell_imu(s[k][0], s[k][1], s[k][2], dt);
         if (mic_db() > mic_peak) mic_peak = mic_db();
         shell_time(pet_clock(), tz_min);
         if (now - last_save > SAVE_EVERY_S * 1000000LL) last_save = now, pet_save();
         /* the bottom key is GPIO 0; the top one reaches us as the AXP2101's short-press interrupt
            (a long press is the PMU's own power off) */
+        if ((boot_prev && !boot) || pwr) poked_at = now; /* a button: full speed for what it opens */
         if (boot_prev && !boot) shell_button(BIB_BTN_BOOT);
         if (!boot_prev && boot) shell_button_up(BIB_BTN_BOOT); /* let go: for an app that tells a press from a hold */
         if (pwr) shell_button(BIB_BTN_PWR);
@@ -428,10 +599,20 @@ static void sensors_task(void *arg)
         bib_get_info(&in);
         panel_want = bib_display_level();
         bool quiet = bib_eco_on() && !panel_want; /* saving energy: Bluetooth sleeps with the screen */
+        bool page = (pwr_bits & PWR_CALM) && panel_want > 0 && shell_calm();
+        static const char *where_was;
+        if (shell_where() != where_was) where_was = shell_where(), poked_at = now; /* a new page: its way in at full speed */
         ui_unlock();
+        static uint32_t frames_was;
+        static int64_t frames_at;
+        static bool drawing; /* more than 8 frames a second: an animation, a running stopwatch... */
+        if (now - frames_at >= 500000) drawing = frames_total - frames_was > 4, frames_was = frames_total, frames_at = now;
+        calm_page = page;
+        calm_now = page && !drawing && now - poked_at > CALM_AFTER_US;
+        bool full = panel_want > 0 && !calm_now;
         boot_prev = boot;
         if (quiet != ble_off) ble_off = quiet, ble_quiet(quiet);
-        if (lit_held != (panel_want > 0)) lit_held = panel_want > 0, pm_lit(lit_held);
+        if (lit_held != full) lit_held = full, pm_lit(full);
         lit += panel_want > 0, ticks++;
         if (now - last_batlog > 60000000) {
             int64_t us;
@@ -442,7 +623,7 @@ static void sensors_task(void *arg)
             last_batlog = now, lit = ticks = 0;
         }
         static bool dark_was;
-        if ((panel_want == 0) != dark_was) dark_was = panel_want == 0, ble_dark(dark_was); /* the radio's own pace */
+        if ((panel_want == 0 || page) != dark_was) dark_was = panel_want == 0 || page, ble_dark(dark_was); /* the radio's own pace */
 
         if (now - last_log > 5000000) {
             last_log = now;
@@ -496,7 +677,7 @@ static void mic_task(void *arg)
             ui_lock();
             /* only while he is looked at: an open microphone keeps the I2S running, and with it the chip never
                light-sleeps (the speaker's side is shut then too, audio_task). The noise meter holds the screen on */
-            bool want = (bib_mic_wanted() && panel_want > 0) || !strcmp(shell_where(), "noise") || !strcmp(shell_where(), "ask");
+            bool want = (bib_mic_wanted() && panel_want > 0 && !calm_page) || !strcmp(shell_where(), "noise") || !strcmp(shell_where(), "ask");
             ui_unlock();
             if (want != open) {
                 if (want) open = esp_codec_dev_open(mic, &fs) == ESP_CODEC_DEV_OK, esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);
@@ -504,11 +685,20 @@ static void mic_task(void *arg)
                 ESP_LOGI(TAG, "microphone %s", open ? "on" : "off");
             }
         }
-        if (!open) { vTaskDelay(pdMS_TO_TICKS(dark_slow() ? 200 : 20)); k = dark_slow() ? 24 : k; continue; } /* dark: asks again each time */
+        loops_n[2]++;
+        /* dark: asks again each time; PWR_BATCH, or a plain page, once a second (there it is never wanted for Bib) */
+        if (!open) {
+            vTaskDelay(pdMS_TO_TICKS(dark_batch() || calm_page ? 1000 : dark_slow() ? 200 : 20));
+            k = dark_slow() || calm_page ? 24 : k;
+            continue;
+        }
         if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK) mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE);
         else vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
+
+static TaskHandle_t audio_h;
+static void audio_wake(void) { if (audio_h) xTaskNotifyGive(audio_h); }
 
 static void audio_task(void *arg)
 {
@@ -521,9 +711,12 @@ static void audio_task(void *arg)
     esp_codec_dev_open(spk, &fs);
     esp_codec_dev_set_out_vol(spk, 70);
     xTaskCreate(mic_task, "mic", 3072, NULL, 4, NULL); /* after the speaker: it set up the I2S both share */
+    audio_h = xTaskGetCurrentTaskHandle();
+    voice_on_say(audio_wake);
     static int16_t buf[256];
     bool open = true;
     bool clocked = false; /* opening the mic starts our channel too, for its clock, and nothing stops it again */
+    int64_t sound_at = 0;  /* the last sound played */
     int level = 70;
     for (;;) {
         if (mic_on()) clocked = true;
@@ -532,16 +725,21 @@ static void audio_task(void *arg)
         if (!voice_busy()) {
             /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut).
                The channel the mic left running is ours to shut: open and close it */
-            if ((open || clocked) && !panel_want && !mic_on()) {
+            bool shut = !panel_want || (calm_page && esp_timer_get_time() - sound_at > 3000000); /* a plain page: after 3 s quiet */
+            if ((open || clocked) && shut && !mic_on()) {
                 if (!open) esp_codec_dev_open(spk, &fs);
                 esp_codec_dev_close(spk), open = clocked = false;
             }
-            vTaskDelay(pdMS_TO_TICKS(!open && dark_slow() ? 100 : 20)); /* shut and dark: a sound may start 0.1 s late */
+            /* shut and dark: a sound may start 0.1 s late; PWR_BATCH: voice_say wakes us (a second at most, for the volume) */
+            if (!open && (dark_batch() || calm_page)) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+            else vTaskDelay(pdMS_TO_TICKS(!open && dark_slow() ? 100 : 20));
+            loops_n[1]++;
             continue;
         }
         if (!open) open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, level = want);
         voice_render(buf, 256);
         esp_codec_dev_write(spk, buf, sizeof buf);
+        sound_at = esp_timer_get_time();
     }
 }
 
@@ -644,7 +842,7 @@ static void panel_task(void *arg)
                 if (!was) esp_lcd_panel_disp_on_off(lcd_panel, true);
                 brightness((bright_force >= 0 ? bright_force : bright) * panel_lit / 100);
             }
-            ESP_LOGI(TAG, "screen %s", !panel_lit ? "off" : panel_lit < 100 ? "dimmed" : "on");
+            if (was != panel_lit) ESP_LOGI(TAG, "screen %s", !panel_lit ? "off" : panel_lit < 100 ? "dimmed" : "on"); /* not each step of a fade */
         }
         if (!req) continue;
         int64_t t0 = esp_timer_get_time();
@@ -652,7 +850,7 @@ static void panel_task(void *arg)
         xSemaphoreTake(te_sem, pdMS_TO_TICKS(25)); /* go on regardless if TE ever stops */
         int64_t t1 = esp_timer_get_time();
         lv_area_t r = box;
-        frames_sent++;
+        frames_sent++, frames_total++;
         rows_out(r.y1, r.y2, frame + r.y1 * LCD_W);
         int64_t t2 = esp_timer_get_time();
         lv_display_flush_ready(disp_flushing);
@@ -691,6 +889,10 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     esp_lcd_touch_get_data(lcd_touch, &p, &n, 1);
     if (n) data->point.x = p.x, data->point.y = p.y;
     data->state = n ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    if (n) { /* a finger: full speed now, not at the sensors loop's next look */
+        poked_at = esp_timer_get_time();
+        if (calm_now && sensors_h) calm_now = false, xTaskNotifyGive(sensors_h);
+    }
 }
 
 static uint32_t tick_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -702,9 +904,11 @@ static void lvgl_task(void *arg)
         uint32_t wait = lv_timer_handler();
         ui_unlock();
         /* Bib's tick asks every 4 ms; dark, nothing is drawn, so 20 (PWR_WAKES: 5) times a second lets the chip sleep between */
-        uint32_t cap = panel_lit ? 10 : (pwr_bits & PWR_WAKES) ? 200 : 50;
+        uint32_t cap = panel_lit ? (calm_now ? 50 : 10) : (pwr_bits & PWR_WAKES) ? 200 : 50;
         if (!panel_lit) wait = cap;
+        else if (calm_now && wait < CALM_LVGL_MS) wait = CALM_LVGL_MS; /* Bib's 4 ms tick waits: he is not on screen */
         vTaskDelay(pdMS_TO_TICKS(wait < 1 ? 1 : wait > cap ? cap : wait));
+        loops_n[3]++;
     }
 }
 

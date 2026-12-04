@@ -73,45 +73,87 @@ static struct tm local_now(void)
 }
 
 
-/* ================= night: from a set hour the screen dims, sounds and notification pop-ups stop ================= */
-/* By the local clock (the iPhone's). Notifications are still kept in their list. Dragging the brightness slider at night
-   undoes the dimming until morning. The torch holds the panel at full whatever the hour. */
+/* ================= night: the screen dims, sounds and notification pop-ups stop ================= */
+/* Switched by hand (the moon on the settings panel, the app) and, if the owner wants, by a schedule: at its start hour it
+   comes on, at its end it goes off, by the local clock (the phone's). Between those a hand may switch it either way; the
+   next start or end of the schedule wins again. Notifications are still kept in their list. Dragging the brightness
+   slider at night undoes the dimming until it goes off. The torch holds the panel at full whatever the hour. */
 
-#define NIGHT_BRIGHT 20
-static struct { bool on, now, dim_off; int from, to; } night = {false, false, false, 23, 7};
+#define NIGHT_PCT 25 /* the night's brightness, unless the owner picks another */
+static struct { bool sched, now, dim_off, was_in, primed; int from, to, pct; } night = {false, false, false, false, false, 23, 7, NIGHT_PCT};
 static bool torch_lit, find_lit;
+
+static bool night_dim(void) { return night.now && !night.dim_off && host.bright() > night.pct; }
+
+static int bright_target(void) { return torch_lit || find_lit ? 100 : night_dim() ? night.pct : -1; } /* -1: the owner's own */
 
 static void bright_apply(void) /* the torch's full, the night's dim, or the owner's own */
 {
-    int f = torch_lit || find_lit ? 100 : night.now && !night.dim_off && host.bright() > NIGHT_BRIGHT ? NIGHT_BRIGHT : -1;
+    int f = bright_target();
     if (f != bright_forced) bright_forced = f, host.force(f);
 }
 
 void apps_find_light(bool on) { find_lit = on; bright_apply(); }
 
-static bool night_hour(int h)
+static void bright_glide(int from); /* the settings panel's: the screen and its bar together */
+static void qs_night_shown(void);
+
+/* the schedule says night: false while the clock is not set yet */
+static bool night_in(void)
 {
-    if (night.from == night.to) return false;
+    if (!night.sched || night.from == night.to || shell_local_time() < 1700000000) return false;
+    struct tm tm = local_now();
+    int h = tm.tm_hour;
     return night.from < night.to ? h >= night.from && h < night.to : h >= night.from || h < night.to;
 }
 
-static void night_check(lv_timer_t *t)
+static int night_level(void) { int f = bright_target(); return f >= 0 ? f : host.bright(); } /* what the screen shows */
+
+static void night_turn(bool on)
+{
+    if (on == night.now) return;
+    int was = night_level();
+    night.now = on, night.dim_off = false, voice_mute(on), phone_hush(on);
+    bright_glide(was);
+    qs_night_shown();
+}
+
+static void night_check(lv_timer_t *t) /* each second: the schedule's start and end */
 {
     (void)t;
-    time_t now = (time_t)shell_local_time();
-    struct tm tm;
-    gmtime_r(&now, &tm);
-    bool n = night.on && night_hour(tm.tm_hour);
-    if (n != night.now) night.now = n, night.dim_off = false, voice_mute(n), phone_hush(n);
+    bool in = night_in(), known = shell_local_time() >= 1700000000;
+    if (known && !night.primed) { /* the first time the clock is known: the schedule says how it is (a hand's choice from
+                                     before a restart counts only without one) */
+        night.primed = true, night.was_in = in;
+        if (night.sched) night_turn(in);
+    } else if (known && in != night.was_in) night.was_in = in, night_turn(in);
     bright_apply();
 }
 
-void apps_night(bool on, int from, int to)
+void apps_night(bool sched, int from, int to) /* the schedule; changed, it says at once whether it is night */
 {
-    night.on = on, night.from = from < 0 ? 0 : from > 23 ? 23 : from, night.to = to < 0 ? 0 : to > 23 ? 23 : to;
-    night_check(NULL);
+    from = from < 0 ? 0 : from > 23 ? 23 : from, to = to < 0 ? 0 : to > 23 ? 23 : to;
+    if (sched == night.sched && from == night.from && to == night.to) return;
+    night.sched = sched, night.from = from, night.to = to;
+    night.was_in = night_in();
+    if (night.primed) night_turn(night.was_in);
 }
-bool apps_night_on(void) { return night.on; }
+void apps_night_set(bool on) /* by hand, till the schedule's next start or end */
+{
+    if (shell_local_time() >= 1700000000) night.primed = true, night.was_in = night_in(); /* a hand's now, not a restart's: the
+                                                                                             schedule waits for its next edge */
+    night_turn(on);
+}
+void apps_night_level(int pct)
+{
+    pct = pct < 5 ? 5 : pct > 100 ? 100 : pct;
+    if (pct == night.pct) return;
+    int was = night_level();
+    night.pct = pct;
+    bright_glide(was);
+}
+int apps_night_pct(void) { return night.pct; }
+bool apps_night_on(void) { return night.sched; }
 int apps_night_from(void) { return night.from; }
 int apps_night_to(void) { return night.to; }
 bool apps_night_now(void) { return night.now; }
@@ -224,6 +266,7 @@ static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app i
         tm_.left_ms = (uint32_t)tm_.minutes * 60000;
         shell_home();
         bib_react(BIB_SURPRISED, 4, "time's up");
+        voice_say(VOICE_ALARM); /* an alarm, not his chatter: rings with his voice off too (night and volume 0 still hush it) */
     }
 }
 
@@ -1002,17 +1045,27 @@ static lv_obj_t *qs_glyph(lv_obj_t *parent, int glyph, int size, uint32_t color)
     return img;
 }
 
-static float qs_level(int s) { return s == QS_BRIGHT ? (host.bright() - 10) / 90.0f : voice_volume(); } /* 0..1 */
+static int qs_bright(void) { return night_dim() ? night.pct : host.bright(); } /* what the screen shows: the night's dim too */
+static float qs_level(int s) { return s == QS_BRIGHT ? (qs_bright() - 10) / 90.0f : voice_volume(); } /* 0..1 */
+
+/* 0..1; the fill's width. Never narrower than the bar is tall: a thinner pill would squeeze its round ends. Its least is
+   a circle under the symbol (the lowest brightness); only the sound switched off has no fill. */
+static int qs_fill(int s, float level)
+{
+    bool none = s == QS_VOL && level <= 0;
+    int w = QS_H + (int)lroundf(fminf(1, fmaxf(0, level)) * (QS_W - QS_H));
+    lv_obj_set_width(qs.fill[s], w);
+    lv_obj_set_flag(qs.fill[s], LV_OBJ_FLAG_HIDDEN, none);
+    lv_obj_set_style_image_recolor(qs.icon[s], lv_color_hex(none ? th->dim : th->bg), 0); /* dark on the fill */
+    return none ? 0 : w;
+}
 
 static void qs_slider_show(int s) /* the level is the fill; its number shows inside only while the finger is on it */
 {
-    int w = (int)lroundf(fminf(1, fmaxf(0, qs_level(s))) * QS_W);
-    lv_obj_set_width(qs.fill[s], w);
-    lv_obj_set_flag(qs.fill[s], LV_OBJ_FLAG_HIDDEN, w < 2);
-    lv_obj_set_style_image_recolor(qs.icon[s], lv_color_hex(w > 56 ? th->bg : th->dim), 0); /* dark once the fill is under it */
+    int w = qs_fill(s, qs_level(s));
     char t[16];
     if (s == QS_VOL && voice_volume() <= 0) snprintf(t, sizeof t, "%s", th_label("выкл"));
-    else snprintf(t, sizeof t, "%d%%", s == QS_BRIGHT ? host.bright() : (int)lroundf(voice_volume() * 100));
+    else snprintf(t, sizeof t, "%d%%", s == QS_BRIGHT ? qs_bright() : (int)lroundf(voice_volume() * 100));
     lv_label_set_text(qs.pct[s], t);
     lv_obj_set_style_text_color(qs.pct[s], lv_color_hex(w > QS_W - 70 ? th->bg : th->text), 0);
 }
@@ -1026,7 +1079,8 @@ static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finge
     lv_indev_get_point(lv_indev_active(), &p);
     if (c == LV_EVENT_PRESSED) { qs.from = qs_level(s), qs.y0 = p.x, lv_obj_remove_flag(qs.pct[s], LV_OBJ_FLAG_HIDDEN); return; }
     float f = fminf(1, fmaxf(0, qs.from + (float)(p.x - qs.y0) / QS_W));
-    if (s == QS_BRIGHT) { /* the panel follows the finger (at night too: the dim is off till morning) */
+    if (s == QS_BRIGHT && !(night_dim() && p.x == qs.y0)) { /* the panel follows the finger from where it is (at night too:
+                                                                 the dim is off till morning; a mere touch keeps it) */
         host.set_bright((int)lroundf(10 + f * 90));
         night.dim_off = night.now;
         bright_apply();
@@ -1038,6 +1092,50 @@ static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finge
         if (s == QS_VOL) voice_say(VOICE_HAPPY); /* how loud it is now */
         host.save();
     }
+}
+
+/* The night coming or going, or its brightness changed (here, in the app, by the clock): the screen glides from the old
+   level to the new one, and the settings panel's bar with it when it is open. The end hands the panel back to
+   bright_apply()'s level. The torch or a call to be found keep their full light: no glide then. */
+#define GLIDE_MS 450
+static int glide_at = -1; /* the level on the way, -1: not gliding */
+static bool glide_again; /* a new glide replaces the one on the way: the old one's end sets nothing */
+static void glide_step(void *v, int32_t pct)
+{
+    (void)v;
+    glide_at = (int)pct, host.force((int)pct);
+    if (qs.scr) qs_fill(QS_BRIGHT, (pct - 10) / 90.0f);
+}
+static void glide_shown(lv_anim_t *a) { (void)a; if (qs.scr) qs_slider_show(QS_BRIGHT); }
+static void glide_over(lv_anim_t *a)
+{
+    (void)a;
+    glide_at = -1;
+    if (!glide_again) host.force(bright_forced);
+}
+static void bright_glide(int from)
+{
+    static int token;
+    if (glide_at >= 0) from = glide_at; /* again before it got there: on from where it is */
+    int f = bright_target(), to = f >= 0 ? f : host.bright();
+    bright_forced = f;
+    glide_again = true, lv_anim_delete(&token, glide_step), glide_again = false;
+    if (from == to || torch_lit || find_lit) {
+        host.force(f);
+        if (qs.scr) qs_slider_show(QS_BRIGHT);
+        return;
+    }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, &token);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, GLIDE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_set_exec_cb(&a, glide_step);
+    lv_anim_set_completed_cb(&a, glide_shown);
+    lv_anim_set_deleted_cb(&a, glide_over);
+    glide_step(NULL, from); /* the screen stays where it was until the first step */
+    lv_anim_start(&a);
 }
 
 static const char *qs_sleep_text(int secs, bool short_form)
@@ -1052,7 +1150,7 @@ static const char *qs_sleep_text(int secs, bool short_form)
 static bool qs_on(int t)
 {
     return t == QS_ECO ? bib_eco_on() : t == QS_VOICE ? bib_feature_on(BIB_F_VOICE) : t == QS_DND ? phone_privacy() == PHONE_PRIV_OFF
-         : t == QS_NIGHT ? night.on : t == QS_BT ? phone_bt_on() : false;
+         : t == QS_NIGHT ? night.now : t == QS_BT ? phone_bt_on() : false;
 }
 
 /* each button its own colour: the symbol wears it, and on, the whole button does */
@@ -1087,8 +1185,8 @@ static void qs_say(int t) /* what a button now does, in words: the symbols alone
     else if (t == QS_DND) snprintf(s, sizeof s, "не беспокоить: %s", on);
     else if (t == QS_BT) snprintf(s, sizeof s, "bluetooth: %s", on);
     else if (t == QS_SLEEP) snprintf(s, sizeof s, "сон: %s", qs_sleep_text(bib_power_after(), false));
-    else if (night.on) snprintf(s, sizeof s, "ночь: %02d:00–%02d:00", night.from, night.to);
-    else snprintf(s, sizeof s, "ночной режим: выкл");
+    else if (night.sched) snprintf(s, sizeof s, night.now ? "ночь: вкл до %02d:00" : "ночь: выкл до %02d:00", night.now ? night.to : night.from);
+    else snprintf(s, sizeof s, "ночной режим: %s", on);
     qs_foot(s);
 }
 
@@ -1099,7 +1197,7 @@ static void qs_tap(lv_event_t *e)
     if (t == QS_FIND || t == QS_TORCH) { shell_open(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back goes to Bib */
     if (t == QS_ECO) bib_eco(!bib_eco_on());
     else if (t == QS_VOICE) bib_feature(BIB_F_VOICE, !bib_feature_on(BIB_F_VOICE));
-    else if (t == QS_NIGHT) apps_night(!night.on, night.from, night.to);
+    else if (t == QS_NIGHT) apps_night_set(!night.now);
     else if (t == QS_BT) phone_set_bt(!phone_bt_on());
     else if (t == QS_DND) {
         int p = phone_privacy();
@@ -1134,7 +1232,12 @@ static void qs_clock(lv_timer_t *t)
 
 static bool qs_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing to pick; bottom: back up */
 
-static void qs_close(void) { lv_timer_delete(qs.timer); }
+static void qs_close(void) { lv_timer_delete(qs.timer), qs.scr = NULL; }
+
+static void qs_night_shown(void) /* the night changed while the panel is open: its moon (the bar glides by itself) */
+{
+    if (qs.scr) qs_tile_show(QS_NIGHT);
+}
 
 static void qs_open(lv_obj_t *scr)
 {
