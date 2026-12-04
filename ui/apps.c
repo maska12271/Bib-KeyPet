@@ -1024,7 +1024,7 @@ enum { QS_BRIGHT, QS_VOL };
 enum { QS_ECO, QS_SLEEP, QS_VOICE, QS_DND, QS_BT, QS_NIGHT, QS_TORCH, QS_FIND, QS_LOCK, QS_TILES };
 static const int qs_sleeps[] = {15, 30, 60, 120, 300, 0}; /* the panel's choices too; 0: never */
 static struct {
-    lv_obj_t *fill[2], *icon[2], *pct[2], *tile[QS_TILES], *ink[QS_TILES], *clock;
+    lv_obj_t *cut[2], *icon[2], *pct[2], *tile[QS_TILES], *ink[QS_TILES], *clock;
     lv_obj_t *scr, *foot; /* foot: the version, or for a moment what the last touch changed */
     lv_timer_t *timer;
     uint32_t said_at; /* 0: the foot shows the version */
@@ -1046,18 +1046,17 @@ static lv_obj_t *qs_glyph(lv_obj_t *parent, int glyph, int size, uint32_t color)
 }
 
 static int qs_bright(void) { return night_dim() ? night.pct : host.bright(); } /* what the screen shows: the night's dim too */
-static float qs_level(int s) { return s == QS_BRIGHT ? (qs_bright() - 10) / 90.0f : voice_volume(); } /* 0..1 */
+static float qs_level(int s) { return s == QS_BRIGHT ? qs_bright() / 100.0f : voice_volume(); } /* 0..1 */
 
-/* 0..1; the fill's width. Never narrower than the bar is tall: a thinner pill would squeeze its round ends. Its least is
-   a circle under the symbol (the lowest brightness); only the sound switched off has no fill. */
+/* 0..1; the fill's width. The fill is a whole bar seen through a window as wide as the level (a plain rectangle clip, no
+   layer): its left end keeps the bar's round, its right edge is straight, and a small level is a thin crescent. */
 static int qs_fill(int s, float level)
 {
-    bool none = s == QS_VOL && level <= 0;
-    int w = QS_H + (int)lroundf(fminf(1, fmaxf(0, level)) * (QS_W - QS_H));
-    lv_obj_set_width(qs.fill[s], w);
-    lv_obj_set_flag(qs.fill[s], LV_OBJ_FLAG_HIDDEN, none);
-    lv_obj_set_style_image_recolor(qs.icon[s], lv_color_hex(none ? th->dim : th->bg), 0); /* dark on the fill */
-    return none ? 0 : w;
+    int w = (int)lroundf(fminf(1, fmaxf(0, level)) * QS_W);
+    lv_obj_set_width(qs.cut[s], w);
+    lv_obj_set_flag(qs.cut[s], LV_OBJ_FLAG_HIDDEN, w < 1);
+    lv_obj_set_style_image_recolor(qs.icon[s], lv_color_hex(w > 52 ? th->bg : th->dim), 0); /* dark once the fill is all under it */
+    return w;
 }
 
 static void qs_slider_show(int s) /* the level is the fill; its number shows inside only while the finger is on it */
@@ -1081,11 +1080,11 @@ static void qs_drag(lv_event_t *e) /* relative, like a phone: wherever the finge
     float f = fminf(1, fmaxf(0, qs.from + (float)(p.x - qs.y0) / QS_W));
     if (s == QS_BRIGHT && !(night_dim() && p.x == qs.y0)) { /* the panel follows the finger from where it is (at night too:
                                                                  the dim is off till morning; a mere touch keeps it) */
-        host.set_bright((int)lroundf(10 + f * 90));
+        host.set_bright((int)lroundf(fmaxf(10, f * 100))); /* the panel goes no lower than 10 % */
         night.dim_off = night.now;
         bright_apply();
     }
-    else voice_set_volume(f < 0.03f ? 0 : f);
+    else voice_set_volume(f < 0.01f ? 0 : f);
     qs_slider_show(s);
     if (c == LV_EVENT_RELEASED) {
         lv_obj_add_flag(qs.pct[s], LV_OBJ_FLAG_HIDDEN);
@@ -1104,7 +1103,7 @@ static void glide_step(void *v, int32_t pct)
 {
     (void)v;
     glide_at = (int)pct, host.force((int)pct);
-    if (qs.scr) qs_fill(QS_BRIGHT, (pct - 10) / 90.0f);
+    if (qs.scr) qs_fill(QS_BRIGHT, pct / 100.0f);
 }
 static void glide_shown(lv_anim_t *a) { (void)a; if (qs.scr) qs_slider_show(QS_BRIGHT); }
 static void glide_over(lv_anim_t *a)
@@ -1254,7 +1253,10 @@ static void qs_open(lv_obj_t *scr)
         lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
         lv_obj_remove_flag(p, LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLLABLE); /* dragging it never swipes the panel away */
         lv_obj_add_event_cb(p, qs_drag, LV_EVENT_ALL, (void *)(intptr_t)s);
-        qs.fill[s] = th_box(p, 0, 0, 0, QS_H, radius, th->text);
+        qs.cut[s] = th_box(p, 0, 0, 0, QS_H, 0, 0);
+        lv_obj_set_style_bg_opa(qs.cut[s], LV_OPA_TRANSP, 0);
+        lv_obj_remove_flag(qs.cut[s], LV_OBJ_FLAG_SCROLLABLE);
+        th_box(qs.cut[s], 0, 0, QS_W, QS_H, radius, th->text); /* the whole bar, as much of it shown as the level */
         qs.icon[s] = qs_glyph(p, glyphs[s], 36, th->dim);
         lv_obj_align(qs.icon[s], LV_ALIGN_LEFT_MID, 16, 0);
         qs.pct[s] = th_text(p, th->mid, th->text, "");
