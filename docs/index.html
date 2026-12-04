@@ -583,8 +583,9 @@ function batStarts(rows) { /* one per start of the keychain, newest last */
 function batShow(rows) {
   $('batShow').disabled = false;
   $('batShow').textContent = 'Обновить';
-  const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent\n' +
-    rows.map(([seq, up, mv, pct, fl, lit]) => [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit].join(',')).join('\n') + '\n';
+  const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent,asleep_percent,wakeups_per_s,pwr_wakes,pwr_radio\n' +
+    rows.map(([seq, up, mv, pct, fl, lit, asleep = -1, wakes = -1]) =>
+      [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit, asleep, wakes, fl >> 3 & 1, fl >> 4 & 1].join(',')).join('\n') + '\n';
   $('batCsv').href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
   $('batCsv').hidden = $('batChart').hidden = $('batNote').hidden = !rows.length;
   const c = $('batChart'), w = c.width = c.clientWidth * devicePixelRatio, h = c.height = 160 * devicePixelRatio, g = c.getContext('2d');

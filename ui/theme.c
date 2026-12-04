@@ -151,7 +151,17 @@ void th_leader(lv_obj_t *label, const char *key, const char *val, int width)
     dots[n] = 0;
     lv_snprintf(out, sizeof out, "%s #%06X %s# %s", k, (unsigned)th->dim, dots, val);
     lv_label_set_recolor(label, true);
-    lv_label_set_text(label, out);
+    th_set_text(label, out);
+}
+
+void th_set_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+}
+
+void th_set_color(lv_obj_t *obj, uint32_t color)
+{
+    if (lv_color_to_u32(lv_obj_get_style_text_color(obj, 0)) != (lv_color_to_u32(lv_color_hex(color)))) lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
 }
 
 lv_obj_t *th_box(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint32_t color)

@@ -638,14 +638,39 @@ static void hosts_load(void)
 
 static void host_remember(uint16_t conn) { addr_add(conn, hosts, &hosts_n, "hosts"); }
 
+/* The computer's pace. Lit: 7.5..15 ms between packets, a pointer that keeps up with the hand; with nothing to send
+   Bib may skip 20 of them (latency), what he sends still goes at the next one. Dark: 90..120 ms. The computer
+   reconnects by itself and keeps the link all day: at 15 ms and no latency the chip never got a gap to light-sleep in. */
+static bool dark_now;
+static int host_dark = -1; /* the pace last asked for: 1 dark, 0 lit, -1 none yet */
+/* for measuring (debug "hostpace <m>", answers "@Q <m>"): 0 never ask (the computer's own pace), 1 dark 90..120 ms with
+   latency 4, 2 dark 90..120 ms without latency, 3 drop the computer's link while dark */
+static int host_mode = 1;
+static void host_pace(void)
+{
+    if (host_conn == BLE_HS_CONN_HANDLE_NONE || host_dark == dark_now || !host_mode) return;
+    host_dark = dark_now;
+    if (dark_now && host_mode == 3) {
+        ESP_LOGI(TAG, "dark: the computer's link dropped");
+        ble_gap_terminate(host_conn, BLE_ERR_REM_USER_CONN_TERM);
+        return;
+    }
+    struct ble_gap_upd_params p = {.itvl_min = dark_now ? 72 : 6, .itvl_max = dark_now ? 96 : 12,
+                                   .latency = dark_now ? (host_mode == 1 ? 4 : 0) : 20, .supervision_timeout = 600};
+    ble_gap_update_params(host_conn, &p);
+}
+int ble_host_mode(int m)
+{
+    if (m >= 0 && m <= 3) host_mode = m, host_dark = -1, host_pace();
+    return host_mode;
+}
+
 static void host_take(uint16_t conn)
 {
     host_conn = conn;
     ESP_LOGI(TAG, "a computer connected: Bib is its remote");
     host_remember(conn); /* next time it is known at once, before it reads the report map */
-    /* 7.5..15 ms between packets: a pointer that keeps up with the hand */
-    struct ble_gap_upd_params p = {.itvl_min = 6, .itvl_max = 12, .latency = 0, .supervision_timeout = 400};
-    ble_gap_update_params(conn, &p);
+    host_dark = -1, host_pace();
     ui(ui_host_on, NULL);
     advertise(); /* the debug page may still come */
 }
@@ -973,6 +998,13 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         advertise();
         break;
     case BLE_GAP_EVENT_DISC: friend_seen(&e->disc); break; /* a short listen for the other Bib (friend.h) */
+    case BLE_GAP_EVENT_CONN_UPDATE: { /* what the other side made of a request for new connection parameters */
+        struct ble_gap_conn_desc d;
+        if (!ble_gap_conn_find(e->conn_update.conn_handle, &d))
+            ESP_LOGI(TAG, "link %u: %s, itvl %u lat %u", e->conn_update.conn_handle,
+                     e->conn_update.status ? "update refused" : "updated", d.conn_itvl, d.conn_latency);
+        break;
+    }
     case BLE_GAP_EVENT_SUBSCRIBE:
         if (e->subscribe.attr_handle == report_handle && e->subscribe.conn_handle < 8) {
             keys_on[e->subscribe.conn_handle] = e->subscribe.cur_notify;
@@ -1213,6 +1245,29 @@ static void air(void) /* back on the air, or off it with every link down, as qui
     ESP_LOGI(TAG, "off the air: %s", off ? "switched off" : "asleep");
 }
 
+static bool adv_slow; /* dark with PWR_RADIO: every 250..300 ms instead of the stack's 30..60 ms (the friend still hears us) */
+void ble_dark(bool dark)
+{
+    bool slow = dark && (power_bits() & PWR_RADIO);
+    dark_now = dark, host_pace();
+    if (slow == adv_slow) return;
+    adv_slow = slow;
+    if (ble_gap_adv_active()) ble_gap_adv_stop(), advertise(); /* again, at the new pace */
+}
+
+/* debug "links": every connection with its interval (1.25 ms units), latency and who it is, and the advertising pace */
+void ble_links(char *out, int size)
+{
+    int n = snprintf(out, size, "@L adv=%d slow=%d", ble_gap_adv_active(), adv_slow);
+    for (uint16_t h = 0; h < 16 && n < size; h++) {
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find(h, &d)) continue;
+        const char *who = h == host_conn ? "computer" : h == dbg_conn ? "debug" : b.connected && h == b.conn ? "phone" : "other";
+        n += snprintf(out + n, size - n, " [%u %s itvl=%u lat=%u]", h, who, d.conn_itvl, d.conn_latency);
+    }
+    if (n < size) snprintf(out + n, size - n, "\n");
+}
+
 void ble_quiet(bool q)
 {
     quiet = q;
@@ -1235,7 +1290,8 @@ static void advertise(void)
         if (!adv_nonconn) return;
         ble_gap_adv_stop(); /* a connection may be free again: try to accept one */
     }
-    struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
+    struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN,
+                                   .itvl_min = adv_slow ? 400 : 0, .itvl_max = adv_slow ? 480 : 0}; /* 0.625 ms units; 0: the stack's */
     int rc = ble_gap_adv_start(b.own_addr, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
     adv_nonconn = false;
     if (rc == BLE_HS_ENOMEM) { /* every connection taken: scannable only, the friend still hears us */

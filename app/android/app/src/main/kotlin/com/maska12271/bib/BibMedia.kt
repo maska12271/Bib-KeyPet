@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 
 /**
  * What plays on the phone, for Bib's music screen: the track, its length and place, playing or not, and the volume
@@ -26,6 +27,11 @@ object BibMedia {
     private var controller: MediaController? = null
     private var sent = ""
     private var sentVol = -1
+
+    /** Loading a place (after a seek) or the next track is still playing to the eye: Bib must not flash «пауза». */
+    private val playingStates = setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING,
+        PlaybackState.STATE_CONNECTING, PlaybackState.STATE_SKIPPING_TO_NEXT,
+        PlaybackState.STATE_SKIPPING_TO_PREVIOUS, PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM)
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = send()
@@ -97,15 +103,16 @@ object BibMedia {
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
         val line = if (mc == null || title == null) "track none" else {
             val st = mc.playbackState
-            val playing = st?.state == PlaybackState.STATE_PLAYING
+            val playing = st?.state in playingStates
             var pos = (st?.position ?: 0L).coerceAtLeast(0)
-            if (playing && st != null && st.lastPositionUpdateTime > 0) // the session says where it was, and when
+            if (st?.state == PlaybackState.STATE_PLAYING && st.lastPositionUpdateTime > 0) // the session says where it was, and when
                 pos += ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
             val dur = (md.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000).coerceAtLeast(0)
             val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
             "track $dur ${pos / 1000} ${if (playing) 1 else 0} ${clean(title, 63)}|${clean(artist, 47)}"
         }
         if (line == sent) return
+        Log.i("Bib", "player state ${mc?.playbackState?.state}: ${line.take(24)}")
         sent = line
         BibLink.send(line)
     }
@@ -125,7 +132,7 @@ object BibMedia {
     fun command(what: String): Boolean {
         val tc = controller?.transportControls ?: return false
         when (what) {
-            "play_pause" -> if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING) tc.pause() else tc.play()
+            "play_pause" -> if (controller?.playbackState?.state in playingStates) tc.pause() else tc.play()
             "next" -> tc.skipToNext()
             "prev" -> tc.skipToPrevious()
             else -> return false
@@ -135,7 +142,12 @@ object BibMedia {
 
     /** Play from second [s] of the track (a finger on Bib's bar). Only a session can; the media keys cannot. */
     fun seek(s: Long) {
-        controller?.transportControls?.seekTo(s.coerceAtLeast(0) * 1000)
+        val mc = controller
+        val can = (mc?.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L
+        Log.i("Bib", "seek to $s s in ${mc?.packageName ?: "no session"} (the player ${if (can) "takes" else "does not say it takes"} a place)")
+        mc?.transportControls?.seekTo(s.coerceAtLeast(0) * 1000)
+        // where it really plays now, whether the player moved or not: Bib's bar follows the truth, not the finger
+        main.postDelayed({ sent = ""; send() }, 700)
     }
 
     /** One line, no field separator, within the bytes Bib keeps. */

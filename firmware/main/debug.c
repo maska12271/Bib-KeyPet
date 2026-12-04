@@ -524,6 +524,22 @@ static void command(char *line)
         return;
     }
     if (!strcmp(c, "pm")) { esp_pm_dump_locks(stdout); return; } /* who keeps the chip awake */
+    if (!strcmp(c, "sleep")) { char t[200]; sleep_report(t, sizeof t); put(t); return; }
+    if (!strcmp(c, "hostpace")) {
+        char t[16];
+        snprintf(t, sizeof t, "@Q %d\n", ble_host_mode(n > 1 ? atoi(arg[1]) : -1));
+        put(t);
+        return;
+    }
+    if (!strcmp(c, "links")) { char t[240]; ble_links(t, sizeof t); put(t); return; }
+    if (!strcmp(c, "timers")) { esp_timer_dump(stdout); return; } /* every esp_timer: period, times armed and fired (with ESP_TIMER_PROFILING) */
+    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2 (both by default), for measuring; answers "@P <bits>" */
+        if (n > 1) power_bits_set(atoi(arg[1]));
+        char t[24];
+        snprintf(t, sizeof t, "@P %d\n", power_bits());
+        put(t);
+        return;
+    }
     if (!strcmp(c, "bat")) { if (n > 1 && !strcmp(arg[1], "clear")) batlog_clear(); batlog_dump(put); return; }
     ui_lock();
     if (!strcmp(c, "mood") && n > 1) bib_set_mood((int)a1);

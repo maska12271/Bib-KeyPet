@@ -53,6 +53,7 @@ CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192
 
 # a dark screen is a sleeping chip: 80 MHz + automatic light sleep between wakeups (main.c holds them off while lit)
 CONFIG_PM_ENABLE=y
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 # Bluetooth lets the chip sleep between its radio events (no 32 kHz crystal: the main one stays up)

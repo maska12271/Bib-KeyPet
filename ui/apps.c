@@ -122,6 +122,7 @@ static struct {
     lv_obj_t *window, *hands[3];
     lv_point_precise_t pts[3][2], ticks[60][2];
     lv_timer_t *timer;
+    int sec; /* the second shown */
 } ck;
 
 
@@ -129,6 +130,8 @@ static void clock_tick(lv_timer_t *t)
 {
     (void)t;
     struct tm tm = local_now();
+    if (tm.tm_sec == ck.sec) return; /* polled four times a second, so the second hand is on time; redrawn once */
+    ck.sec = tm.tm_sec;
     float ang[3] = {(tm.tm_hour % 12 + tm.tm_min / 60.0f) * 30, (tm.tm_min + tm.tm_sec / 60.0f) * 6, tm.tm_sec * 6.0f};
     const float len[3] = {112, 168, 186}, tail[3] = {16, 20, 36};
     for (int i = 0; i < 3; i++) {
@@ -174,6 +177,7 @@ static void clock_open(lv_obj_t *scr)
         lv_obj_set_style_line_color(ck.hands[i], lv_color_hex(color[i]), 0);
     }
     dot(scr, SCR / 2, SCR / 2, 18, th->accent);
+    ck.sec = -1;
     clock_tick(NULL);
     ck.timer = lv_timer_create(clock_tick, 250, NULL);
 }
@@ -204,8 +208,10 @@ static void timer_ui(lv_timer_t *t)
     if (!tm_.open) return;
     uint32_t left = timer_left();
     bool fresh = !tm_.running && left == (uint32_t)tm_.minutes * 60000;
-    lv_label_set_text_fmt(tm_.time, "%02u:%02u", (unsigned)(left / 60000), (unsigned)((left / 1000) % 60));
-    lv_label_set_text(lv_obj_get_child(tm_.start, 0), tm_.running ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    char txt[16];
+    lv_snprintf(txt, sizeof txt, "%02u:%02u", (unsigned)(left / 60000), (unsigned)((left / 1000) % 60));
+    th_set_text(tm_.time, txt); /* polled five times a second, redrawn when it changes */
+    th_set_text(lv_obj_get_child(tm_.start, 0), tm_.running ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
     if (!fresh) lv_arc_set_value(tm_.arc, (int32_t)((left + 59999) / 60000));
     lv_obj_set_state(tm_.arc, LV_STATE_DISABLED, !fresh); /* the knob only sets a fresh timer */
 }
@@ -783,8 +789,11 @@ static void sw_draw(lv_timer_t *t)
     (void)t;
     if (!sw.time) return;
     uint32_t e = sw_elapsed();
-    lv_label_set_text_fmt(sw.time, "%02u:%02u", (unsigned)(e / 60000 % 100), (unsigned)(e / 1000 % 60));
-    lv_label_set_text_fmt(sw.cs, ".%02u", (unsigned)(e / 10 % 100));
+    char txt[16]; /* stopped, nothing changes and nothing is redrawn */
+    lv_snprintf(txt, sizeof txt, "%02u:%02u", (unsigned)(e / 60000 % 100), (unsigned)(e / 1000 % 60));
+    th_set_text(sw.time, txt);
+    lv_snprintf(txt, sizeof txt, ".%02u", (unsigned)(e / 10 % 100));
+    th_set_text(sw.cs, txt);
     char buf[160] = "", line[48];
     for (int i = sw.n - 1; i >= 0 && i >= sw.n - 3; i--) { /* the last three laps, newest first */
         uint32_t lap = sw.laps[i] - (i ? sw.laps[i - 1] : 0);
@@ -792,8 +801,8 @@ static void sw_draw(lv_timer_t *t)
                  (unsigned)(lap / 1000 % 60), (unsigned)(lap / 10 % 100));
         strncat(buf, line, sizeof buf - strlen(buf) - 1);
     }
-    lv_label_set_text(sw.list, th_label(buf));
-    lv_obj_set_style_text_color(sw.time, lv_color_hex(sw.running || !e ? th->text : th->dim), 0);
+    th_set_text(sw.list, th_label(buf));
+    th_set_color(sw.time, sw.running || !e ? th->text : th->dim);
     /* how to work it, for what it is doing now: a stopwatch is tapped, the buttons do the rest */
     int now = sw.running ? 1 : e ? 2 : 0;
     if (now != sw.said) {

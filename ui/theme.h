@@ -21,6 +21,8 @@ lv_obj_t *th_button(lv_obj_t *parent, const char *text, bool primary, lv_event_c
 void th_screen(lv_obj_t *scr);                        /* the background */
 lv_obj_t *th_header(lv_obj_t *scr, const char *text, int y); /* a page's name at the top */
 void th_leader(lv_obj_t *label, const char *key, const char *val, int width); /* KEY      value, spread to width */
+void th_set_text(lv_obj_t *label, const char *text); /* only when it changes: a set redraws the label even with the same text */
+void th_set_color(lv_obj_t *obj, uint32_t color);    /* the text colour, the same way */
 lv_obj_t *th_box(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint32_t color); /* a plain filled rectangle */
 lv_obj_t *th_text_at(lv_obj_t *scr, const lv_font_t *font, uint32_t color, const char *text, int x, int y); /* x < 0: centred */
 lv_obj_t *th_button_at(lv_obj_t *scr, int x, int y, int w, const char *text, bool primary, lv_event_cb_t cb); /* 44 px high */

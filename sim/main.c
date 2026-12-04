@@ -100,7 +100,9 @@ static void fake_mic(float dt)
 static double clock_jump; /* s */
 #define START 1791633600LL /* 2026-10-10 12:00 UTC: runs are reproducible */
 
-static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void)a; (void)px; lv_display_flush_ready(d); }
+static bool flushed; /* LVGL redrew something this frame: what the panel would be sent */
+static float refr;    /* such frames a second: the status's refr= (ffps= is Bib's own face frames) */
+static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void)a; (void)px; flushed = true; lv_display_flush_ready(d); }
 
 static void read_cb(lv_indev_t *i, lv_indev_data_t *d)
 {
@@ -331,6 +333,10 @@ int main(int argc, char **argv)
         shell_time(START + (int64_t)(ts + clock_jump), 0);
         clock_t c0 = clock();
         lv_timer_handler();
+        static int refr_n;
+        static float refr_t;
+        refr_n += flushed, flushed = false;
+        if (ts - refr_t >= 1) refr = refr_n / (ts - refr_t), refr_n = 0, refr_t = ts; /* redrawn frames a second */
         int want = (int)((int64_t)t * 16000 / 1000) - audio_n; /* the voice, in step with the frames */
         if (want > 0 && audio_n + want <= (int)(sizeof audio / 2)) voice_render(audio + audio_n, want), audio_n += want;
         busy += (double)(clock() - c0) / CLOCKS_PER_SEC;
@@ -356,10 +362,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(bib_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr);
     return pclose(ff) ? 1 : 0;
 }

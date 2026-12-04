@@ -44,7 +44,6 @@ static struct {
     const char *app; /* the phone app on screen, NULL if none */
     int host;        /* HOST_*: a computer, for the remote */
     bool pair_host;  /* the pairing overlay is the computer's */
-    bool mu_phone;   /* the music app drives the iPhone though a computer is here too (a tap switches) */
     void (*host_cb)(int what, int dx, int dy);
 } ph = {.vol = 0.5f, .tr = {.shuffle = -1, .repeat = -1}};
 
@@ -685,28 +684,29 @@ void phone_note_gone(uint32_t uid)
 
 /* ================= music: what plays, buttons, volume by dragging ================= */
 /* Both phones: buttons for the last track, play / pause and the next one (and the side key, swipes, the volume drag).
-   The Android app also takes a place in the track: drag (or tap) the bar. The iPhone also tells and takes its shuffle and
-   repeat modes (AMS), so those two buttons are there for it alone. With a computer connected the buttons and gestures
-   go to it as media keys; it says nothing back, so there is no track. */
+   The Android app also takes a place in the track: drag (or tap) the bar, its knob shows where. The iPhone also tells and
+   takes its shuffle and repeat modes (AMS), so those two buttons are there for it alone. Only the phone's music: a
+   computer connected for the remote is left alone here. */
 
-static void host_send(int what, int dx, int dy);
 static bool app_here(void);
 enum { MB_SHUFFLE, MB_PREV, MB_PLAY, MB_NEXT, MB_REPEAT, MB_N };
 static struct {
-    lv_obj_t *scr, *head, *title, *artist, *time, *bar, *vol, *vol_label, *vol_fill;
+    lv_obj_t *scr, *head, *title, *artist, *time, *bar, *knob, *vol, *vol_label, *vol_fill;
     lv_obj_t *btn[MB_N], *ico[MB_N], *rep1; /* rep1: the little "1" of repeat-one */
     lv_timer_t *timer;
     lv_point_t press;
     int drag_y;
     uint32_t vol_until;
-    bool pc;      /* driving the computer */
     bool seeking; /* a finger on the bar: where it would play from (the Android app) */
     float seek_to;
     char shown[112];
 } mu;
 
-#define BAR_W 262
-#define BAR_Y 250
+#define BAR_W 300
+#define BAR_Y 250  /* the bar's middle */
+#define BAR_H 10
+#define KNOB 20    /* the knob on the bar where it plays (where it would, under a finger: KNOB_HELD) */
+#define KNOB_HELD 30
 #define VOL_W 220
 #define BTN_Y 344
 
@@ -722,10 +722,6 @@ static void mu_update(lv_timer_t *t)
 {
     (void)t;
     if (!mu.title) return;
-    if (mu.pc) { /* only the plate of the last key, for a moment */
-        lv_obj_set_flag(mu.vol, LV_OBJ_FLAG_HIDDEN, !(mu.vol_until && (int32_t)(mu.vol_until - lv_tick_get()) > 0));
-        return;
-    }
     bool has = ph.tr.has, playing = has && ph.tr.playing;
     char s[112];
     snprintf(s, sizeof s, "%d%s%s", playing, has ? ph.tr.title : "", ph.tr.artist);
@@ -737,17 +733,26 @@ static void mu_update(lv_timer_t *t)
         lv_obj_set_style_text_color(mu.title, lv_color_hex(playing || !has ? th->text : th->dim), 0);
     }
     float pos = mu.seeking ? mu.seek_to : track_pos();
-    lv_obj_set_width(mu.bar, has && ph.tr.dur > 0 ? (int32_t)(pos / ph.tr.dur * BAR_W) : 0);
-    if (mu.btn[MB_PLAY]) lv_label_set_text(mu.ico[MB_PLAY], playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    int32_t bar = has && ph.tr.dur > 0 ? (int32_t)(pos / ph.tr.dur * BAR_W) : 0;
+    if (lv_obj_get_width(mu.bar) != bar) lv_obj_set_width(mu.bar, bar); /* polled four times a second, redrawn on a change */
+    bool knob = has && ph.tr.dur > 0 && app_here(); /* only where a finger can move it */
+    lv_obj_set_flag(mu.knob, LV_OBJ_FLAG_HIDDEN, !knob);
+    if (knob) {
+        int32_t k = mu.seeking ? KNOB_HELD : KNOB, x = SCR / 2 - BAR_W / 2 + bar - k / 2, y = BAR_Y - k / 2;
+        if (lv_obj_get_width(mu.knob) != k) lv_obj_set_size(mu.knob, k, k);
+        if (lv_obj_get_x(mu.knob) != x || lv_obj_get_y(mu.knob) != y) lv_obj_set_pos(mu.knob, x, y);
+    }
+    if (mu.btn[MB_PLAY]) th_set_text(mu.ico[MB_PLAY], playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
     bool modes = ph.link == PHONE_ON && ph.tr.shuffle >= 0; /* only the iPhone says, and takes, its modes */
     for (int i = MB_SHUFFLE; i <= MB_REPEAT; i += MB_REPEAT - MB_SHUFFLE) {
         if (!mu.btn[i]) continue;
         int mode = i == MB_SHUFFLE ? ph.tr.shuffle : ph.tr.repeat;
         lv_obj_set_flag(mu.btn[i], LV_OBJ_FLAG_HIDDEN, !modes);
-        lv_obj_set_style_text_color(mu.ico[i], lv_color_hex(mode > 0 ? th->accent : th->dim), 0);
+        th_set_color(mu.ico[i], mode > 0 ? th->accent : th->dim);
     }
     if (mu.rep1) lv_obj_set_flag(mu.rep1, LV_OBJ_FLAG_HIDDEN, !modes || ph.tr.repeat != 1);
-    lv_obj_set_style_bg_color(mu.bar, lv_color_hex(!playing ? th->dim : th->accent), 0);
+    lv_color_t bc = lv_color_hex(!playing ? th->dim : th->accent);
+    if (!lv_color_eq(lv_obj_get_style_bg_color(mu.bar, 0), bc)) lv_obj_set_style_bg_color(mu.bar, bc, 0);
     char a[16], b[16];
     if (has) {
         int p = (int)pos, left = ph.tr.dur - p > 0 ? ph.tr.dur - p : 0;
@@ -762,27 +767,8 @@ static void mu_update(lv_timer_t *t)
     if (vol) lv_label_set_text_fmt(mu.vol_label, "%s %d%%", th_label("громкость"), (int)lroundf(ph.vol * 100));
 }
 
-static void mu_plate(const char *text) /* the computer's: what the key just did */
-{
-    lv_label_set_text(mu.vol_label, th_label(text));
-    mu.vol_until = lv_tick_get() + 1200;
-    mu_update(NULL);
-}
-
-static void mu_switch(void *arg) /* iPhone <-> computer: after the event that asked, since it rebuilds the screen */
-{
-    (void)arg;
-    if (ph.app && !strcmp(ph.app, "music")) reopen_app();
-}
-
 static void mu_volume_step(bool up)
 {
-    if (mu.pc) {
-        host_send(up ? HOST_VOL_UP : HOST_VOL_DOWN, 0, 0);
-        voice_say(VOICE_TICK);
-        mu_plate(up ? "громче" : "тише");
-        return;
-    }
     send(up ? PHONE_VOL_UP : PHONE_VOL_DOWN, 0);
     ph.vol = fmaxf(0, fminf(1, ph.vol + (up ? 1 : -1) / 16.0f)); /* iOS moves in sixteenths */
     mu.vol_until = lv_tick_get() + 1500;
@@ -809,11 +795,6 @@ static void mu_button(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     voice_say(VOICE_TICK);
-    if (mu.pc) {
-        host_send(i == MB_PLAY ? HOST_PLAY_PAUSE : i == MB_NEXT ? HOST_TRACK_NEXT : HOST_TRACK_PREV, 0, 0);
-        mu_plate(i == MB_PLAY ? "играть / пауза" : i == MB_NEXT ? "следующий трек" : "предыдущий трек");
-        return;
-    }
     if (ph.link != PHONE_ON) return;
     if (i == MB_PLAY) mu_play_pause();
     else send(i == MB_NEXT ? PHONE_NEXT : i == MB_PREV ? PHONE_PREV : i == MB_SHUFFLE ? PHONE_SHUFFLE : PHONE_REPEAT, 0);
@@ -821,14 +802,14 @@ static void mu_button(lv_event_t *e)
 
 static bool mu_on_bar(lv_point_t p) /* the Android app takes a place in the track: a finger on its bar */
 {
-    return !mu.pc && ph.tr.has && ph.tr.dur > 0 && app_here() && abs(p.y - BAR_Y) < 20 && abs(p.x - SCR / 2) < BAR_W / 2 + 14;
+    return ph.tr.has && ph.tr.dur > 0 && app_here() && abs(p.y - BAR_Y) < 30 && abs(p.x - SCR / 2) < BAR_W / 2 + 20;
 }
 
 static float mu_bar_at(int x) { return fmaxf(0, fminf(1, (x - (SCR / 2 - BAR_W / 2)) / (float)BAR_W)) * ph.tr.dur; }
 
 static void mu_input(lv_event_t *e)
 {
-    if (!mu.pc && ph.link != PHONE_ON) return;
+    if (ph.link != PHONE_ON) return;
     lv_event_code_t code = lv_event_get_code(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
@@ -850,18 +831,12 @@ static void mu_input(lv_event_t *e)
             while (abs(p.y - mu.drag_y) >= 18) {
                 bool up = p.y < mu.drag_y;
                 mu.drag_y += up ? -18 : 18;
-                if (!mu.pc && !(mu.vol_until && (int32_t)(mu.vol_until - lv_tick_get()) > 0)) lv_obj_set_width(mu.vol_fill, (int32_t)lroundf(ph.vol * VOL_W)); /* the plate was down */
+                if (!(mu.vol_until && (int32_t)(mu.vol_until - lv_tick_get()) > 0)) lv_obj_set_width(mu.vol_fill, (int32_t)lroundf(ph.vol * VOL_W)); /* the plate was down */
                 mu_volume_step(up);
             }
     } else if (code == LV_EVENT_RELEASED) {
         int dx = p.x - mu.press.x, dy = p.y - mu.press.y;
-        if (abs(dx) > 90 && abs(dy) < abs(dx) / 2) { /* swipe: the next or last track */
-            if (!mu.pc) send(dx < 0 ? PHONE_NEXT : PHONE_PREV, 0);
-            else host_send(dx < 0 ? HOST_TRACK_NEXT : HOST_TRACK_PREV, 0, 0), mu_plate(dx < 0 ? "следующий трек" : "предыдущий трек");
-        } else if (abs(dx) < 12 && abs(dy) < 12 && ph.link == PHONE_ON && ph.host == HOST_ON) { /* a tap: the other one */
-            ph.mu_phone = mu.pc;
-            lv_async_call(mu_switch, NULL);
-        }
+        if (abs(dx) > 90 && abs(dy) < abs(dx) / 2) send(dx < 0 ? PHONE_NEXT : PHONE_PREV, 0); /* swipe: the next or last track */
     }
 }
 
@@ -869,8 +844,7 @@ void phone_music_open(lv_obj_t *scr)
 {
     ph.app = "music";
     mu.scr = scr, mu.title = NULL, mu.vol_fill = NULL, mu.vol_until = 0, mu.shown[0] = 1, mu.seeking = false;
-    mu.pc = ph.host == HOST_ON && (ph.link != PHONE_ON || !ph.mu_phone);
-    if (!mu.pc && phone_missing(scr, NEED_PHONE, ICON_MUSIC, "music")) return;
+    if (phone_missing(scr, NEED_PHONE, ICON_MUSIC, "music")) return;
     mu.head = th_header(scr, "", 40);
     /* the title big; a long one runs */
     const lv_font_t *big = th->title;
@@ -881,23 +855,17 @@ void phone_music_open(lv_obj_t *scr)
     lv_obj_set_style_text_letter_space(mu.artist, 2, 0);
     lv_obj_set_width(mu.artist, 300), lv_label_set_long_mode(mu.artist, LV_LABEL_LONG_DOT);
     lv_obj_align(mu.artist, LV_ALIGN_TOP_MID, 0, 190);
-    if (mu.pc) { /* the computer: the keys and the gestures, no track */
-        lv_label_set_text(mu.head, th_label("музыка // компьютер"));
-        lv_label_set_text(mu.title, th_label("компьютер"));
-        lv_obj_set_style_text_line_space(th_text_at(scr, th->tiny, th->dim, "свайп: трек\nвверх / вниз: громкость", -1, 236), 4, 0);
-    } else {
-        int bh = 4;
-        th_box(scr, SCR / 2 - BAR_W / 2, BAR_Y, BAR_W, bh, th->radius ? bh / 2 : 0, th->faint); /* the track's run */
-        mu.bar = th_box(scr, SCR / 2 - BAR_W / 2, BAR_Y, 0, bh, th->radius ? bh / 2 : 0, th->accent);
-        mu.time = th_text_at(scr, th->tiny, th->dim, "", SCR / 2 - BAR_W / 2, BAR_Y + 16);
-    }
+    th_box(scr, SCR / 2 - BAR_W / 2, BAR_Y - BAR_H / 2, BAR_W, BAR_H, BAR_H / 2, th->faint); /* the track's run */
+    mu.bar = th_box(scr, SCR / 2 - BAR_W / 2, BAR_Y - BAR_H / 2, 0, BAR_H, BAR_H / 2, th->accent);
+    mu.knob = th_box(scr, 0, 0, KNOB, KNOB, LV_RADIUS_CIRCLE, th->text);
+    lv_obj_add_flag(mu.knob, LV_OBJ_FLAG_HIDDEN);
+    mu.time = th_text_at(scr, th->tiny, th->dim, "", SCR / 2 - BAR_W / 2, BAR_Y + 22);
     /* the buttons along the bottom: shuffle and repeat at the ends (the iPhone's), the last, play / pause, the next */
     static const int bx[MB_N] = {-152, -88, 0, 88, 152}, bs[MB_N] = {46, 64, 84, 64, 46};
     static const char *const sym[MB_N] = {LV_SYMBOL_SHUFFLE, LV_SYMBOL_PREV, LV_SYMBOL_PLAY, LV_SYMBOL_NEXT, LV_SYMBOL_LOOP};
     mu.rep1 = NULL;
     for (int i = 0; i < MB_N; i++) {
         mu.btn[i] = mu.ico[i] = NULL;
-        if (mu.pc && (i == MB_SHUFFLE || i == MB_REPEAT)) continue; /* media keys have no such thing */
         lv_obj_t *b = mu.btn[i] = lv_obj_create(scr);
         lv_obj_remove_style_all(b);
         lv_obj_set_size(b, bs[i], bs[i]);
@@ -920,16 +888,12 @@ void phone_music_open(lv_obj_t *scr)
         mu.rep1 = th_text(mu.btn[MB_REPEAT], th->tiny, th->accent, "1");
         lv_obj_align(mu.rep1, LV_ALIGN_TOP_RIGHT, -4, 2);
     }
-    if (ph.link == PHONE_ON && ph.host == HOST_ON) /* both here: a tap sends the music app to the other one */
-        th_text_at(scr, th->tiny, th->dim, mu.pc ? "тап: телефон" : "тап: компьютер", -1, 400);
-    /* the volume plate over the title while it changes (the computer's: what the last key did) */
+    /* the volume plate over the title while it changes */
     uint32_t plate = th->panel, ink = th->text;
     mu.vol = th_box(scr, SCR / 2 - 130, 108, 260, 92, th->radius ? 18 : 0, plate);
-    mu.vol_label = th_text_at(mu.vol, th->small, ink, "", -1, mu.pc ? 32 : 14);
-    if (!mu.pc) {
-        th_box(mu.vol, 20, 58, VOL_W, 10, th->radius ? 5 : 0, th->faint);
-        mu.vol_fill = th_box(mu.vol, 20, 58, 0, 10, th->radius ? 5 : 0, th->accent);
-    }
+    mu.vol_label = th_text_at(mu.vol, th->small, ink, "", -1, 14);
+    th_box(mu.vol, 20, 58, VOL_W, 10, th->radius ? 5 : 0, th->faint);
+    mu.vol_fill = th_box(mu.vol, 20, 58, 0, 10, th->radius ? 5 : 0, th->accent);
     lv_obj_add_flag(mu.vol, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, mu_input, LV_EVENT_PRESSED, NULL);
@@ -948,12 +912,6 @@ void phone_music_close(void)
 
 bool phone_music_button(int id)
 {
-    if (mu.title && mu.pc) {
-        if (id != BIB_BTN_PWR) return false;
-        host_send(HOST_PLAY_PAUSE, 0, 0);
-        mu_plate("играть / пауза");
-        return true;
-    }
     if (ph.link != PHONE_ON || id != BIB_BTN_PWR) return false;
     mu_play_pause();
     return true;
@@ -1170,7 +1128,7 @@ void phone_host(int state, uint32_t code)
     if (state == HOST_PAIRING) ph.code = code, ph.pair_host = true, pair_show();
     else if (ph.pair_host) ph.pair_host = false, pair_hide();
     ph.host = state;
-    if (was != state && ph.app && (!strcmp(ph.app, "remote") || !strcmp(ph.app, "music"))) reopen_app();
+    if (was != state && ph.app && !strcmp(ph.app, "remote")) reopen_app();
 }
 
 static void host_send(int what, int dx, int dy)

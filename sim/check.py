@@ -353,6 +353,15 @@ def edge_px(img): return max(img.getpixel((x, y)) for y in (200, 233, 266) for x
 for what, ev in (("play", "0.2:T8 0.3:Gg"), ("feed", "0.2:T8 0.3:Fg"), ("a ball tossed about", "0.2:T8 0.3:Gg 0.6:Gc0 2:a0.9,0.3,0.2")):
     img, _ = run(ev, 2.0)
     ok &= check(f"no scrollbar line down the right edge while the toys come in ({what})", edge_px(img) < 20, edge_px(img))
+# power: the face draws at full speed only while something moves; apps redraw only what changes (refr= frames redrawn a second, ffps= Bib's own)
+_, st = run("0.3:g", 12.0, fps=60)
+ok &= check("power: daydreaming, nothing moves but his breath: about 10 face frames a second", float(st["ffps"]) <= 12, st["ffps"])
+_, st = run("0.3:d150,233 " + " ".join(f"{0.35 + i * 0.05:.2f}:m{150 if i % 8 < 4 else 320},233" for i in range(120)), 5.0, fps=60)
+ok &= check("power: stroked, the face draws at full speed", float(st["ffps"]) >= 50, st["ffps"])
+for what, ev, most in (("the clock, once a second", "0.2:oclock", 1.5), ("a stopped stopwatch, never", "0.2:ostopwatch", 0),
+                       ("a timer not running, never", "0.2:otimer", 0), ("paused music, never", "0.1:L2 0.2:M1 0.3:omusic 0.6:P", 0)):
+    _, st = run(ev, 4.0, fps=60)
+    ok &= check(f"power: {what} redrawn", float(st["refr"]) <= most, st["refr"])
 shaken = "0.3:S 1.9:S 2.5:S 4.1:S 4.7:S 6.3:S" # three shakes like the web page's button, 1.6 s each
 times = {t: run(shaken, t)[1]["puke"] for t in (8.5, 9.6, 10.2, 18.5)}
 ok &= check("gag: once the shaking stops he heaves, then a spurt of drops splats into a puddle that fades",
@@ -919,8 +928,10 @@ _, st = run("0.2:L3 0.3:M1 0.4:omusic 0.8:d150,252 1.0:m300,252 1.3:m320,252 1.4
 ok &= check("music: on Android a finger along the bar plays from that place", st["phone"] == "seek" and int(music(st)[1]) > 150, st)
 _, st = run("0.2:L2 0.3:M1 0.4:omusic 0.8:d150,252 0.9:m200,252 1.0:m240,252 1.1:u", 1.4)
 ok &= check("music: an iPhone cannot be told a place: the bar is no seek there", st["phone"] != "seek", st)
-_, st = run("0.1:X2 0.3:omusic " + tap(233, 344, 0.7) + " " + tap(321, 344, 1.0), 1.4)
-ok &= check("music buttons on a computer: media keys (play / pause, then the next track)", st["media"] == "track_next", st)
+_, st = run("0.1:X2 0.2:L3 0.3:M1 0.4:omusic " + tap(233, 344, 0.8) + " " + tap(321, 344, 1.1), 1.5)
+ok &= check("music with a computer connected too: the phone's music, the computer gets no media keys", st["phone"] == "next" and st["media"] == "-", st)
+_, st = run("0.1:X2 0.3:omusic " + tap(233, 344, 0.7), 1.1)
+ok &= check("music with only a computer: nothing goes to it", st["media"] == "-", st)
 _, st = run("0.2:L2 0.4:ocamera 0.8:P", 4.2)
 ok &= check("phone: camera, top button, 3 s countdown -> one shot", st["shots"] == "1" and st["screen"] == "camera", st)
 _, st = run("0.2:L2 0.4:ocamera 0.8:P 1.5:B", 4.2)
@@ -970,21 +981,13 @@ _, st = run(PAD + " 0.6:B", 1.2)
 ok &= check("touchpad: the bottom button goes back to the menu, no click", st["screen"] == "menu" and st["rclicks"] == "0", st)
 img, st = run(PAD, 0.8, "th")
 ok &= check("touchpad: no pull-down handle at the top", all(abs(img.getpixel((x, 16)) - img.getpixel((233, 60))) < 8 for x in range(210, 257, 4)), st)
-# the music app on a computer: the same gestures as media keys; with the phone here too a tap picks which one
-_, st = run("0.1:X2 0.3:omusic 0.6:P", 1.0)
-ok &= check("music on a computer: top button -> play/pause media key", st["media"] == "play_pause" and st["screen"] == "music", st)
-_, st = run("0.1:X2 0.3:omusic 0.6:d330,240 0.63:m230,240 0.66:m120,240 0.7:u", 1.2)
-ok &= check("music on a computer: swipe left -> next track key", st["media"] == "track_next", st)
-_, st = run("0.1:X2 0.3:omusic 0.6:d233,200 0.7:m233,240 0.8:m233,280 0.9:m233,320 1.0:u", 1.5)
-ok &= check("music on a computer: drag down -> volume down key, stays in the app", st["media"] == "vol_down" and st["screen"] == "music", st)
+# the music app is the phone's alone: a computer there for the remote gets no media keys
 _, st = run("0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:P", 1.0)
-ok &= check("music with the phone and a computer: the computer by default", st["media"] == "play_pause" and st["phone"] == "-", st)
-_, st = run("0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:d233,233 0.65:u 1.0:P", 1.4)
-ok &= check("music with both: a tap -> the iPhone gets the next press", st["phone"] == "play_pause" and st["media"] == "-", st)
-_, st = run("0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:d233,233 0.65:u 1.0:d233,233 1.05:u 1.5:P", 1.9)
-ok &= check("music with both: a second tap -> back to the computer", st["media"] == "play_pause" and st["phone"] == "-", st)
+ok &= check("music with the phone and a computer: the top button plays / pauses the phone", st["phone"] == "play_pause" and st["media"] == "-", st)
+_, st = run("0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:d330,240 0.63:m230,240 0.66:m120,240 0.7:u", 1.2)
+ok &= check("music with the phone and a computer: a swipe is the phone's next track", st["phone"] == "next" and st["media"] == "-", st)
 _, st = run("0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:X0 0.9:P", 1.3)
-ok &= check("music: the computer leaves -> the iPhone's music again", st["phone"] == "play_pause" and st["screen"] == "music", st)
+ok &= check("music: the computer leaves -> still the phone's music", st["phone"] == "play_pause" and st["screen"] == "music", st)
 for a in ("music", "remote"):
     img, st = run(f"0.1:X2 0.3:o{a}", 0.8, "th")
     lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)

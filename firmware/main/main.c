@@ -12,6 +12,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_pm.h"
+#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -146,6 +147,10 @@ static int64_t render_start;
 static float render_ms; /* LVGL's own drawing, without waiting for the panel */ /* frames that reached the panel, for the status line */
 static float refr_ms; /* LVGL refresh time, see refr_cb */
 static volatile int panel_want = 100, panel_lit = 100; /* the screen: 0 off (asleep), 25 dimmed, 100; the panel task applies it */
+static volatile int pwr_bits = PWR_WAKES | PWR_RADIO;
+void power_bits_set(int bits) { pwr_bits = bits; ble_dark(!panel_want); } /* the radio's pace at once */
+int power_bits(void) { return pwr_bits; }
+static bool dark_slow(void) { return !panel_want && (pwr_bits & PWR_WAKES); } /* dark: the loops wake less often */
 static float face_ms[3]; /* face draw: whole, this core's band, the worker's band (ms, smoothed) */
 static float refr_worst, face_worst; /* the slowest refresh and face draw since the last status line, ms */
 static const char *refr_worst_on = ""; /* the screen it was on */
@@ -227,6 +232,7 @@ static bool pmu_init(i2c_master_bus_handle_t bus)
 }
 
 static struct { int mv, pct; bool charging, usb; } bat = {.pct = -1};
+static esp_pm_lock_handle_t on_usb;
 
 static void pmu_battery(void)
 {
@@ -237,6 +243,10 @@ static void pmu_battery(void)
     bat.pct = present && pct >= 0 && pct <= 100 ? pct : -1, bat.charging = charging, bat.usb = s1 & 0x20;
     bat.mv = present && vh >= 0 && vl >= 0 ? (vh & 0x3F) << 8 | vl : 0;
     shell_battery(bat.pct, charging);
+    /* on USB power no light sleep at all: the USB driver lets go of its own lock when the host stops its 1 ms frames
+       (an idle port suspended by the computer), and a sleep then kills the link until the cable is replugged */
+    static bool held;
+    if (on_usb && held != bat.usb) bat.usb ? esp_pm_lock_acquire(on_usb) : esp_pm_lock_release(on_usb), held = bat.usb;
 }
 
 /* ---------- the battery log: a row a minute in flash, to measure what a charge lasts ----------
@@ -246,9 +256,12 @@ static void pmu_battery(void)
 #define BATLOG_AT (64 * 1024) /* the mood history (debug.c) has the first 24 KB */
 #define BATLOG_SECTORS 4
 #define BATLOG_SLOTS (BATLOG_SECTORS * 4096 / 16)
-typedef struct { uint32_t seq, up_s; uint16_t mv; uint8_t pct, flags, lit, tag[3]; } batrow_t; /* flags: 1 charging, 2 USB, 4 eco */
+typedef struct { uint32_t seq, up_s; uint16_t mv; uint8_t pct, flags, lit, asleep, wakes, tag; } batrow_t;
+/* flags: 1 charging, 2 USB, 4 eco, 8 PWR_WAKES, 16 PWR_RADIO; asleep: % of the minute in light sleep; wakes: a second.
+   Rows from before (asleep and wakes unknown) end "Pb1" where these have asleep, wakes, '2' */
 _Static_assert(sizeof(batrow_t) == 16, "a flash slot");
-#define BATROW_OK(r) ((r).tag[0] == 'P' && (r).tag[1] == 'b' && (r).tag[2] == '1')
+#define BATROW_OLD(r) ((r).asleep == 'P' && (r).wakes == 'b' && (r).tag == '1')
+#define BATROW_OK(r) ((r).tag == '2' || BATROW_OLD(r))
 static const esp_partition_t *batlog;
 static int batlog_next;
 static uint32_t batlog_seq;
@@ -263,11 +276,12 @@ static void batlog_load(void)
             batlog_seq = r.seq + 1, batlog_next = (i + 1) % BATLOG_SLOTS;
 }
 
-static void batlog_put(int lit_pct)
+static void batlog_put(int lit_pct, int asleep_pct, int wakes)
 {
     if (!batlog || bat.pct < 0) return;
     batrow_t r = {batlog_seq++, (uint32_t)(esp_timer_get_time() / 1000000), (uint16_t)bat.mv, (uint8_t)bat.pct,
-                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2), (uint8_t)lit_pct, {'P', 'b', '1'}};
+                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2 | (pwr_bits & 3) << 3), (uint8_t)lit_pct,
+                  (uint8_t)asleep_pct, (uint8_t)(wakes > 255 ? 255 : wakes), '2'};
     if (batlog_next % 256 == 0) esp_partition_erase_range(batlog, BATLOG_AT + batlog_next * 16, 4096);
     esp_partition_write(batlog, BATLOG_AT + batlog_next * 16, &r, 16);
     batlog_next = (batlog_next + 1) % BATLOG_SLOTS;
@@ -280,7 +294,8 @@ void batlog_dump(void (*out)(const char *))
     for (int k = 0; batlog && k < BATLOG_SLOTS; k++) { /* oldest first: from the slot after the newest, round the ring */
         int i = (batlog_next + k) % BATLOG_SLOTS;
         if (esp_partition_read(batlog, BATLOG_AT + i * 16, &r, 16) != ESP_OK || !BATROW_OK(r)) continue;
-        snprintf(b, sizeof b, "@B %lu %lu %u %u %u %u\n", (unsigned long)r.seq, (unsigned long)r.up_s, r.mv, r.pct, r.flags, r.lit);
+        snprintf(b, sizeof b, "@B %lu %lu %u %u %u %u %d %d\n", (unsigned long)r.seq, (unsigned long)r.up_s, r.mv, r.pct, r.flags, r.lit,
+                 BATROW_OLD(r) ? -1 : r.asleep, BATROW_OLD(r) ? -1 : r.wakes);
         out(b);
         if (k % 32 == 31) vTaskDelay(1); /* let the USB drain */
     }
@@ -306,6 +321,39 @@ static bool pmu_pwr_pressed(void)
    it drops to 80 MHz and light-sleeps between wakeups, unless something else holds it (Bluetooth between its radio
    events, an open I2S, the USB host on the debug port). */
 static esp_pm_lock_handle_t lit_cpu, lit_awake;
+static volatile int64_t slept_us;   /* light sleep, summed by the exit callback (the idle task) */
+static volatile uint32_t slept_n;   /* and how many times: each one ends in a wakeup */
+/* why each light sleep ended, and how long it was meant to last against how long it did: debug "sleep" (answers @Z, starts
+   again) - to find what keeps waking the chip */
+static volatile uint32_t why_n[5], act_n[5], exp_n[5]; /* why: timer, Bluetooth, a pin, else, no sleep (time left too short); durations: <0.1, <1, <10, <100 ms, more */
+static volatile int64_t expect_us;
+static int bucket(int64_t us) { return us < 100 ? 0 : us < 1000 ? 1 : us < 10000 ? 2 : us < 100000 ? 3 : 4; }
+static esp_err_t on_sleep(int64_t us, void *arg) { (void)arg; expect_us = us; return ESP_OK; }
+static esp_err_t on_wake(int64_t us, void *arg)
+{
+    (void)arg;
+    exp_n[bucket(expect_us)]++; /* called on every idle check, also when the time left was too short to sleep (us = 0) */
+    if (us <= 0) { why_n[4]++; return ESP_OK; }
+    slept_us += us, slept_n++;
+    uint32_t c = esp_sleep_get_wakeup_causes();
+    why_n[c & BIT(ESP_SLEEP_WAKEUP_TIMER) ? 0 : c & BIT(ESP_SLEEP_WAKEUP_BT) ? 1 : c & BIT(ESP_SLEEP_WAKEUP_GPIO) ? 2 : 3]++;
+    act_n[bucket(us)]++;
+    return ESP_OK;
+}
+void sleep_report(char *out, int size)
+{
+    snprintf(out, size, "@Z timer=%lu bt=%lu gpio=%lu other=%lu none=%lu slept=[%lu %lu %lu %lu %lu] meant=[%lu %lu %lu %lu %lu]\n",
+             (unsigned long)why_n[0], (unsigned long)why_n[1], (unsigned long)why_n[2], (unsigned long)why_n[3], (unsigned long)why_n[4],
+             (unsigned long)act_n[0], (unsigned long)act_n[1], (unsigned long)act_n[2], (unsigned long)act_n[3], (unsigned long)act_n[4],
+             (unsigned long)exp_n[0], (unsigned long)exp_n[1], (unsigned long)exp_n[2], (unsigned long)exp_n[3], (unsigned long)exp_n[4]);
+    for (int i = 0; i < 5; i++) why_n[i] = act_n[i] = exp_n[i] = 0;
+}
+static void sleep_take(int64_t *us, uint32_t *n) /* and start again */
+{
+    *us = slept_us, *n = slept_n;
+    slept_us -= *us, slept_n -= *n;
+}
+
 static void pm_start(void)
 {
     esp_pm_config_t pm = {.max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true};
@@ -314,6 +362,9 @@ static void pm_start(void)
     esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "lit", &lit_cpu);
     esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "lit", &lit_awake);
     esp_pm_lock_acquire(lit_cpu), esp_pm_lock_acquire(lit_awake);
+    esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "usb_power", &on_usb);
+    esp_pm_sleep_cbs_register_config_t cbs = {.enter_cb = on_sleep, .exit_cb = on_wake};
+    esp_pm_light_sleep_register_cbs(&cbs);
 }
 
 /* light sleep isolates every pin (an S3 workaround, not optional); these must hold through it: the panel's and the
@@ -346,7 +397,7 @@ static void sensors_task(void *arg)
     int boot_prev = 1;
     float mic_peak = 0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(dark_slow() ? 40 : 20)); /* dark: 25 a second still counts steps and catches a fall */
         int64_t now = esp_timer_get_time();
         static bool kept; /* up and running a while: an update over Bluetooth is good, no going back */
         if (!kept && now > 15000000) kept = true, esp_ota_mark_app_valid_cancel_rollback();
@@ -382,7 +433,16 @@ static void sensors_task(void *arg)
         if (quiet != ble_off) ble_off = quiet, ble_quiet(quiet);
         if (lit_held != (panel_want > 0)) lit_held = panel_want > 0, pm_lit(lit_held);
         lit += panel_want > 0, ticks++;
-        if (now - last_batlog > 60000000) last_batlog = now, batlog_put(lit * 100 / ticks), lit = ticks = 0;
+        if (now - last_batlog > 60000000) {
+            int64_t us;
+            uint32_t n;
+            sleep_take(&us, &n);
+            int64_t span = now - last_batlog;
+            batlog_put(lit * 100 / ticks, (int)(us * 100 / span), (int)(n * 1000000LL / span));
+            last_batlog = now, lit = ticks = 0;
+        }
+        static bool dark_was;
+        if ((panel_want == 0) != dark_was) dark_was = panel_want == 0, ble_dark(dark_was); /* the radio's own pace */
 
         if (now - last_log > 5000000) {
             last_log = now;
@@ -444,7 +504,7 @@ static void mic_task(void *arg)
                 ESP_LOGI(TAG, "microphone %s", open ? "on" : "off");
             }
         }
-        if (!open) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+        if (!open) { vTaskDelay(pdMS_TO_TICKS(dark_slow() ? 200 : 20)); k = dark_slow() ? 24 : k; continue; } /* dark: asks again each time */
         if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK) mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE);
         else vTaskDelay(pdMS_TO_TICKS(20));
     }
@@ -476,7 +536,7 @@ static void audio_task(void *arg)
                 if (!open) esp_codec_dev_open(spk, &fs);
                 esp_codec_dev_close(spk), open = clocked = false;
             }
-            vTaskDelay(pdMS_TO_TICKS(20));
+            vTaskDelay(pdMS_TO_TICKS(!open && dark_slow() ? 100 : 20)); /* shut and dark: a sound may start 0.1 s late */
             continue;
         }
         if (!open) open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, level = want);
@@ -641,8 +701,8 @@ static void lvgl_task(void *arg)
         ui_lock();
         uint32_t wait = lv_timer_handler();
         ui_unlock();
-        /* Bib's tick asks every 4 ms; dark, nothing is drawn, so 20 times a second lets the chip sleep between */
-        uint32_t cap = panel_lit ? 10 : 50;
+        /* Bib's tick asks every 4 ms; dark, nothing is drawn, so 20 (PWR_WAKES: 5) times a second lets the chip sleep between */
+        uint32_t cap = panel_lit ? 10 : (pwr_bits & PWR_WAKES) ? 200 : 50;
         if (!panel_lit) wait = cap;
         vTaskDelay(pdMS_TO_TICKS(wait < 1 ? 1 : wait > cap ? cap : wait));
     }

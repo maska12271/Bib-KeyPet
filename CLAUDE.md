@@ -116,8 +116,8 @@ Three connections: the phone, the debug page (whoever writes the debug service w
 appended last so the iPhone's cached handles stay valid: mouse + keyboard + media keys, but its report map holds the
 keyboard only for the computer's connection (iOS hides its on-screen keyboard if it sees one). Remote app, a
 touchpad: the finger moves the pointer, a stroke round the rim = wheel (`WHEEL_SIGN` assumes macOS natural scrolling),
-a tap = click, top button = right click (`HOST_RIGHT`), bottom = back. The music app sends media keys to the computer when one is connected
-(a tap switches to the iPhone). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
+a tap = click, top button = right click (`HOST_RIGHT`), bottom = back. The music app is the phone's only (the computer gets no media keys). The computer's link
+is asked for 90..120 ms while Bib is dark (`host_pace`; at 15 ms the chip never light-sleeps). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
 A page that cannot work shows `phone_missing()` instead (Bluetooth off, no phone, or no Android app: «Спросить» and
 «Где телефон» need the app, told from an iPhone by `PEER_APP`; bibsim `L2` an iPhone, `L3` the app).
 In the sim the computer is `fakephone.c` too (event `X0/1/2`, `B<s>` holds the bottom key; the status ends with
@@ -151,7 +151,8 @@ the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the
 
 **Android music** (`BibMedia.kt`): the phone's active media session -> `track <dur> <pos> <0|1> title|artist`,
 `track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Bib's buttons -> the session's controls,
-a finger on the music screen's bar -> `@A seek <s>` -> `seekTo` (Android only). The iPhone instead tells its shuffle/repeat modes
+a finger on the music screen's bar (y 250, a knob where it plays) -> `@A seek <s>` -> `seekTo` (Android only; the app sends
+the real place back 0.7 s later). The iPhone instead tells its shuffle/repeat modes
 (AMS queue entity -> `phone_queue`) and takes «advance» commands (`PHONE_SHUFFLE`, `PHONE_REPEAT`): those buttons show only then.
 Music screen buttons y 344 (shuffle/repeat at the ends, y 330); bibsim status `music=<playing>:<s>:<shuffle>:<repeat>`.
 

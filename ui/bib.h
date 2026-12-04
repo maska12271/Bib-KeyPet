@@ -34,7 +34,8 @@ void bib_hiccups(void);                           /* hiccups start now (they als
 bool bib_hiccupping(void);
 void bib_daydream(void);                          /* as if nothing had happened for a while: he drifts off */
 bool bib_dreaming(void);
-const char *bib_puke_report(void);                /* the gag's splash: "<drops in the air>/<puddle 0|1>" */
+const char *bib_puke_report(void);
+float bib_face_fps(void);                         /* face frames drawn a second (calm: about 10), for the simulator */                /* the gag's splash: "<drops in the air>/<puddle 0|1>" */
 const char *bib_feed_report(void);                /* "<off|pick|on>:<bites>:<food, or a+b+c while picking>:<ok|full>" */
 bool bib_can_feed(void);                          /* false after he turned food down, until he is hungry again */
 void bib_feed_stop(void);                         /* the food goes (play is starting) */

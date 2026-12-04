@@ -165,6 +165,9 @@ static struct {
     float react_left, annoy, pet_total, pet_recent;
     bool toy;  /* this press is on a toy (play.c) */
     bool wipe; /* this press wiped the gag's puddle */
+    float busy_until, tilt_seen[2]; /* the face drawn at full speed till then (stir), else at CALM_FRAME_MS */
+    int draws, last_gap;            /* face frames started this second; the gap the last one waited for */
+    float draws_t, ffps;            /* that second's start; face frames a second, for the simulator */
     float hic_left, hic_next, hic_roll; /* hiccups: how long they go on, the next one, the next roll of the dice */
     float untouched, dream_k;           /* nothing has happened this long; the daydream fading in (0..1) */
     bool dream;
@@ -211,7 +214,8 @@ static struct {
 } s = {.bat_pct = -1, .intro = -1, .last_bang = -10}; /* the battery is unknown until the power chip says */
 
 static float frand(float a, float b) { return a + (b - a) * (float)lv_rand(0, 10000) / 10000.0f; }
-static void blink(void) { s.blink_t = 0; }
+static void stir(float secs) { s.busy_until = fmaxf(s.busy_until, s.t + secs); } /* the face moves: draw at full speed */
+static void blink(void) { s.blink_t = 0, stir(0.3f); }
 const char *bib_mood_name(int mood) { return moods[mood].name; }
 
 int bib_find_mood(const char *name)
@@ -244,7 +248,10 @@ static int mood_voice(int mood)
 
 #define FEAT(f) (!(s.feat_off >> (f) & 1))
 #define HEARS(f) (FEAT(f) && !s.eco) /* listening for breath or bangs keeps the mic on: off when saving energy */
-#define ECO_FRAME_MS 50 /* energy saving: at most 20 frames a second (the face is most of the battery after the panel) */
+#define ECO_FRAME_MS 50   /* energy saving: at most 20 frames a second (the face is most of the battery after the panel) */
+#define CALM_FRAME_MS 100 /* nothing on the move but his breath: ten face frames a second are plenty (big open eyes cost
+                             ~46 ms a frame on both cores on the board) */
+#define STIR_S 1.2f       /* full speed this long after anything happens: a look, a new mood, a touch, a tilt */
 void bib_eco(bool on) { s.eco = on; }
 bool bib_eco_on(void) { return s.eco; }
 bool bib_mic_wanted(void) { return HEARS(BIB_F_BLOW) || HEARS(BIB_F_NOISE); }
@@ -264,6 +271,7 @@ static void react(int mood, float secs, const char *name)
 {
     bool fresh = mood != s.react_mood || name != s.react_name;
     s.untouched = 0, s.dream = false; /* something happened: no daydreaming */
+    stir(secs + STIR_S);
     s.react_mood = mood;
     s.react_left = secs;
     s.react_name = name;
@@ -360,8 +368,8 @@ static void tongue_to(float x, float y) /* from under his eyes out to x, y */
     lv_obj_remove_flag(tongue, LV_OBJ_FLAG_HIDDEN);
 }
 void bib_tongue(bool on, float x, float y) { on ? tongue_to(x, y) : tongue_hide(); }
-void bib_lunge(float dx, float dy) { s.lunge_x.v += dx * 9, s.lunge_y.v += dy * 9; }
-void bib_bump(float v) { s.squash.v += v; }
+void bib_lunge(float dx, float dy) { s.lunge_x.v += dx * 9, s.lunge_y.v += dy * 9, stir(0.8f); }
+void bib_bump(float v) { s.squash.v += v, stir(0.6f); }
 void bib_tilt(float *x, float *y) { *x = s.imu.tilt_x, *y = s.imu.tilt_y; }
 
 static void feed_end(bool drop) /* drop: whatever food is out falls off the glass, else it just goes */
@@ -683,8 +691,10 @@ static void daydream(float dt)
         float a = fminf(1, fmaxf(0, s.dream_k * 3 - i));
         lv_obj_set_flag(s.dream_bub[i], LV_OBJ_FLAG_HIDDEN, a <= 0);
         if (a <= 0) continue;
-        lv_obj_set_style_bg_opa(s.dream_bub[i], (lv_opa_t)(a * 220), 0);
-        lv_obj_set_pos(s.dream_bub[i], (int32_t)(bx[i] - br[i]), (int32_t)(by[i] - br[i] + sinf(s.t * 1.3f + i) * 4));
+        lv_opa_t opa = (lv_opa_t)(a * 220);
+        int32_t x = (int32_t)(bx[i] - br[i]), y = (int32_t)lroundf(by[i] - br[i] + sinf(s.t * 1.3f + i) * 4);
+        if (lv_obj_get_style_bg_opa(s.dream_bub[i], 0) != opa) lv_obj_set_style_bg_opa(s.dream_bub[i], opa, 0); /* only when it */
+        if (lv_obj_get_x(s.dream_bub[i]) != x || lv_obj_get_y(s.dream_bub[i]) != y) lv_obj_set_pos(s.dream_bub[i], x, y); /* changes */
     }
 }
 
@@ -735,6 +745,8 @@ void bib_imu(float ax, float ay, float az, float dt)
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
     if (s.imu.energy > 0.35f && !pw.locked) pw.idle = 0; /* handled, not just carried */
     if (s.imu.energy > 0.35f) s.untouched = 0;           /* and then he is not daydreaming either */
+    if (fabsf(s.imu.tilt_x - s.tilt_seen[0]) + fabsf(s.imu.tilt_y - s.tilt_seen[1]) > 0.04f) /* tilted: the eyes roll */
+        s.tilt_seen[0] = s.imu.tilt_x, s.tilt_seen[1] = s.imu.tilt_y, stir(0.8f);
     float k2 = fminf(1, dt * 0.7f);
     if (pw.ref[0] == 0 && pw.ref[1] == 0 && pw.ref[2] == 0) memcpy(pw.ref, pw.lp, sizeof pw.ref);
     pw.ref[0] += (pw.lp[0] - pw.ref[0]) * k2, pw.ref[1] += (pw.lp[1] - pw.ref[1]) * k2, pw.ref[2] += (pw.lp[2] - pw.ref[2]) * k2;
@@ -1064,6 +1076,7 @@ static void update(float dt)
         if (s.react_mood < 0 && s.t - s.last_voice > 15 && lv_rand(0, 100) < 35) say(mood_voice(mood));
         s.shown = mood;
         s.next_look = 0;
+        stir(1.5f); /* the new face springs into shape */
         s.squash.v -= 3.0f; /* anticipation: squash first, the spring overshoots into a stretch */
     }
     const mood_def_t *m = &moods[mood];
@@ -1112,7 +1125,7 @@ static void update(float dt)
         wink = fmaxf(0, s.wink_t < 0.08f ? s.wink_t / 0.08f : s.wink_t < 0.25f ? 1 : 1 - (s.wink_t - 0.25f) / 0.15f);
         if ((s.wink_t += dt) > 0.4f) s.wink_t = -1;
     }
-    if (mood == BIB_LOVE && (s.beat -= dt) <= 0) { s.squash.v += 2.2f; s.beat = 0.7f; } /* heartbeat */
+    if (mood == BIB_LOVE && (s.beat -= dt) <= 0) { s.squash.v += 2.2f; s.beat = 0.7f; stir(0.4f); } /* heartbeat */
 
     if (s.touching && !s.petting) {
         s.tgx = (s.fx - SCR / 2) / 160.0f;
@@ -1134,6 +1147,7 @@ static void update(float dt)
         bool centre = lv_rand(0, 100) < 25 || !awake;
         float nx = centre ? 0 : (lv_rand(0, 1) ? 1 : -1) * frand(0.4f, 1.1f) * amp, ny = centre ? 0 : frand(-0.6f, 0.6f) * amp;
         if (awake && fabsf(nx - s.tgx) > 0.9f && lv_rand(0, 100) < 50) blink(); /* big gaze shifts come with a blink */
+        if (fabsf(nx - s.tgx) + fabsf(ny - s.tgy) > 0.2f) stir(0.4f); /* a new look: the eyes jump (the head follows calmly) */
         s.tgx = nx;
         s.tgy = ny;
         s.idle_roll = lv_rand(0, 100) < 25 ? frand(-0.12f, 0.12f) : 0; /* curious head tilt now and then */
@@ -1396,12 +1410,31 @@ float bib_frame_worst(int secs, const char **mood, const char **reaction)
     return k < 0 ? 0 : worst[k].ms;
 }
 
+/* how long the next face frame waits after the last one: nothing at full speed while anything moves; calm, ten a second */
+static uint32_t frame_gap(void)
+{
+    const mood_def_t *m = &moods[s.shown];
+    bool calm = s.t > s.busy_until && !s.touching && s.react_mood < 0 && s.glance_left <= 0 && s.blink_t < 0 &&
+                s.wink_t < 0 && s.intro < 0 && feed.mode == FEED_OFF && !play_busy() && s.heaves <= 0 && s.hic_left <= 0 &&
+                m->fx == FX_NONE && m->tremble < 0.5f && s.shown != BIB_DIZZY && !dev.on; /* dev mode measures the full rate */
+    uint32_t gap = calm ? CALM_FRAME_MS : 0;
+    return s.eco && gap < ECO_FRAME_MS ? ECO_FRAME_MS : gap;
+}
+
+static void counted(uint32_t gap) /* a face frame is on its way */
+{
+    s.last_gap = (int)gap, s.draws++;
+    if (s.t - s.draws_t >= 1) s.ffps = s.draws / (s.t - s.draws_t), s.draws = 0, s.draws_t = s.t;
+}
+
+float bib_face_fps(void) { return s.ffps; }
+
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
     uint32_t el = lv_tick_elaps(s.last_tick);
     s.last_tick = lv_tick_get();
-    update(fminf(el / 1000.0f, 0.1f));
+    update(fminf(el / 1000.0f, 0.25f)); /* dark, LVGL may run only five times a second */
     if (s.dark || lv_obj_get_screen(s.canvas) != lv_screen_active()) { /* dark, or an app is open: keep living, skip drawing */
         s.last_swap = lv_tick_get(); /* and the time away is no slow frame */
         return;
@@ -1416,25 +1449,29 @@ static void tick_cb(lv_timer_t *t)
             memcpy(s.back_rects, s.front_rects, sizeof s.back_rects);
             memcpy(s.front_rects, s.rface.drawn, sizeof s.front_rects);
             s.pending = false;
-            frame_took((float)lv_tick_elaps(s.last_swap));
+            if (!s.last_gap) frame_took((float)lv_tick_elaps(s.last_swap)); /* a frame held back on purpose is no slow frame */
             s.last_swap = lv_tick_get();
         }
-        if (s.eco && lv_tick_elaps(s.last_draw) < ECO_FRAME_MS) return; /* the cores rest until the next frame is due */
+        uint32_t gap = frame_gap();
+        if (lv_tick_elaps(s.last_draw) < gap) return; /* the cores rest until the next frame is due */
         s.last_draw = lv_tick_get();
+        counted(gap);
         s.rface = s.face; /* this moment's eyes, drawn over what the back canvas held two frames ago */
         memcpy(s.rface.drawn, s.back_rects, sizeof s.rface.drawn);
         s.pending = true;
         face_start(&s.rface, (uint16_t *)s.back->data, SCR, SCR);
         return;
     }
-    if (s.eco && lv_tick_elaps(s.last_draw) < ECO_FRAME_MS) return;
+    uint32_t gap = frame_gap();
+    if (lv_tick_elaps(s.last_draw) < gap) return;
     s.last_draw = lv_tick_get();
+    counted(gap);
     face_rect_t was[4];
     memcpy(was, s.face.drawn, sizeof was);
     face_draw(&s.face, (uint16_t *)s.buf->data, SCR, SCR);
     dev_paint((uint16_t *)s.buf->data, s.face.drawn);
     redraw(was, s.face.drawn);
-    frame_took((float)lv_tick_elaps(s.last_tick));
+    if (!gap) frame_took((float)lv_tick_elaps(s.last_tick));
 }
 
 /* tap = poke, press and stroke = pet, press and hold = Bib looks at the finger */
@@ -1471,6 +1508,7 @@ static void touch_cb(lv_event_t *e)
         if (!feed.finger && !s.toy) s.wipe = puke_wipe(s.fx, s.fy);   /* or the puddle: wiped */
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         s.touching = false;
+        stir(0.6f); /* the eyes settle after the finger */
         s.next_look = frand(0.4f, 1.0f);
         if (feed.finger) { /* let go of the food: on his face he eats it, anywhere else it floats back (if his tongue left any) */
             feed.finger = false;
@@ -1639,6 +1677,7 @@ void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy)
 void bib_glance(float x, float y, float secs)
 {
     s.glance_x = x, s.glance_y = y, s.glance_left = secs;
+    if (secs > 0) stir(0.5f);
 }
 
 void bib_pet_rebase(int64_t now)

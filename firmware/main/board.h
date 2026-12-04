@@ -11,7 +11,16 @@ void ble_start(void); /* the iPhone link: ANCS notifications and calls, AMS musi
 void ble_quiet(bool quiet); /* every link down and no advertising (saving energy while asleep); false: back on air */
 const char *ble_name(void);          /* what phones and computers list it as ("Bib" unless renamed) */
 void ble_set_name(const char *name); /* renamed from the panel: kept in NVS, on the air at once; "" = back to "Bib" */
-void batlog_dump(void (*out)(const char *)); /* the battery log as "@B seq uptime_s mV % flags lit%" rows, then "@B end" */
+void batlog_dump(void (*out)(const char *)); /* the battery log as "@B seq uptime_s mV % flags lit% asleep% wakeups/s" rows, then "@B end" */
+/* saving energy while dark, each part switchable for measuring (debug "pwr <bits>", not kept across a restart) */
+enum { PWR_WAKES = 1, /* the sensors, microphone, speaker and LVGL loops wake less often while dark */
+       PWR_RADIO = 2  /* advertising slows while dark */ };
+void power_bits_set(int bits);
+int power_bits(void);
+void ble_dark(bool dark); /* the screen went dark (true) or lit: with PWR_RADIO the advertising slows down */
+void ble_links(char *out, int size); /* debug "links": the connections and their intervals, as "@L ..." */
+int ble_host_mode(int m); /* debug "hostpace <m>": how the computer's link is paced while dark (ble.c); -1 just asks */
+void sleep_report(char *out, int size); /* "@Z ..." why light sleeps ended and how long they lasted, then starts again */
 void batlog_clear(void);
 
 void debug_start(void);
