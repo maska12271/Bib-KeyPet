@@ -123,7 +123,7 @@ appended last so the iPhone's cached handles stay valid: mouse + keyboard + medi
 keyboard only for the computer's connection (iOS hides its on-screen keyboard if it sees one). Remote app, a
 touchpad: the finger moves the pointer, a stroke round the rim = wheel (`WHEEL_SIGN` assumes macOS natural scrolling),
 a tap = click, top button = right click (`HOST_RIGHT`), bottom = back. The music app is the phone's only (the computer gets no media keys). The computer's link
-is asked for 90..120 ms while Bib is dark (`host_pace`; at 15 ms the chip never light-sleeps). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
+is asked for 90..120 ms while Bib is dark (`host_pace`; at 15 ms the chip never light-sleeps; below 13.75 ms the S3's own radio refuses any pace: debug `pace <link> <min> <max> <lat> <timeout>` tries one). The bottom key's release reaches apps as `shell_button_up` (`.button_up`).
 A page that cannot work shows `phone_missing()` instead (Bluetooth off, no phone, or no Android app: «Спросить» and
 «Где телефон» need the app, told from an iPhone by `PEER_APP`; bibsim `L2` an iPhone, `L3` the app).
 In the sim the computer is `fakephone.c` too (event `X0/1/2`, `B<s>` holds the bottom key; the status ends with

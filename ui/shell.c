@@ -749,6 +749,7 @@ void shell_updating(void)
     if (sh.updating) return;
     sh.updating = true;
     bib_wake();
+    bib_covered(true); /* the update takes the chip; nobody sees him under it */
     lv_obj_t *o = sh.upd = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, SCR, SCR);
@@ -768,7 +769,9 @@ void shell_update_progress(int step, int percent)
 {
     if (!sh.updating) return;
     percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
-    lv_label_set_text_fmt(sh.upd_pct, "%s %d%%", th_label(step == 2 ? "установка" : "приём"), percent);
+    /* it is written to flash as it comes: what is left at the end is only checking it (a second) */
+    if (step == 2) lv_label_set_text(sh.upd_pct, th_label("проверка…")), percent = 100;
+    else lv_label_set_text_fmt(sh.upd_pct, "%s %d%%", th_label("приём и запись"), percent);
     lv_obj_remove_flag(sh.upd_track, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_width(sh.upd_fill, 260 * percent / 100);
 }
@@ -777,6 +780,7 @@ void shell_updating_end(void)
 {
     if (!sh.updating) return;
     sh.updating = false;
+    bib_covered(false);
     lv_obj_delete(sh.upd), sh.upd = sh.upd_pct = sh.upd_track = sh.upd_fill = NULL;
 }
 

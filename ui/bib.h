@@ -62,6 +62,7 @@ void bib_dev_note(const char *line);      /* the host's line for the HUD: memory
 void bib_power(int seconds);             /* fall asleep (screen off, no drawing) after this long left alone; 0 = never */
 int bib_power_after(void);
 void bib_hold_awake(bool on);              /* an app that is there to be looked at keeps him awake */
+void bib_covered(bool on);                 /* something lies over all of him (an update): his face is not drawn */
 void bib_lock(bool on); /* the pocket lock: touches and motion no longer keep the screen on */
 void bib_motion_counts(bool on); /* moving the device counts as using it (a tilt game is open) */
 int bib_display_level(void);               /* the panel: 0 off, 25 dimmed (about to sleep), 100 */

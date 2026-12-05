@@ -64,7 +64,7 @@ const char *apps_reaction_report(void); /* the last try: "243" (ms), "early"; ""
 void shell_home(void);                 /* back to Bib */
 void shell_back(void);                 /* out of the open app, the way the bottom button would */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel or the app is flashing */
-void shell_update_progress(int step, int percent); /* step 1: receiving it, 2: installing it */
+void shell_update_progress(int step, int percent); /* step 1: receiving and writing it, 2: checking it */
 void shell_updating_end(void);         /* it did not work out: back to what was there */
 int64_t shell_local_time(void);        /* seconds, already shifted to the local zone: feed it to gmtime_r */
 void shell_battery(int percent, bool charging); /* from the power chip; -1 = unknown */

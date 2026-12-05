@@ -825,6 +825,8 @@ _, st = run("" + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:d120,233 1.1
 ok &= check("care: a flick right goes back to Bib", st["screen"] == "bib", st["screen"])
 _, st = run("" + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:B", 1.7)
 ok &= check("care: the bottom button goes back to Bib, not to the menu", st["screen"] == "bib", st["screen"])
+_, st = run("" + left.format(t=0.3, u=0.33, v=0.36, w=0.38) + " 1.1:d233,40 1.15:m233,120 1.2:m233,200 1.25:m233,280 1.3:u", 1.9)
+ok &= check("care: a pull down from the top does not close it (no handle there)", st["screen"] == "care", st["screen"])
 _, st = run("0.3:osettings 0.7:d187,344 0.75:u", 1.4)
 ok &= check("settings: the torch button turns the screen into a torch", (st["screen"], st["bnow"]) == ("torch", "100"), (st["screen"], st["bnow"]))
 _, st = run("0.3:osettings 0.7:d187,344 0.75:u 1.2:B", 1.8)
@@ -861,11 +863,13 @@ def _pull(app_, y0, y1, ms, wobble=0):
         ev.append("%.3f:m233,%d" % (1.0 + 0.033 * k, int(y)))
     ev.append("%.3f:u" % (1.0 + 0.033 * n + 0.03))
     return " ".join(ev)
-for _app, _want in (("clock", "menu"), ("care", "bib"), ("noise", "menu")):
+for _app, _want in (("clock", "menu"), ("noise", "menu")):
     _, st = run(_pull(_app, 30, 180, 2500), 4.5)
     ok &= check("%s: a slow pull down from the top closes it" % _app, st["screen"] == _want, st["screen"])
     _, st = run(_pull(_app, 30, 180, 1000, 4), 3.0)
     ok &= check("%s: a wobbly pull down from the top closes it" % _app, st["screen"] == _want, st["screen"])
+_, st = run(_pull("care", 30, 180, 2500), 4.5)
+ok &= check("care: a slow pull down from the top leaves it open (it has no handle)", st["screen"] == "care", st["screen"])
 _, st = run(_pull("clock", 250, 400, 2000), 4.0)
 ok &= check("clock: a slow drag from the middle of the page does not close it", st["screen"] == "clock", st["screen"])
 # the timer's knob turned down the right side of the rim sets the time, it is no pull-down

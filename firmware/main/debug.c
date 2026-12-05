@@ -538,6 +538,12 @@ static void command(char *line)
         put(t);
         return;
     }
+    if (!strcmp(c, "pace") && n == 6) { /* pace <link> <min> <max> <latency> <timeout>: try a link's pace, "@Q <error>" */
+        char t[24];
+        snprintf(t, sizeof t, "@Q %d\n", ble_try_pace(atoi(arg[1]), atoi(arg[2]), atoi(arg[3]), atoi(arg[4]), atoi(arg[5])));
+        put(t);
+        return;
+    }
     if (!strcmp(c, "links")) { char t[240]; ble_links(t, sizeof t); put(t); return; }
     if (!strcmp(c, "loops")) { char t[120]; loop_report(t, sizeof t); put(t); return; }
     if (!strcmp(c, "qmi") && n > 1) { /* "qmi r <reg> [n]", "qmi w <reg> <val>", "qmi fifo", "qmi unit [bytes]"; hex or decimal */

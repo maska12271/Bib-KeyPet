@@ -291,10 +291,8 @@ details p{margin:8px 0 0}
           <h3>По Bluetooth</h3>
           <p class="muted" id="otaInfo">Подключи Биба по Bluetooth.</p>
           <div id="news" hidden><p class="muted">Что нового:</p><ul id="newsList" class="news"></ul></div>
-          <div class="pstep" id="sendStep" hidden><div class="plabel"><span>Передача на брелок</span><output id="sendPct">0%</output></div>
+          <div class="pstep" id="sendStep" hidden><div class="plabel"><span>Передача и запись на брелок</span><output id="sendPct">0%</output></div>
             <div class="bar"><i id="sendBar"></i></div></div>
-          <div class="pstep" id="instStep" hidden><div class="plabel"><span>Установка на брелоке</span><output id="instPct">0%</output></div>
-            <div class="bar"><i id="instBar"></i></div></div>
           <p id="otaState" class="muted">Около двух минут. Держи брелок рядом и не закрывай страницу. Питомец, настройки и подключённый
             телефон сохраняются.</p>
           <div class="row"><button class="main" id="ota" disabled>Обновить по Bluetooth</button></div>
@@ -950,10 +948,9 @@ function step(id, pct) { /* one step's bar and its percentage */
   $(id + 'Bar').style.width = pct + '%';
   $(id + 'Pct').textContent = pct + '%';
 }
-function otaShow(text, send, inst) {
+function otaShow(text, send) { /* Bib writes it to flash as it arrives: at the end there is only a second of checking */
   if (text) $('otaState').textContent = text;
   step('send', send);
-  step('inst', inst);
 }
 /* from an iPhone the transfer takes minutes, and a locked phone stops sending: keep the screen on meanwhile, with the
    standard wake lock and with Bluefy's own call (undocumented: false, "do not dim or lock", is what most pages pass) */
@@ -993,7 +990,7 @@ $('ota').onclick = async () => {
   ota.timer = setInterval(otaWatch, 1000);
   $('ota').disabled = true;
   otaDone = false;
-  otaShow('Связываюсь с брелоком…', 0, 0);
+  otaShow('Связываюсь с брелоком…', 0);
   await send(`ota begin ${data.length} ${sha}`);
 };
 function otaLine(p) {
@@ -1003,7 +1000,7 @@ function otaLine(p) {
   if (p[1] === 'ready') {
     ota.stage = 'sending';
     ota.size = Math.min((n || 23) - 3, 512) - 4;
-    otaShow('Передаю обновление на брелок, это может занять несколько минут. Держи брелок рядом, не блокируй телефон и не уходи со страницы.', 0, 0);
+    otaShow('Передаю обновление на брелок, это может занять несколько минут. Держи брелок рядом, не блокируй телефон и не уходи со страницы.', 0);
     otaPump();
   } else if (p[1] === 'ack') {
     if (n > ota.acked) ota.acked = n;
@@ -1011,10 +1008,10 @@ function otaLine(p) {
     otaPump();
   } else if (p[1] === 'resend') { ota.sent = ota.acked = n; otaPump(); }
   else if (p[1] === 'flash') {
-    if (ota.stage !== 'installing') $('otaState').textContent = 'Брелок проверил файл и устанавливает его. Не выключай Биба.';
+    if (ota.stage !== 'installing') $('otaState').textContent = 'Брелок проверяет записанное. Не выключай Биба.';
     ota.stage = 'installing';
-    otaShow('', 100, n);
-  } else if (p[1] === 'done') { otaShow('', 100, 100); otaDone = true; otaEnd(RESTART); }
+    otaShow('', 100);
+  } else if (p[1] === 'done') { otaShow('', 100); otaDone = true; otaEnd(RESTART); }
   else if (p[1] === 'error') otaEnd({
     battery: 'Мало заряда: поставь Биба на зарядку и попробуй снова.', damaged: 'Файл дошёл с ошибкой: попробуй ещё раз.',
     check: 'Файл дошёл с ошибкой: попробуй ещё раз.', 'not-bib': 'Это не прошивка Биба.', memory: 'Не хватило памяти: перезагрузи Биба.',

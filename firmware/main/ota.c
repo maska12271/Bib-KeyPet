@@ -101,6 +101,7 @@ static void finish_failed(const char *why)
     ui_lock();
     shell_updating_end();
     ui_unlock();
+    ble_update_pace(false);
     ota.busy = false;
 }
 
@@ -215,6 +216,7 @@ static void begin(const char *args)
     if (xTaskCreate(ota_task, "ota", 6144, NULL, 4, &ota.task) != pdPASS) { finish_failed("memory"); return; }
     ESP_LOGI(TAG, "receiving %u bytes", size);
     say("@O ready %d", ble_debug_mtu());
+    ble_update_pace(true);
 }
 
 void ota_command(const char *args)

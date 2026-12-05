@@ -197,6 +197,7 @@ static struct {
     float stroke_t, shakes, last_voice, greet_t;
     float dark_in;  /* > 0: the screen goes dark in this many seconds (lying face down) */
     bool dark;      /* the screen is off: nothing to draw */
+    bool covered;   /* bib_covered(): something hides him whole */
     float room_db, mic_t, bang_wait, bang_db, last_bang; /* the room's level, and a bang waiting to be sure it is no breath */
     float notes[8];                                      /* when the last notifications came */
     int note_i;
@@ -599,6 +600,7 @@ static struct {
 void bib_power(int seconds) { pw.after = seconds < 0 ? 0 : seconds, pw.idle = 0; }
 int bib_power_after(void) { return pw.after; }
 void bib_hold_awake(bool on) { pw.hold = on; }
+void bib_covered(bool on) { s.covered = on; }
 void bib_motion_counts(bool on) { pw.moving_counts = on; }
 void bib_lock(bool on) { pw.locked = on, pw.idle = 0; }
 #define LOCKED_AFTER_S 6 /* locked, the screen does not stay on */
@@ -1435,7 +1437,7 @@ static void tick_cb(lv_timer_t *t)
     uint32_t el = lv_tick_elaps(s.last_tick);
     s.last_tick = lv_tick_get();
     update(fminf(el / 1000.0f, 0.25f)); /* dark, LVGL may run only five times a second */
-    if (s.dark || lv_obj_get_screen(s.canvas) != lv_screen_active()) { /* dark, or an app is open: keep living, skip drawing */
+    if (s.dark || s.covered || lv_obj_get_screen(s.canvas) != lv_screen_active()) { /* dark, covered or an app is open: keep living, skip drawing */
         s.last_swap = lv_tick_get(); /* and the time away is no slow frame */
         return;
     }

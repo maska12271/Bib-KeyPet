@@ -2833,7 +2833,7 @@ const app_t apps[] = {
     /* held on the settings panel's Bluetooth button, not in the menu */
     {.id = "bt", .name = "Bluetooth", .icon = ICON_BT, .open = phone_bt_open, .close = phone_bt_close},
     /* a flick left on Bib (care) and the settings panel (torch): not in the menu */
-    {.id = "care", .name = "Биб", .icon = ICON_BIB, .open = care_open, .close = care_close},
+    {.id = "care", .name = "Биб", .icon = ICON_BIB, .open = care_open, .close = care_close, .vertical = true}, /* back by the side flick only */
     {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .open = torch_open, .close = torch_close,
      .button = torch_button, .awake = true, .vertical = true},
 };

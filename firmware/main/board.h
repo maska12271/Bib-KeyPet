@@ -24,6 +24,7 @@ void power_bits_set(int bits);
 int power_bits(void);
 void ble_dark(bool dark); /* dark or on a plain page (true), or back: with PWR_RADIO the advertising slows down */
 void ble_links(char *out, int size); /* debug "links": the connections and their intervals, as "@L ..." */
+int ble_try_pace(int conn, int min, int max, int latency, int timeout); /* debug "pace": 0 or why the radio said no */
 int ble_host_mode(int m); /* debug "hostpace <m>": how the computer's link is paced while dark (ble.c); -1 just asks */
 void loop_report(char *out, int size); /* "@W ..." how often each loop woke since the last call, a second */
 int qmi_debug(const char *what, int reg, int val, char *out, int size); /* "qmi r|w|fifo": the accelerometer's registers */
@@ -36,6 +37,7 @@ void settings_bright(int pct);  /* the panel's full brightness, 10..100 */
 int settings_brightness(void);
 void debug_line(char *line);              /* a command line from the BLE debug link (queued for the debug task) */
 bool ble_debug_on(void);
+void ble_update_pace(bool fast); /* an update starts (true) or failed (false): the link that sends it at full speed */
 void ble_relaxed(void); /* the app's link: fewer, further apart packets (not for the iPhone's or a computer's) */
 int ble_debug_mtu(void); /* the debug link's ATT MTU: an update packet is at most this - 3 */
 void ble_app_phone(bool on);

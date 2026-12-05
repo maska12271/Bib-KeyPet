@@ -638,8 +638,9 @@ static void hosts_load(void)
 
 static void host_remember(uint16_t conn) { addr_add(conn, hosts, &hosts_n, "hosts"); }
 
-/* The computer's pace. Lit: 7.5..15 ms between packets, a pointer that keeps up with the hand; with nothing to send
-   Bib may skip 20 of them (latency), what he sends still goes at the next one. Dark: 90..120 ms. The computer
+/* The computer's pace. Lit: 15..20 ms between packets, a pointer that keeps up with the hand; with nothing to send
+   Bib may skip 20 of them (latency), what he sends still goes at the next one. Below 13.75 ms (11) the S3's own radio
+   refuses any request (HCI 0x12, measured with two links up), so the old 7.5 ms never reached the computer. Dark: 90..120 ms. The computer
    reconnects by itself and keeps the link all day: at 15 ms and no latency the chip never got a gap to light-sleep in. */
 static bool dark_now;
 static int host_dark = -1; /* the pace last asked for: 1 dark, 0 lit, -1 none yet */
@@ -655,9 +656,18 @@ static void host_pace(void)
         ble_gap_terminate(host_conn, BLE_ERR_REM_USER_CONN_TERM);
         return;
     }
-    struct ble_gap_upd_params p = {.itvl_min = dark_now ? 72 : 6, .itvl_max = dark_now ? 96 : 12,
+    struct ble_gap_upd_params p = {.itvl_min = dark_now ? 72 : 12, .itvl_max = dark_now ? 96 : 16,
                                    .latency = dark_now ? (host_mode == 1 ? 4 : 0) : 20, .supervision_timeout = 600};
-    ble_gap_update_params(host_conn, &p);
+    int e = ble_gap_update_params(host_conn, &p);
+    if (e) { /* asked again when the link's update in flight ends */
+        host_dark = -1;
+        ESP_LOGW(TAG, "the computer's %s pace refused (%d)", dark_now ? "dark" : "lit", e);
+    }
+}
+int ble_try_pace(int conn, int min, int max, int latency, int timeout)
+{
+    struct ble_gap_upd_params p = {.itvl_min = min, .itvl_max = max, .latency = latency, .supervision_timeout = timeout};
+    return ble_gap_update_params(conn, &p);
 }
 int ble_host_mode(int m)
 {
@@ -895,7 +905,25 @@ void ble_relaxed(void)
     uint16_t c = dbg_conn;
     if (c == BLE_HS_CONN_HANDLE_NONE || (b.connected && c == b.conn) || c == host_conn) return;
     struct ble_gap_upd_params p = {.itvl_min = 72, .itvl_max = 96, .latency = 3, .supervision_timeout = 600};
-    ble_gap_update_params(c, &p);
+    int e = ble_gap_update_params(c, &p);
+    if (e) ESP_LOGW(TAG, "the app's slow pace refused (%d)", e);
+}
+
+/* An update: the link that sends it as fast as Bib can take it (15..20 ms, no skipped wakeups: Android then picks 15,
+   and less the radio refuses, see host_pace; 15..30 ms on the iPhone's own link, Apple's rule), the 2M radio and the longest packets the air allows. A failed update gives the
+   app's link its slow pace back (ble_relaxed); a finished one restarts Bib anyway. */
+void ble_update_pace(bool fast)
+{
+    uint16_t c = dbg_conn;
+    if (c == BLE_HS_CONN_HANDLE_NONE) return;
+    if (!fast) { ble_relaxed(); return; }
+    bool iphone = b.connected && c == b.conn;
+    struct ble_gap_upd_params p = {.itvl_min = 12, .itvl_max = iphone ? 24 : 16, .latency = 0,
+                                   .supervision_timeout = 400};
+    int e1 = ble_gap_update_params(c, &p);
+    int e2 = ble_gap_set_prefered_le_phy(c, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_CODED_ANY);
+    int e3 = ble_gap_set_data_len(c, 251, 2120);
+    ESP_LOGI(TAG, "update: link %u asked for speed (%d %d %d)", c, e1, e2, e3);
 }
 
 /* Whose camera the shutter's key goes to: the Android app's link while the app stands in for the phone (Android reads
@@ -1003,8 +1031,12 @@ static int gap_event(struct ble_gap_event *e, void *arg)
         if (!ble_gap_conn_find(e->conn_update.conn_handle, &d))
             ESP_LOGI(TAG, "link %u: %s, itvl %u lat %u", e->conn_update.conn_handle,
                      e->conn_update.status ? "update refused" : "updated", d.conn_itvl, d.conn_latency);
+        if (e->conn_update.conn_handle == host_conn && host_dark < 0) host_pace(); /* ours came while this one was going */
         break;
     }
+    case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
+        ESP_LOGI(TAG, "link %u: radio %s", e->phy_updated.conn_handle, e->phy_updated.tx_phy == BLE_GAP_LE_PHY_2M ? "2M" : "1M");
+        break;
     case BLE_GAP_EVENT_SUBSCRIBE:
         if (e->subscribe.attr_handle == report_handle && e->subscribe.conn_handle < 8) {
             keys_on[e->subscribe.conn_handle] = e->subscribe.cur_notify;

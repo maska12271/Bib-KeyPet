@@ -156,7 +156,6 @@ class _HomePageState extends State<HomePage> {
     final stage = up['stage'] as String? ?? 'none';
     final busy = stage == 'starting' || stage == 'sending' || stage == 'installing';
     final pct = (up['percent'] as num?)?.toInt() ?? 0;
-    final inst = (up['install'] as num?)?.toInt() ?? 0;
     final note = up['note'] as String? ?? '';
     final file = up['file'] as String?;
     final onBib = (up['bib'] as String?)?.split(' ').first;
@@ -183,9 +182,9 @@ class _HomePageState extends State<HomePage> {
       if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: TextStyle(color: P.faint)),
       if (busy || stage == 'done') ...[
         const SizedBox(height: 10),
-        _step('Передача на брелок', stage == 'starting' ? null : pct),
-        const SizedBox(height: 10),
-        _step('Установка на брелоке', stage == 'installing' || stage == 'done' ? inst : 0),
+        // Bib writes it to flash as it arrives: after the last byte there is only a second of checking
+        _step(stage == 'installing' ? 'Проверка на брелоке…' : 'Передача и запись на брелок',
+            stage == 'starting' ? null : stage == 'installing' || stage == 'done' ? 100 : pct),
         const SizedBox(height: 6),
         if (busy) Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: P.faint, fontSize: 12)),
       ],
