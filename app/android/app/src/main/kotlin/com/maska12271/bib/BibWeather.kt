@@ -11,6 +11,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.TimeZone
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -18,7 +19,8 @@ import kotlin.math.roundToInt
  * name in the app, so no location permission: only its coordinates go to the service. Each is fetched at most once an
  * hour while linked, kept here, and sent to Bib on every connection (Bib keeps them for the next day too): "weather
  * <line>" the first, "weather2", "weather3" the others, "wxcount <n>". Bib's status, each second, asks too (BibLink):
- * a timer would stand still while the phone sleeps.
+ * a timer would stand still while the phone sleeps. A town's name follows the app's language (looked up by its
+ * Open-Meteo id), here and in the line Bib gets.
  */
 object BibWeather {
     const val MAX = 3
@@ -28,7 +30,7 @@ object BibWeather {
     private const val RETRY_MS = 5 * 60 * 1000L // between tries of its own, e.g. with no internet
     @Volatile private var triedAt = -RETRY_MS
 
-    /** The towns kept: {name, lat, lon, line?, text?, at}. The one town of earlier versions becomes the first. */
+    /** The towns kept: {name, nameLang?, id?, lat, lon, line?, text?, at}. The one town of earlier versions becomes the first. */
     @Synchronized
     private fun load(ctx: Context): MutableList<JSONObject> {
         val p = BibLink.prefs(ctx)
@@ -55,7 +57,7 @@ object BibWeather {
 
     fun error(ctx: Context): String? = BibLink.prefs(ctx).getString("wxError", null)
 
-    /** Cities by name: [{name, region, lat, lon}] on the main thread; null if the service could not be reached. */
+    /** Cities by name: [{id, name, region, lat, lon}] on the main thread; null if the service could not be reached. */
     fun search(query: String, done: (List<Map<String, Any>>?) -> Unit) {
         io.execute {
             val found = try {
@@ -64,6 +66,7 @@ object BibWeather {
                 (0 until (r?.length() ?: 0)).map { i ->
                     val c = r!!.getJSONObject(i)
                     mapOf(
+                        "id" to c.optLong("id"),
                         "name" to c.getString("name"),
                         "region" to listOf(c.optString("admin1"), c.optString("country")).filter { it.isNotEmpty() }.joinToString(", "),
                         "lat" to c.getDouble("latitude"),
@@ -77,10 +80,10 @@ object BibWeather {
         }
     }
 
-    fun add(ctx: Context, name: String, lat: Double, lon: Double) {
+    fun add(ctx: Context, name: String, lat: Double, lon: Double, id: Long) {
         val list = load(ctx)
         if (list.size >= MAX || list.any { it.getString("lat") == lat.toString() && it.getString("lon") == lon.toString() }) return
-        list.add(JSONObject().put("name", name).put("lat", lat.toString()).put("lon", lon.toString()).put("at", 0L))
+        list.add(JSONObject().put("name", name).put("nameLang", BibLang.code).put("id", id).put("lat", lat.toString()).put("lon", lon.toString()).put("at", 0L))
         save(ctx, list)
         triedAt = -RETRY_MS
     }
@@ -104,14 +107,14 @@ object BibWeather {
         BibLink.send("wxcount ${lines.size}")
     }
 
-    /** New forecasts for the towns whose one is older than an hour (or for all, if forced); then to Bib. */
+    /** New forecasts for the towns whose one is older than an hour or names it in another language (or for all, if forced); then to Bib. */
     fun refresh(ctx: Context, force: Boolean, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
         if (!force && SystemClock.elapsedRealtime() - triedAt < RETRY_MS) {
             done?.invoke()
             return
         }
-        val old = load(app).filter { force || System.currentTimeMillis() - it.optLong("at") >= MAX_AGE_MS }
+        val old = load(app).filter { force || System.currentTimeMillis() - it.optLong("at") >= MAX_AGE_MS || it.optString("nameLang") != BibLang.code }
         if (old.isEmpty()) {
             done?.invoke()
             return
@@ -120,6 +123,7 @@ object BibWeather {
         io.execute {
             var failed = false
             for (town in old) {
+                runCatching { rename(town) } // offline: the old name stays, tried again later
                 try {
                     val j = get(
                         "https://api.open-meteo.com/v1/forecast?latitude=${town.getString("lat")}&longitude=${town.getString("lon")}" +
@@ -149,8 +153,32 @@ object BibWeather {
         val list = load(ctx)
         val it = list.firstOrNull { t -> t.getString("lat") == town.getString("lat") && t.getString("lon") == town.getString("lon") }
             ?: return
+        for (k in listOf("name", "nameLang", "id")) if (town.has(k)) it.put(k, town.get(k))
         it.put("line", line).put("text", text).put("at", System.currentTimeMillis())
         save(ctx, list)
+    }
+
+    /** The town's name in the app's language. A town kept by an older app has no id: it is found again by its name. */
+    private fun rename(town: JSONObject) {
+        val lang = BibLang.code
+        if (town.optString("nameLang") == lang) return
+        var id = town.optLong("id")
+        if (id == 0L) {
+            val name = URLEncoder.encode(town.getString("name"), "UTF-8")
+            for (l in listOf(lang, "ru", "en", "et").distinct()) { // the search knows a name only in its own language
+                val r = get("https://geocoding-api.open-meteo.com/v1/search?count=20&language=$l&name=$name").optJSONArray("results") ?: continue
+                val same = (0 until r.length()).map { r.getJSONObject(it) }.firstOrNull {
+                    abs(it.getDouble("latitude") - town.getString("lat").toDouble()) < 0.01 &&
+                        abs(it.getDouble("longitude") - town.getString("lon").toDouble()) < 0.01
+                }
+                if (same != null) {
+                    id = same.getLong("id")
+                    break
+                }
+            }
+        }
+        if (id != 0L) town.put("name", get("https://geocoding-api.open-meteo.com/v1/get?id=$id&language=$lang").getString("name")).put("id", id)
+        town.put("nameLang", lang) // not found: the name stays as it is
     }
 
     private fun get(url: String): JSONObject {

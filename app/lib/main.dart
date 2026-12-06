@@ -508,7 +508,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _pickCity() async {
     final city = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => _CityDialog(search: (q) => _call('citySearch', {'query': q})));
     if (city == null) return;
-    await _weather('addCity', {'name': city['name'], 'lat': city['lat'], 'lon': city['lon']});
+    await _weather('addCity', {'name': city['name'], 'lat': city['lat'], 'lon': city['lon'], 'id': city['id']});
   }
 
   List<Widget> _weatherRows() {

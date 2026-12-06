@@ -185,11 +185,11 @@ or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) 
 **«Спросить»** (`ui/ask.c`, `BibVoice.kt`, `BibAsk.kt`, `worker/`): a finger held records, Bib sends `@V` lines (debug.c),
 the phone's recognizer makes text, the app sends it to the Cloudflare Worker (it holds the Claude key; each keychain carries
 its own key `k1.<address>.<tag>`, written at the factory by `tools/askkey.py`, which the app asks Bib for (`askkey` ->
-`@A askkey <key>`), nothing is typed; daily limits per keychain; `worker/README.md`), and answers Bib `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
+`@A askkey <key>`), nothing is typed; daily limits per keychain; one web search a question, the answer then ending ` ¦ <site>`, which Bib shows on its own small line; `worker/README.md`), and answers Bib `ask think`, `ask heard <q>`, `ask part <piece>`…, `ask done`
 or `ask error <why>` (ask.h; a line to Bib holds 399 bytes over Bluetooth, 199 over the cable). An app that never says
 `think` shows the question only. With the app closed the recognizer works only through a foreground service of the
 microphone's kind (`BibService`), which Android grants when it is started from the screen: after a phone restart, once
-the app is opened. On the answer a drag scrolls, a held finger asks again. bibsim `v0..v6`, status
+the app is opened. On the answer a drag scrolls, a held finger asks again. The answer is laid out whole and uncovered a word every 100 ms (two boxes of `th->bg` over the label), the text scrolling after it until a finger touches it (status `typed=<bytes>`). bibsim `v0..v6`, status
 `ask=… reply=<bytes>@<scrolled>`; the Worker has `npm test`.
 
 **Boba and Biba** (`ui/friend.c`, protocol in friend.h): two Bibs introduced once hear each other's 8-byte marker in
@@ -218,7 +218,7 @@ bibsim `!<hhmm>,<how>[,<level>,<limit>,<days>,<name>]` (`!+…` adds one; Window
 The next one shows at the settings panel's foot instead of the version (`alarm_next()`, a tap opens them; bibsim `pfoot=`);
 a timer at work shows at the foot of Bib's face, a ring and the time left (apps.c `tf`, bibsim `tfoot=`).
 
-**Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
+**Weather** (`ui/weather.c`): a line per town from the phone (the town's name in the app's or panel's language, looked up by its Open-Meteo id) (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,
 then the hours), a flick sideways the next town; LVGL keeps a drag down at the top for the page, so weather.c
 catches that pull-down itself. Notification privacy is chosen in the app and the panel, not on Bib.

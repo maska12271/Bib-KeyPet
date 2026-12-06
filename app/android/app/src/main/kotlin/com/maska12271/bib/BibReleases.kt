@@ -56,6 +56,7 @@ object BibReleases {
     private var forget: (() -> Unit)? = null // drops "bibAfterApp" if the app's update fails
     private const val THEN_BIB_MS = 30 * 60 * 1000L // longer ago than this, Bib's update asks again as usual
     var onChange: (() -> Unit)? = null
+    fun bibLoading() = fwLoading // Bib's firmware is being downloaded for him
 
     private fun changed() = main.post { onChange?.invoke() }
 

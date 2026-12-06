@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -36,12 +37,13 @@ class MainActivity : FlutterActivity() {
             override fun onListen(args: Any?, sink: EventChannel.EventSink?) {
                 events = sink
                 BibLink.watchers.add(watch)
-                BibUpdate.onChange = { emit(BibUpdate.state()) }
+                BibUpdate.onChange = { keepAwake(); emit(BibUpdate.state()) }
                 BibList.onChange = { emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity))) }
                 emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity)))
                 BibAlarm.onChange = { emit(mapOf("type" to "alarms", "alarms" to BibAlarm.all(this@MainActivity))) }
                 emit(mapOf("type" to "alarms", "alarms" to BibAlarm.all(this@MainActivity)))
-                BibReleases.onChange = { emit(BibReleases.state(this@MainActivity)) }
+                BibReleases.onChange = { keepAwake(); emit(BibReleases.state(this@MainActivity)) }
+                keepAwake()
                 emit(BibReleases.state(this@MainActivity))
                 BibReleases.check(false)
                 emit(status())
@@ -96,7 +98,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "citySearch" -> BibWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
                 "addCity" -> {
-                    BibWeather.add(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!)
+                    BibWeather.add(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!, call.argument<Number>("id")?.toLong() ?: 0L)
                     BibWeather.refresh(this, true) { emit(status()) }
                     result.success(status())
                 }
@@ -189,6 +191,12 @@ class MainActivity : FlutterActivity() {
         emit(status()) // back from the settings: the permissions may have changed
         BibReleases.check(false)
         if (BibLink.state == "on") BibLink.send("config") // night mode may have been switched on Bib itself
+    }
+
+    /** The screen stays on while Bib's firmware is on its way to him. */
+    private fun keepAwake() {
+        if (BibUpdate.busy() || BibReleases.bibLoading()) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun emit(m: Map<String, Any?>) = main.post { events?.success(m) }

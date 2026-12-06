@@ -19,9 +19,31 @@ const system = (say) => `Ты — Биб, маленький живой брел
 Отвечай ${say} и коротко: одно–три предложения, не длиннее 300 знаков. Ты тёплый, любопытный и немного озорной, \
 о себе говоришь в мужском роде. Сначала ответь по делу, потом, если к месту, добавь что-нибудь своё.
 Только обычный текст: без эмодзи и смайликов, без разметки, списков и звёздочек.
-Интернета у тебя нет: погоду, новости, свежие события и то, что происходит в телефоне, ты не знаешь — так и скажи, \
+У тебя есть поиск в интернете, один на вопрос. Ищи только то, без чего верно не ответить: погоду, новости, цены, \
+расписания, свежие события; на остальное отвечай сразу. О самом поиске не говори, ссылок и названий сайтов не пиши. \
+Если нужен город, а его не назвали, спроси какой. Что происходит в телефоне, ты не знаешь — так и скажи, \
 не выдумывай. Если не уверен, признайся. Ты для простых вопросов и коротких разговоров: на большую работу честно \
 ответь, что она тебе не по силам.`;
+
+/* the basic tool, one search a question ($0.01 each): more would cost more and keep Bib waiting */
+const SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: 1 };
+
+/* before the site's name at the answer's end: Bib shows what follows it on its own small line (ui/ask.c) */
+const FROM = ' ¦ ';
+
+/* what was said after the search (before it there may be "let me look"); a cited answer comes in several blocks */
+function said(content) {
+  const found = content.map((b) => b.type).lastIndexOf('web_search_tool_result');
+  return content.slice(found + 1).filter((b) => b.type === 'text');
+}
+
+/* where it was found, as a site's name: Anthropic wants the source shown with what came from a search */
+function source(content) {
+  const cited = said(content).flatMap((b) => b.citations || []).find((c) => c.url);
+  const result = content.find((b) => b.type === 'web_search_tool_result' && Array.isArray(b.content))?.content[0];
+  const url = cited?.url || result?.url;
+  return url ? new URL(url).hostname.replace(/^www\./, '') : '';
+}
 
 /* what Bib's fonts have (tools/fonts.sh); everything else (emoji, arrows, stress marks) would be a gap on the screen */
 const NOT_DRAWABLE = /[^\x20-\x7EŠšŽž -ÿ‐-‧‰-›€™↑↓−Ѐ-џҐґ№]/gu;
@@ -34,6 +56,7 @@ export function clean(text) {
     .replace(/\*([^*\n]+)\*/g, '$1')
     .replace(/\s+/g, ' ') // one line: it goes to Bib as lines of text
     .replace(NOT_DRAWABLE, '')
+    .replaceAll('¦', '') // the source's mark, see FROM
     .replace(/ {2,}/g, ' ')
     .replace(/ ([.,!?…:;])/g, '$1')
     .trim();
@@ -123,7 +146,7 @@ function messages(body, question) {
   const out = [];
   const history = Array.isArray(body.history) ? body.history.slice(-MAX_HISTORY) : [];
   for (const h of history) {
-    const q = str(h?.q, MAX_QUESTION), a = str(h?.a, MAX_QUESTION);
+    const q = str(h?.q, MAX_QUESTION), a = str(h?.a, MAX_QUESTION).split(FROM)[0];
     if (q && a) out.push({ role: 'user', content: q }, { role: 'assistant', content: a });
   }
   out.push({ role: 'user', content: question });
@@ -159,17 +182,25 @@ export async function handle(request, env, { create, counter, today }) {
   const lang = Object.hasOwn(LANGS, body.lang) ? LANGS[body.lang] : LANGS.ru;
   const SYSTEM = system(lang.say);
   try {
-    const r = await create({
+    const params = {
       model: MODEL,
-      max_tokens: 1024, // the thinking counts too; the answer itself is kept short by the prompt
+      max_tokens: 2048, // the thinking and the search count too; the answer itself is kept short by the prompt
       output_config: { effort: 'low' },
       system: time ? `${SYSTEM}\nСейчас у твоего человека: ${time}.` : SYSTEM,
       messages: messages(body, question),
-    });
+      tools: [SEARCH],
+    };
+    let r = await create(params);
+    let content = r.content;
+    if (r.stop_reason === 'pause_turn') { // the search took long: Claude goes on from where it stopped
+      r = await create({ ...params, messages: [...params.messages, { role: 'assistant', content }] });
+      content = [...content, ...r.content];
+    }
     if (r.stop_reason === 'refusal') return reply(200, { answer: lang.refusal, left: slot.left });
-    const answer = clean(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' '));
+    const answer = clean(said(content).map((b) => b.text).join(''));
     if (!answer) throw new Error(`no text, stop_reason ${r.stop_reason}`);
-    return reply(200, { answer, left: slot.left });
+    const from = source(content);
+    return reply(200, { answer: from ? `${answer}${FROM}${from}` : answer, left: slot.left });
   } catch (e) {
     await counter.giveBack(user, day); // a question that got no answer does not count
     console.error('Claude:', e?.status || '', e?.message || e); // never the question or the key

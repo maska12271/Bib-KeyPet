@@ -22,7 +22,7 @@ export default {
     return handle(request, env, {
       create: (params) => {
         // ANTHROPIC_BASE_URL is only for trying the Worker against a pretend Claude on this computer
-        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || null, maxRetries: 1, timeout: 12000 });
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || null, maxRetries: 1, timeout: 20000 }); // a search takes a while; the app waits 28 s
         return client.messages.create(params);
       },
       counter: env.COUNTER.get(env.COUNTER.idFromName('all')),

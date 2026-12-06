@@ -76,12 +76,48 @@ test('a refusal is answered in words', async () => {
   assert.match((await w.ask()).answer, /не буду/);
 });
 
+const looking = [
+  { type: 'text', text: 'Сейчас посмотрю.' },
+  { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'погода Таллин' } },
+  { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', url: 'https://www.ilmateenistus.ee/ilm', title: 'Ilm' }] },
+];
+const cited = [
+  { type: 'text', text: 'Завтра в Таллине ' },
+  { type: 'text', text: 'минус два', citations: [{ type: 'web_search_result_location', url: 'https://www.err.ee/ilm' }] },
+  { type: 'text', text: ', надень шапку.' },
+];
+
+test('one search is allowed; an answer from it is whole and names its source', async () => {
+  const w = world({ stop_reason: 'end_turn', content: [...looking, ...cited] });
+  assert.equal((await w.ask()).answer, 'Завтра в Таллине минус два, надень шапку. ¦ err.ee');
+  assert.deepEqual(w.asked[0].tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }]);
+});
+
+test('no citation: the first page found is the source; a failed search names none', async () => {
+  const w = world({ stop_reason: 'end_turn', content: [...looking, { type: 'text', text: 'Минус два.' }] });
+  assert.equal((await w.ask()).answer, 'Минус два. ¦ ilmateenistus.ee');
+  const failed = { type: 'web_search_tool_result', tool_use_id: 's1', content: { type: 'web_search_tool_result_error', error_code: 'unavailable' } };
+  const w2 = world({ stop_reason: 'end_turn', content: [looking[1], failed, { type: 'text', text: 'Не нашёл.' }] });
+  assert.equal((await w2.ask()).answer, 'Не нашёл.');
+});
+
+test('a search that pauses is gone on with, once', async () => {
+  const w = world();
+  w.deps.create = async (params) => {
+    w.asked.push(params);
+    return w.asked.length === 1 ? { stop_reason: 'pause_turn', content: looking } : { stop_reason: 'end_turn', content: cited };
+  };
+  assert.equal((await w.ask()).answer, 'Завтра в Таллине минус два, надень шапку. ¦ err.ee');
+  assert.deepEqual(w.asked[1].messages.at(-1), { role: 'assistant', content: looking });
+});
+
 test('the last three exchanges and the time go along, no more', async () => {
   const w = world();
-  const history = [1, 2, 3, 4].map((n) => ({ q: `q${n}`, a: `a${n}` }));
+  const history = [1, 2, 3, 4].map((n) => ({ q: `q${n}`, a: `a${n} ¦ err.ee` }));
   await w.ask(ONE, { text: 'а почему?', history, time: 'вторник, 15:20' });
   assert.equal(w.asked[0].messages.length, 7);
   assert.equal(w.asked[0].messages[0].content, 'q2');
+  assert.equal(w.asked[0].messages[1].content, 'a2'); // the source stays out of what Claude said
   assert.match(w.asked[0].system, /вторник, 15:20/);
 });
 

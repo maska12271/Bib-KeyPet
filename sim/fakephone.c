@@ -301,6 +301,7 @@ static void fake_answer(lv_timer_t *t)
         ask_line("part  А ещё лучше посмотри в окно: если люди под зонтами, бери зонт и ты, а если в шортах, ");
         ask_line("part то и тебе можно. Я бы сходил с тобой, только положи меня в карман поглубже, чтобы не промок.");
     }
+    if (fv.mode == 7) ask_line("part  ¦ ilmateenistus.ee");
     ask_line("done");
 }
 

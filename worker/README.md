@@ -8,6 +8,8 @@ code or the app, and lets in only a keychain with its own key (or, for a few peo
 - Limits per day (midnight UTC): `USER_LIMIT` (20) per keychain or password, `TOTAL_LIMIT` (50) in all, in `wrangler.jsonc`. A question
   that got no answer does not count.
 - The character and the length of the answers: `SYSTEM` in `src/ask.js`.
+- Claude may search the web once a question (`SEARCH` in `src/ask.js`; $0.01 a search, on top of the tokens); the answer
+  then ends ` ¦ <site>`, which Bib shows as a small line under it. Web search can be switched off for the whole account in the Claude Console.
 - Nothing said is stored or logged; the last few exchanges live in the app's memory for ten minutes.
 
 ## Setting it up (once)

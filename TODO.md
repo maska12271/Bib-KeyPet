@@ -148,6 +148,34 @@ Boba and Biba
 
 ## Planned
 
+- [ ] **Put Bib Shop into the repository** (S, later): `tools/bibshop.py` and `tools/bibshop.bat`, with its paragraph in
+  `CLAUDE.md`. Kept only on the owner's PC for now (decided 2026-12-07), because the GitHub repository is public
+
+- [ ] **«Спросить», next** (decided 2026-12-07), in this order
+  - [x] 1. The answer comes in a word at a time on Bib (simulator only, not on a keychain yet)
+  - [x] 2. Speech to text in the Worker: tested, **not switching** (2026-12-07, 9 questions spoken into Boba, in
+    `out/whisper/`): the S25's recognizer got 9/9; Whisper large v3 turbo on Workers AI en 3/3, ru 3/3, et 1/3 (a prompt
+    did not help); Deepgram nova-3 there has no Estonian. The phone's recognizer stays; check it for each new language
+  - [ ] 3. Web search (Claude's tool, `max_uses` 1; $0.01 a search): raise the Worker's 12 s timeout, change the prompt's
+    «no internet», show the source's name under the answer (S–M). Works on Boba; the name on its own small line since firmware 1.26.0;
+    deployed 2026-12-07, not tried on Bib yet. Later maybe: the app sends the weather town, so «weather
+    tomorrow» needs no town named
+  - [ ] 4. A spoken answer: tap it to hear it; text to speech from the Worker, the sound sent to Bib. First one test clip
+    on the speaker to judge it (ask before playing anything) (L)
+- [ ] **Idea: open an answer's source on the phone** (S–M): a tap on the site's name under an answer on Bib opens that
+  page in the phone's browser. The Worker would send the full link too (only the name today), the app keeps it and Bib
+  asks to open it
+- [ ] **«Спросить», limits and paying, before selling** (not built yet; costs are estimates, not measured)
+  - Drop the 50-a-day limit for all keychains together; count per keychain: questions, searches, spoken answers
+  - First month from the keychain's first question: 600 questions (20 a day), 100 searches, 300 spoken (about $1.60 at most).
+    Factory testing must not start it (a way to reset a keychain)
+  - Then free: 30 questions a month, no search, 30 spoken (about $0.04)
+  - Paid: 300 questions, 40 searches, 150 spoken a month (about $0.70 at most): €10 a year or €3 for 3 months, paid
+    once, no auto-renewal; a payment page that carries the keychain's id, Stripe tells the Worker «paid until»
+  - Log real tokens and searches per keychain; a spend limit in the Claude Console, budget alerts at Google; show what is
+    left on Bib or in the app
+  - Say on the box and the shop page what is free and for how long (name a period, e.g. 2 years)
+
 - [ ] **Three languages: English, Estonian, Russian** (L)
   - The app: a language setting in its own settings page, English by default (today everything is Russian).
   - Bib: the same three; the app sends the chosen language to Bib (its texts, the menu, the apps, the notices).

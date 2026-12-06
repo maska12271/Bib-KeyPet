@@ -716,17 +716,31 @@ async function wxSend() {
   $('wxSent').classList.add('show');
   setTimeout(() => $('wxSent').classList.remove('show'), 1500);
 }
+/* the town's name in the page's language; one kept without an Open-Meteo id is found again by its name */
+async function townName(c) {
+  if (c.nameLang === lang) return {};
+  const ask = async q => (await fetch('https://geocoding-api.open-meteo.com/v1/' + q)).json();
+  let id = c.id;
+  for (const l of id ? [] : new Set([lang, 'ru', 'en', 'et'])) { /* the search knows a name only in its own language */
+    const same = ((await ask(`search?count=20&language=${l}&name=${encodeURIComponent(c.name)}`)).results || [])
+      .find(r => Math.abs(r.latitude - c.lat) < 0.01 && Math.abs(r.longitude - c.lon) < 0.01);
+    if (same) { id = same.id; break; }
+  }
+  const name = id && (await ask(`get?id=${id}&language=${lang}`)).name;
+  return name ? {name, id, nameLang: lang} : {nameLang: lang}; /* not found: the name stays as it is */
+}
 /* a forecast younger than an hour is sent as it is; then to Bib if linked */
 async function weather(force) {
   let failed = false;
   for (const c of towns() || []) {
-    if (!force && c.line && Date.now() - c.at <= 3600e3) continue;
+    if (!force && c.line && Date.now() - c.at <= 3600e3 && c.nameLang === lang) continue;
+    const named = await townName(c).catch(() => ({})); /* offline: the old name stays */
     try {
       const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto&forecast_days=3` +
         '&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day' +
         '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset');
       if (!res.ok) throw new Error(res.status);
-      const got = {at: Date.now(), ...wxLine(await res.json(), c.name)};
+      const got = {at: Date.now(), ...named, ...wxLine(await res.json(), named.name || c.name)};
       const now = towns(), at = now.findIndex(t => t.lat === c.lat && t.lon === c.lon); /* it may have been removed meanwhile */
       if (at >= 0) { Object.assign(now[at], got); keepTowns(now); }
     } catch (e) { failed = true; }
@@ -752,7 +766,7 @@ async function findCities(q) {
     b.onclick = () => {
       const list = towns() || [];
       if (list.length < MAX_TOWNS && !list.some(t => t.lat === c.latitude && t.lon === c.longitude))
-        keepTowns([...list, {name: c.name, lat: c.latitude, lon: c.longitude, at: 0}]);
+        keepTowns([...list, {name: c.name, id: c.id, nameLang: lang, lat: c.latitude, lon: c.longitude, at: 0}]);
       $('city').value = '';
       $('city').blur();
       $('cities').replaceChildren();
