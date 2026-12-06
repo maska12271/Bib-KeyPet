@@ -92,7 +92,7 @@ how long an urge has held). Every threshold is a knob in `pet_tune`, named in `p
 `K<name>=<v>`). Reactions (`react()`) override it for seconds. Touch, IMU (`imu.c`: tilt, shake, face-down, upside
 down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `bib.c`), battery, the phone (`bib_phone`, `bib_note`),
 games (`bib_game`), `bib_seen()` and `bib_wake_up()` (power-on intro) feed it. `bib_feature()` switches inputs off.
-Left alone for `bib_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`bib_display_on()`: main.c turns the panel off, bib.c stops drawing, bibsim
+Left alone for `bib_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` (torch, noise, camera, find) or a `.held()` saying so now (a running stopwatch, «Спросить» until the answer is all typed, the friend being introduced) hold it on. Any other page sleeps too and wakes as it was: while dark a see-through cover (`nap()` in shell.c) takes the waking touch, so it does nothing else; dark 5 minutes, the page gives way to his face. Face down for 1 s the screen sleeps (`bib_display_on()`: main.c turns the panel off, bib.c stops drawing, bibsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
 **Shell** (`ui/shell.c`): Bib ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Bib (`bib_on_swipe`,

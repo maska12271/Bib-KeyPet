@@ -764,6 +764,8 @@ void friend_pair(const uint8_t id[3], const char *name)
     fr.meet_at = lv_tick_get() - MEET_MS; /* and not looking any more */
 }
 
+bool friend_meeting(void) { return fr.meeting; }
+
 const char *friend_report(void)
 {
     static char r[160];

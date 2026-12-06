@@ -21,6 +21,7 @@ void ask_line(const char *line);
 void ask_open(lv_obj_t *scr);
 void ask_close(void);
 bool ask_button(int id);
+bool ask_held(void); /* recording, waiting or still typing the answer: the screen stays on */
 const char *ask_report(void); /* "<state>:<samples>:<text> reply=<bytes>@<scrolled>" for the checks */
 
 /* IMA ADPCM, exposed for the tests: n samples in, n / 2 bytes out (n even) */

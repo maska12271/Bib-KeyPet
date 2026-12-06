@@ -26,6 +26,9 @@ static struct {
     lv_timer_t *lock_timer;
     int lock_held, lock_idle; /* ms */
     lv_obj_t *find;           /* shell_find(): over everything */
+    lv_obj_t *nap;            /* a page asleep: takes the touch that wakes it */
+    uint32_t dark_at;         /* when the screen went dark */
+    bool dark;
     bool alarm;               /* shell_alarm(): an alarm lies over everything */
     lv_timer_t *find_timer;
     int find_ticks;
@@ -869,14 +872,36 @@ void shell_button_up(int id)
     if (!sh.lock && sh.open >= 0 && apps[sh.open].button_up) apps[sh.open].button_up(id);
 }
 
+/* A page sleeps as his face does and wakes as it was left. While it is dark a see-through cover takes the touch, so the
+   finger that wakes the screen does nothing else (no row ticked blind); it goes once the screen is lit and the finger
+   lifted. Dark for HOME_AFTER_MS, the page gives way to his face. */
+#define HOME_AFTER_MS (5 * 60 * 1000)
+
+static void nap(bool held)
+{
+    bool dark = !bib_display_on(), page = lv_screen_active() != sh.bib_scr;
+    if (dark && !sh.dark) sh.dark_at = lv_tick_get();
+    sh.dark = dark;
+    if (dark && page && !held && !phone_where() && lv_tick_elaps(sh.dark_at) > HOME_AFTER_MS) shell_home(), page = false;
+    if (dark && page && !sh.nap) {
+        sh.nap = lv_obj_create(lv_layer_sys());
+        lv_obj_remove_style_all(sh.nap);
+        lv_obj_set_size(sh.nap, SCR, SCR);
+        lv_obj_add_flag(sh.nap, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(sh.nap, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    } else if (sh.nap && (!dark || !page) && !lv_obj_has_state(sh.nap, LV_STATE_PRESSED)) {
+        lv_obj_delete(sh.nap), sh.nap = NULL;
+    }
+}
+
 void shell_imu(float ax, float ay, float az, float dt)
 {
-    bool awake = sh.open >= 0 && apps[sh.open].awake;
+    bool held = sh.open >= 0 && (apps[sh.open].awake || (apps[sh.open].held && apps[sh.open].held()));
     bool playing = friend_game() == FRIEND_GAME_INVITING || friend_game() == FRIEND_GAME_PLAYING; /* waiting for the other one */
-    bib_hold_awake(awake || playing || sh.updating || sh.find || sh.alarm);
+    bib_hold_awake(held || playing || sh.updating || sh.find || sh.alarm);
     if (sh.alarm) alarm_imu(ax, ay, dt);
     bib_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
-    if (!bib_display_on() && lv_screen_active() != sh.bib_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
+    nap(held);
     bib_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
     bib_imu(ax, ay, az, dt);
     if (sh.open >= 0 && apps[sh.open].imu) apps[sh.open].imu(ax, ay, az, dt);

@@ -78,4 +78,5 @@ bool friend_card_button(int id);    /* the invitation card takes the side button
 void friend_send(int feeling);   /* 1..FRIEND_FEELINGS */
 void friend_meet(bool on);       /* looking for a Bib to be introduced to */
 void friend_pair(const uint8_t id[3], const char *name); /* introduced without looking (the simulator, the debug link) */
+bool friend_meeting(void);        /* being introduced: the screen stays on */
 const char *friend_report(void); /* "friend=<name|-> near=<0..4> rssi=<dBm, 0 away> fsent=<feeling><+ delivered|~ waiting|-> fgot=<feeling|0> meeting=<0|1> fview= game= far=<0 no|1 relaying|2 the friend too> fcode=<code|->" */

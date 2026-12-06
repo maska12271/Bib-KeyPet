@@ -316,6 +316,7 @@ static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app i
         tm_.running = false;
         tm_.left_ms = (uint32_t)tm_.minutes * 60000;
         shell_home();
+        bib_wake(); /* the screen may have gone dark meanwhile */
         bib_react(BIB_SURPRISED, 4, "time's up");
         voice_say(VOICE_ALARM); /* an alarm, not his chatter: rings with his voice off too (night and volume 0 still hush it) */
     }
@@ -854,6 +855,7 @@ static struct {
     int said; /* what the hint says now: 0 fresh, 1 running, 2 paused */
 } sw;
 
+static bool sw_held(void) { return sw.running; } /* watched while it runs */
 static uint32_t sw_elapsed(void) { return sw.acc + (sw.running ? lv_tick_elaps(sw.start) : 0); }
 
 static void sw_draw(lv_timer_t *t)
@@ -2830,23 +2832,23 @@ const app_t apps[] = {
     {.id = "list", .title = TX_APP_LIST, .icon = ICON_LIST, .open = todo_open, .close = todo_close,
      .button = todo_button, .vertical = true, .gesture = todo_gesture},
     {.id = "friend", .name = friend_label, .title = TX_FRIEND, .icon = ICON_FRIEND, .open = friend_open, .close = friend_close,
-     .button = friend_button, .awake = true},
+     .button = friend_button, .held = friend_meeting},
     {.id = "ask", .title = TX_APP_ASK, .icon = ICON_ASK, .open = ask_open, .close = ask_close,
-     .button = ask_button, .awake = true, .vertical = true},
+     .button = ask_button, .held = ask_held, .vertical = true},
     {.id = "noise", .title = TX_APP_NOISE, .icon = ICON_NOISE, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "alarm", .title = TX_APP_ALARM, .icon = ICON_ALARM, .open = alarm_open, .close = alarm_close,
      .button = alarm_page_button, .vertical = true},
     {.id = "timer", .title = TX_APP_TIMER, .icon = ICON_TIMER, .open = timer_open, .close = timer_close,
-     .button = timer_button, .awake = true, .horizontal = true, .gesture = timer_gesture},
+     .button = timer_button, .horizontal = true, .gesture = timer_gesture},
     {.id = "stopwatch", .title = TX_APP_STOPWATCH, .icon = ICON_STOPWATCH, .open = sw_open, .close = sw_close,
-     .button = sw_button, .awake = true},
+     .button = sw_button, .held = sw_held},
     {.id = "games", .title = TX_APP_GAMES, .icon = ICON_GAME, .open = games_open},
     {.id = "music", .title = TX_APP_MUSIC, .icon = ICON_MUSIC, .open = phone_music_open, .close = phone_music_close,
      .button = phone_music_button, .vertical = true, .horizontal = true},
     {.id = "camera", .title = TX_APP_CAMERA, .icon = ICON_CAMERA, .open = phone_camera_open, .close = phone_camera_close,
      .button = phone_camera_button, .awake = true},
     {.id = "remote", .title = TX_APP_REMOTE, .icon = ICON_REMOTE, .open = phone_remote_open, .close = phone_remote_close,
-     .button = phone_remote_button, .awake = true, .vertical = true},
+     .button = phone_remote_button, .vertical = true},
     /* the games, listed by "games" and not in the menu */
     {.id = "ball", .title = TX_APP_BALL, .icon = ICON_GAME, .open = game_open, .close = game_close, .imu = game_imu,
      .button = game_button, .group = "games"},
@@ -2860,13 +2862,13 @@ const app_t apps[] = {
     {.id = "maze", .title = TX_APP_MAZE, .icon = ICON_MAZE, .open = mz_open, .close = mz_close, .imu = mz_imu, .button = mz_button,
      .group = "games"},
     {.id = "reaction", .title = TX_APP_REACTION, .icon = GLYPH_BOLT, .open = rt_open, .close = rt_close, .button = rt_button,
-     .vertical = true, .awake = true, .group = "games"},
+     .vertical = true, .group = "games"},
     {.id = "rps", .title = TX_APP_RPS, .icon = ICON_RPS, .open = rps_open, .close = rps_close, .group = "games"},
     {.id = "sea", .title = TX_APP_SEA, .icon = ICON_SEA, .open = sea_open, .close = sea_close, .group = "games"},
     {.id = "tower", .title = TX_APP_TOWER, .icon = ICON_TOWER, .open = tower_open, .close = tower_close, .button = tower_button,
-     .awake = true, .group = "games"},
+     .group = "games"},
     {.id = "runner", .title = TX_APP_RUNNER, .icon = ICON_RUNNER, .open = runner_open, .close = runner_close, .button = runner_button,
-     .awake = true, .group = "games"},
+     .group = "games"},
     /* the settings: pulled down from Bib's face, not in the menu */
     {.id = "settings", .title = TX_APP_SETTINGS, .icon = GLYPH_SETTINGS, .open = qs_open, .close = qs_close,
      .button = qs_button, .panel = true},

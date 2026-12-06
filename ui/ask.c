@@ -391,6 +391,9 @@ void ask_close(void)
     ak.scr = NULL;
 }
 
+/* left on a whole answer, the page sleeps like any other */
+bool ask_held(void) { return ak.scr && (ak.state == A_REC || waiting() || (ak.state == A_ANSWER && ak.answer[ak.typed])); }
+
 bool ask_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing (a key cannot be held); bottom: back */
 
 const char *ask_report(void)

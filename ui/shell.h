@@ -29,6 +29,7 @@ typedef struct {
     void (*button_up)(int id);                            /* may be NULL; the key let go (for holding it) */
     bool vertical;                                        /* the app uses vertical drags itself: no swipe-down back */
     bool awake;                                           /* there to be looked at: no falling asleep while it is open */
+    bool (*held)(void);                                   /* may be NULL; true: the screen stays on for now (a stopwatch running) */
     const char *group;                                    /* NULL: in the menu; else the id of the app that lists it (back goes there) */
     bool panel;                                           /* pulled down from Bib's face (the settings): back goes up to him */
     bool horizontal;                                      /* takes sideways swipes itself (tracks, the timer's ring): no flick back */
