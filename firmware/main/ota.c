@@ -1,5 +1,8 @@
 /* Firmware updates over Bluetooth, from the Bib app or the web panel (paired link only).
-     "ota begin <bytes> <sha256 hex>"  -> "@O ready <ATT MTU>" (or "@O error <why>"); packets up to MTU - 3 bytes
+     "ota begin <bytes> <sha256 hex> [<packed bytes>]"  -> "@O ready <ATT MTU>" (or "@O error <why>"); packets up to
+                                        MTU - 3 bytes. With <packed bytes> the answer is "@O ready <ATT MTU> z" and what
+                                        is sent is the image as a zlib stream of that size (offsets and acks count its
+                                        bytes); without the "z" (an older version) the image is sent as it is.
      data on the update characteristic: [offset, 4 bytes LE][bytes], in order -> "@O ack <bytes in>" now and then,
                                         "@O resend <offset>" after a gap, or after a packet there was no room for
      all in and written: checked (SHA-256 of what came, then the image's own check) -> "@O flash 0", "@O flash 100",
@@ -20,6 +23,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/sha256.h"
+#include "miniz.h" /* the unpacker in the chip's ROM */
 #include "shell.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -38,8 +42,12 @@ static const char *TAG = "ota";
 
 static struct {
     uint8_t *piece[PIECES]; /* the ring */
-    uint32_t size;
-    volatile uint32_t got, written; /* bytes in (the Bluetooth task), bytes on flash (the update task) */
+    uint32_t size;       /* bytes to come: the image, or it packed */
+    uint32_t image, out; /* the image's size, and how much of it is on flash */
+    volatile uint32_t got, written; /* bytes in (the Bluetooth task), bytes taken out of the ring (the update task) */
+    tinfl_decompressor *z; /* NULL: the image comes as it is */
+    uint8_t *dict;         /* the unpacker's last 32 KB of output */
+    tinfl_status zs;
     uint8_t sha[32];
     volatile bool receiving, gap, abort, busy; /* busy: from begin until restart or failure */
     int64_t last_data;
@@ -75,19 +83,26 @@ static void screen(int step, int pct) /* step 1: receiving, 2: installing */
 static void drop(void)
 {
     for (unsigned i = 0; i < PIECES; i++) free(ota.piece[i]), ota.piece[i] = NULL;
+    free(ota.z), ota.z = NULL;
+    free(ota.dict), ota.dict = NULL;
     if (ota.open) esp_ota_abort(ota.h), ota.open = false; /* the half-written slot is left as it is: nothing boots it */
     mbedtls_sha256_free(&ota.sum);
 }
 
-static bool reserve(void)
+static bool reserve(bool packed)
 {
-    for (unsigned i = 0; i < PIECES; i++)
-        if (!(ota.piece[i] = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM))) {
-            ESP_LOGW(TAG, "no room for the ring: %u bytes of PSRAM free", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-            drop();
-            return false;
-        }
-    return true;
+    bool ok = true;
+    for (unsigned i = 0; i < PIECES && ok; i++) ok = (ota.piece[i] = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM));
+    if (ok && packed) {
+        ota.z = heap_caps_malloc(sizeof *ota.z, MALLOC_CAP_SPIRAM);
+        ota.dict = heap_caps_malloc(TINFL_LZ_DICT_SIZE, MALLOC_CAP_SPIRAM);
+        ok = ota.z && ota.dict;
+    }
+    if (!ok) {
+        ESP_LOGW(TAG, "no room for the ring: %u bytes of PSRAM free", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        drop();
+    }
+    return ok;
 }
 
 static uint8_t *in_ring(uint32_t at) { at %= RING; return ota.piece[at / PIECE] + at % PIECE; }
@@ -114,16 +129,43 @@ static bool is_keypet(const uint8_t *b, uint32_t n)
     return d.magic_word == ESP_APP_DESC_MAGIC_WORD && !strncmp(d.project_name, "keypet", sizeof d.project_name);
 }
 
-static const char *write_some(void) /* what has come, onto flash: whole sectors, or the image's end. NULL: fine */
+static const char *put_image(const uint8_t *p, uint32_t k) /* the image's next bytes, onto flash. NULL: fine */
 {
-    for (int n = 0; n < SECTORS_A_TURN; n++) {
-        uint32_t at = ota.written, k = ota.got - at; /* a sector never straddles two pieces: PIECE is a whole number of them */
+    if (!ota.out && !is_keypet(p, k)) return "not-bib"; /* the description is at the start */
+    if (k > ota.image - ota.out) return "damaged";
+    mbedtls_sha256_update(&ota.sum, p, k);
+    if (esp_ota_write(ota.h, p, k) != ESP_OK) return "flash";
+    ota.out += k;
+    return NULL;
+}
+
+/* something to do: a sector in the ring, or the last of what comes, or unpacked bytes not yet taken */
+static bool pending(void)
+{
+    uint32_t k = ota.got - ota.written;
+    return k >= SECTOR || (k && ota.got == ota.size) || ota.zs == TINFL_STATUS_HAS_MORE_OUTPUT;
+}
+
+static const char *write_some(void) /* what has come, unpacked if it came packed, onto flash. NULL: fine */
+{
+    for (uint32_t from = ota.out; ota.out - from < SECTORS_A_TURN * SECTOR && pending();) {
+        uint32_t at = ota.written, k = ota.got - at;
         if (k > SECTOR) k = SECTOR;
-        if (!k || (k < SECTOR && at + k != ota.size)) return NULL;
+        if (k > PIECE - at % PIECE) k = PIECE - at % PIECE; /* unpacking leaves `at` anywhere: not past this piece */
         const uint8_t *p = in_ring(at);
-        if (!at && !is_keypet(p, k)) return "not-bib"; /* the description is at the start */
-        mbedtls_sha256_update(&ota.sum, p, k);
-        if (esp_ota_write(ota.h, p, k) != ESP_OK) return "flash";
+        const char *why = NULL;
+        if (!ota.z) {
+            why = put_image(p, k);
+        } else {
+            uint32_t d = ota.out % TINFL_LZ_DICT_SIZE;
+            size_t in = k, n = TINFL_LZ_DICT_SIZE - d;
+            ota.zs = tinfl_decompress(ota.z, p, &in, ota.dict, ota.dict + d, &n,
+                                      TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_HAS_MORE_INPUT);
+            if (ota.zs < TINFL_STATUS_DONE || (ota.zs == TINFL_STATUS_DONE && at + in != ota.size)) return "damaged";
+            if (n) why = put_image(ota.dict + d, n);
+            k = in;
+        }
+        if (why) return why;
         ota.written = at + k;
     }
     return NULL;
@@ -150,7 +192,7 @@ static void ota_task(void *arg)
     uint32_t acked = 0;
     int shown = -1;
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, ota.got - ota.written >= SECTOR ? 0 : pdMS_TO_TICKS(150)); /* more to write: no wait */
+        ulTaskNotifyTake(pdTRUE, pending() ? 0 : pdMS_TO_TICKS(150)); /* more to write: no wait */
         if (ota.abort) { finish_failed("stopped"); break; }
         const char *why = write_some();
         if (why) { finish_failed(why); break; }
@@ -161,7 +203,7 @@ static void ota_task(void *arg)
             say("@O ack %u", (unsigned)ackable), acked = ackable;
         int pct = (int)((uint64_t)got * 100 / ota.size);
         if (pct != shown) shown = pct, screen(1, pct);
-        if (ota.written == ota.size) {
+        if (ota.written == ota.size && ota.zs != TINFL_STATUS_HAS_MORE_OUTPUT) { /* short: the SHA-256 says so */
             ota.receiving = false;
             say("@O ack %u", (unsigned)got);
             why = install();
@@ -189,17 +231,18 @@ static bool hex32(const char *s, uint8_t *out)
 
 static void begin(const char *args)
 {
-    unsigned size;
+    unsigned size, packed = 0;
     char sha[72];
     if (ota.busy) { say("@O error busy"); return; }
-    if (sscanf(args, "%u %64s", &size, sha) != 2 || strlen(sha) != 64 || !hex32(sha, ota.sha)) { say("@O error bad-request"); return; }
+    if (sscanf(args, "%u %64s %u", &size, sha, &packed) < 2 || strlen(sha) != 64 || !hex32(sha, ota.sha)) { say("@O error bad-request"); return; }
     bool charging;
     int pct = shell_battery_level(&charging);
     if (!charging && pct >= 0 && pct < 30) { say("@O error battery"); return; }
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     if (size < 100000 || !slot || size > slot->size) { say("@O error too-big"); return; }
     mbedtls_sha256_init(&ota.sum); /* before anything that may drop() */
-    if (!reserve()) { say("@O error memory"); return; }
+    bool z = packed && packed < size;
+    if (!reserve(z)) { say("@O error memory"); return; }
     esp_err_t e = esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &ota.h); /* erases nothing yet: sector by sector */
     if (e != ESP_OK) {
         ESP_LOGW(TAG, "esp_ota_begin: %s", esp_err_to_name(e));
@@ -209,13 +252,16 @@ static void begin(const char *args)
     }
     ota.open = true, ota.slot = slot;
     mbedtls_sha256_starts(&ota.sum, 0);
-    ota.size = size, ota.got = ota.written = 0, ota.gap = ota.abort = false;
+    ota.image = size, ota.size = z ? packed : size;
+    ota.got = ota.written = ota.out = 0, ota.gap = ota.abort = false;
+    ota.zs = TINFL_STATUS_NEEDS_MORE_INPUT;
+    if (z) tinfl_init(ota.z);
     ota.last_data = esp_timer_get_time();
     ota.busy = ota.receiving = true;
     screen(1, 0);
     if (xTaskCreate(ota_task, "ota", 6144, NULL, 4, &ota.task) != pdPASS) { finish_failed("memory"); return; }
-    ESP_LOGI(TAG, "receiving %u bytes", size);
-    say("@O ready %d", ble_debug_mtu());
+    ESP_LOGI(TAG, "receiving %u bytes for an image of %u", (unsigned)ota.size, size);
+    say("@O ready %d%s", ble_debug_mtu(), z ? " z" : "");
     ble_update_pace(true);
 }
 

@@ -152,8 +152,9 @@ Bump `PROJECT_VER` / `app/pubspec.yaml`'s version before publishing, and write w
 (Russian; the app's update window and the panel show it).
 
 **Updates over Bluetooth** (`firmware/main/ota.c`, protocol at its top; characteristic `…000000000020/21`):
-the whole image into PSRAM, SHA-256 and a `keypet` description checked, then the spare slot; rollback is on
-(main.c marks a new version good after 15 s).
+the image goes through a ring in PSRAM into the spare slot as it comes, compressed (zlib, unpacked by the ROM's
+tinfl; a version that cannot gets it as it is), SHA-256 and a `keypet` description checked; rollback is on (main.c
+marks a new version good after 15 s).
 
 **Android music** (`BibMedia.kt`): the phone's active media session -> `track <dur> <pos> <0|1> title|artist`,
 `track none`, `mvol <0..100>` (debug.c `app_line` -> `phone_track`, `phone_volume`); Bib's buttons -> the session's controls,

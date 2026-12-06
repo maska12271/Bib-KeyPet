@@ -3,20 +3,26 @@ package com.maska12271.bib
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
 
 /**
  * A firmware update for Bib over the link (firmware/main/ota.c): the picked file is checked to be Bib's, announced with
  * its size and SHA-256, then sent as [offset][bytes] packets on the update characteristic, never more than a window
- * ahead of what Bib has said it has. Bib checks it all, writes it and restarts.
+ * ahead of what Bib has said it has. A Bib that can unpack (its "ready" ends in "z") gets it compressed. Bib checks it
+ * all, writes it and restarts.
  */
 object BibUpdate {
     private const val WINDOW = 24 * 1024
     private val main = Handler(Looper.getMainLooper())
 
     private var data: ByteArray? = null
+    private var packed: ByteArray? = null // the same, as a zlib stream
+    private var wire: ByteArray? = null // what is being sent: one of the two
     private var fileVersion: String? = null
     @Volatile var stage = "none" // none | picked | starting | sending | installing | done | error
         private set
@@ -69,14 +75,23 @@ object BibUpdate {
         if (BibReleases.appUpdating()) { set("error", "Сначала дождись обновления приложения"); return }
         if (BibLink.state != "on") { set("error", "Брелок не на связи"); return }
         if (!BibLink.canUpdate()) { set("error", "Этот Биб пока обновляется только по кабелю"); return }
-        synchronized(this) { sent = 0; acked = 0; percent = 0; installed = 0 }
+        val z = pack(d)
+        synchronized(this) { packed = z; wire = d; sent = 0; acked = 0; percent = 0; installed = 0 }
         heard = SystemClock.elapsedRealtime()
         val sha = MessageDigest.getInstance("SHA-256").digest(d).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         set("starting", "")
         BibLink.fast(true)
-        BibLink.send("ota begin ${d.size} $sha")
+        BibLink.send("ota begin ${d.size} $sha ${z.size}")
         main.removeCallbacks(watch)
         main.postDelayed(watch, 1000)
+    }
+
+    private fun pack(d: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(d.size)
+        val deflater = Deflater()
+        DeflaterOutputStream(out, deflater).use { it.write(d) }
+        deflater.end()
+        return out.toByteArray()
     }
 
     fun cancel() {
@@ -124,7 +139,11 @@ object BibUpdate {
         heard = SystemClock.elapsedRealtime()
         val n = p.getOrNull(2)?.toIntOrNull() ?: 0
         when (p[1]) {
-            "ready" -> { set("sending", ""); BibLink.kick() }
+            "ready" -> {
+                synchronized(this) { wire = if (p.getOrNull(3) == "z") packed else data }
+                set("sending", "")
+                BibLink.kick()
+            }
             "ack" -> { synchronized(this) { if (n > acked) acked = n }; report(n); BibLink.kick() }
             "resend" -> { synchronized(this) { sent = n; acked = n }; BibLink.kick() }
             "flash" -> { percent = 100; installed = n; set("installing", "") }
@@ -141,7 +160,7 @@ object BibUpdate {
     }
 
     private fun report(got: Int) {
-        val size = data?.size ?: return
+        val size = wire?.size ?: return
         val pct = (got.toLong() * 100 / size).toInt()
         if (stage == "sending" && pct != percent) { percent = pct; main.post { onChange?.invoke() } }
     }
@@ -149,7 +168,7 @@ object BibUpdate {
     /** The next packet to send, at most `max` bytes with its offset; null: nothing now (window full or not sending). */
     @Synchronized
     fun nextPacket(max: Int): ByteArray? {
-        val d = data ?: return null
+        val d = wire ?: return null
         if (stage != "sending" || sent >= d.size || sent - acked >= WINDOW) return null
         val k = minOf(max - 4, d.size - sent)
         val out = ByteBuffer.allocate(4 + k).order(ByteOrder.LITTLE_ENDIAN).putInt(sent).put(d, sent, k).array()

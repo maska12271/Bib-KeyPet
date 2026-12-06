@@ -903,7 +903,8 @@ listShow();
 
 /* ---------- the update over Bluetooth (firmware/main/ota.c): the app part of the panel's firmware ----------
    Announced with its size and SHA-256, then [offset LE32][bytes] packets, never more than a window ahead of what Bib
-   has acknowledged; Bib checks it all, writes the spare slot and restarts (the old version stays if anything fails). */
+   has acknowledged; Bib checks it all, writes the spare slot and restarts (the old version stays if anything fails).
+   A Bib that can unpack (its "ready" ends in "z") gets it compressed, if the browser can compress. */
 const WINDOW = 24 * 1024;
 let ota = null, otaDone = false, appBin;
 function describe(b) { /* the version of a Bib app image (esp_app_desc_t at 32), or null */
@@ -911,6 +912,8 @@ function describe(b) { /* the version of a Bib app image (esp_app_desc_t at 32),
   const str = (at, n) => new TextDecoder().decode(b.subarray(at, at + n)).split('\0')[0];
   return str(80, 32) === 'keypet' ? str(48, 32) : null;
 }
+const pack = async d => window.CompressionStream ? /* a zlib stream, or null: an older browser */
+  new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()) : null;
 function app() {
   if (appBin === undefined) appBin = (fw ? fw.parts.map(p => Uint8Array.from(atob(p.data), c => c.charCodeAt(0))) : []).find(describe) || null;
   return appBin;
@@ -986,12 +989,13 @@ $('ota').onclick = async () => {
   if (!data || !ble || !otaChr || ota) return;
   stayAwake(true); /* at once: some browsers give it only straight after a tap */
   const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
-  ota = {data, sent: 0, acked: 0, size: 20, stage: 'starting', heard: Date.now(), fails: 0};
+  const z = await pack(data);
+  ota = {data, z, sent: 0, acked: 0, size: 20, stage: 'starting', heard: Date.now(), fails: 0};
   ota.timer = setInterval(otaWatch, 1000);
   $('ota').disabled = true;
   otaDone = false;
   otaShow('Связываюсь с брелоком…', 0);
-  await send(`ota begin ${data.length} ${sha}`);
+  await send(`ota begin ${data.length} ${sha}${z ? ' ' + z.length : ''}`);
 };
 function otaLine(p) {
   if (!ota || p[1] === 'info') return;
@@ -999,6 +1003,7 @@ function otaLine(p) {
   const n = +p[2] || 0;
   if (p[1] === 'ready') {
     ota.stage = 'sending';
+    if (p[3] === 'z') ota.data = ota.z;
     ota.size = Math.min((n || 23) - 3, 512) - 4;
     otaShow('Передаю обновление на брелок, это может занять несколько минут. Держи брелок рядом, не блокируй телефон и не уходи со страницы.', 0);
     otaPump();
