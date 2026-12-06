@@ -194,6 +194,16 @@ markers 'k'; the host does the sums: `friend_on_crypto`, the Bluetooth stack's t
 fakephone.c), keep 10 bytes of secret
 and tell the phone as `far` in `@C` (`@A friend` when it changes). A friendship from before keeps the code typed in then. The iPhone side works only while the panel is open. bibsim events `y0|1|2`.
 
+**Alarms** (`ui/alarm.c`, `BibAlarm.kt`): up to 8 kept on Bib (NVS `alm`), edited on Bib (the «Будильник» page: a tap
+edits one, its switch switches it) or in the app (the whole set: `alarm begin`, `alarm add <on> <hhmm> <days> <vol> <tune>
+<how> <level> <ramp> <limit> [name]`, `alarm end`; `alarm list` -> `@M …` lines and `@M end`; `alarm test <tune> <vol>`;
+`@A alarm` when changed on Bib). One rings on `lv_layer_top` over everything (`shell_alarm`: lit, the lock hidden, Bib
+covered), louder than night and volume (`voice_alarm`, `voice_tune`: «Биб» in his voice, then 5 real alarm sounds from struck resonators and beeps; `voice_test` writes them to a WAV), until switched off its way (button: top off,
+bottom 5 min more ×3; maze; sums); louder each minute, gives up after its limit; the bottom key held 10 s stops any. It
+rings only by a real clock (`alarm_clock()`: none after a power loss until the phone sets it; the zone is NVS `tz`).
+bibsim `!<hhmm>,<how>[,<level>,<limit>,<days>,<name>]` (`!+…` adds one; Windows turns a Cyrillic name into «?»), `!n<how>…` rings now, status `alarm=… alarms=<on>/<all>`
+(`alarm=edit`: the editor is open).
+
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,
 then the hours), a flick sideways the next town; LVGL keeps a drag down at the top for the page, so weather.c

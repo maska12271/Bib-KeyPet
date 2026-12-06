@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -78,6 +79,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
   final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список»: [{name, items}], also ticked on Bib
+  final alarms = ValueNotifier<List<Map<String, dynamic>>>([]); // «Будильник»: Bib's set, also switched on Bib
   final bib = ValueNotifier<Map<String, dynamic>?>(null); // Bib's own settings, null while it has not said
   String? offeredApp; // versions already offered in a window since the app was opened
   String? offeredBib;
@@ -137,6 +139,9 @@ class _HomePageState extends State<HomePage> {
         _offerLater();
       case 'list':
         todo.value = _lists(m['lists']);
+        setState(() {});
+      case 'alarms':
+        alarms.value = _alarmList(m['alarms']);
         setState(() {});
       case 'releases':
         setState(() => rel = m);
@@ -971,6 +976,74 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _alarmsSave(List<Map<String, dynamic>> list) async {
+    setState(() => alarms.value = list); // at once; Bib's answer follows
+    final r = await _call('alarmsSave', {'alarms': list});
+    if (r is List) setState(() => alarms.value = _alarmList(r));
+  }
+
+  Widget _alarmCard() {
+    final list = alarms.value;
+    final next = _nextRing(list);
+    void edit(int i) => _push(_AlarmPage(call: _call, alarms: alarms, index: i, linked: _linked));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
+      decoration: BoxDecoration(
+        color: P.card,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: P.line),
+        gradient: P.dark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF18181C), Color(0xFF141416)]) : null,
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Будильники', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+              const SizedBox(height: 2),
+              Text(
+                  next != null
+                      ? 'Следующий ${_inText(next)}'
+                      : list.isEmpty
+                          ? 'Биб разбудит и просто так не отстанет'
+                          : 'Все выключены',
+                  style: TextStyle(fontSize: 13, color: P.sub)),
+            ]),
+          ),
+          if (list.length < _alarmMax) TextButton(onPressed: () => edit(-1), child: const Text('Добавить')),
+        ]),
+        const SizedBox(height: 6),
+        for (final (i, a) in list.indexed)
+          InkWell(
+            onTap: () => edit(i),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 60),
+              padding: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: P.line))),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_hm(a),
+                        style: TextStyle(
+                            fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: a['on'] == true ? P.text : P.faint)),
+                    Text(
+                        [
+                          if ((a['name'] as String? ?? '').isNotEmpty) a['name'] as String,
+                          _daysText(a['days'] as int),
+                          _howShort[a['how'] as int],
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: P.sub)),
+                  ]),
+                ),
+                Switch(value: a['on'] == true, onChanged: (v) => _alarmsSave([for (final (k, b) in list.indexed) k == i ? {...b, 'on': v} : b])),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+
   Future<void> _push(Widget page) async {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
     final s = await _call('status');
@@ -1158,7 +1231,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
               ),
-            if (name != null) ...[_weatherCard(), const SizedBox(height: 14), _listCard()],
+            if (name != null) ...[_weatherCard(), const SizedBox(height: 14), _alarmCard(), const SizedBox(height: 14), _listCard()],
           ]),
         ),
       ),
@@ -1689,6 +1762,343 @@ class _ListPageState extends State<_ListPage> {
           );
         },
       );
+}
+
+/// One of a few, as equal tiles in rows of [cols]: the chosen one only changes colour, so nothing moves.
+class _Pick extends StatelessWidget {
+  const _Pick({required this.labels, required this.value, required this.onPick, this.cols = 2, this.notes});
+  final List<String> labels;
+  final int value; // -1: none of them
+  final void Function(int) onPick;
+  final int cols;
+  final List<String>? notes; // a line under each label
+
+  Widget _tile(int i) {
+    final on = i == value;
+    return Material(
+      color: on ? P.accentSoft : P.chip,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => onPick(i),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 46),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          alignment: notes == null ? Alignment.center : Alignment.centerLeft,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(labels[i],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: on ? P.accentText : P.text)),
+            if (notes != null) ...[
+              const SizedBox(height: 2),
+              Text(notes![i], style: TextStyle(fontSize: 13, height: 1.3, color: on ? P.accentText : P.sub)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        for (var r = 0; r < labels.length; r += cols)
+          Padding(
+            padding: EdgeInsets.only(top: r == 0 ? 0 : 8),
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (var c = 0; c < cols; c++) ...[
+                  if (c > 0) const SizedBox(width: 8),
+                  Expanded(child: r + c < labels.length ? _tile(r + c) : const SizedBox()),
+                ],
+              ]),
+            ),
+          ),
+      ]);
+}
+
+/// «Будильник» (ui/alarm.h): [{on, hour, min, days, vol, tune, how, level, ramp, limit, name}], the set Bib keeps.
+List<Map<String, dynamic>> _alarmList(dynamic r) => [if (r is List) for (final a in r) Map<String, dynamic>.from(a as Map)];
+
+const _alarmMax = 8;
+const _tunes = ['Биб', 'Звонок', 'Пик-пик', 'Телефон', 'Маримба', 'Тревога'];
+const _days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const _howShort = ['кнопкой', 'лабиринт', 'примеры'];
+
+String _hm(Map a) => '${a['hour'].toString().padLeft(2, '0')}:${a['min'].toString().padLeft(2, '0')}';
+
+String _daysText(int days) => switch (days) {
+      0 => 'один раз',
+      0x7F => 'каждый день',
+      0x1F => 'по будням',
+      0x60 => 'по выходным',
+      _ => [for (var i = 0; i < 7; i++) if ((days >> i) & 1 == 1) _days[i].toLowerCase()].join(', '),
+    };
+
+/// When the first of these rings next (days: bit 0 Monday; 0 once, the next time that clock time comes).
+DateTime? _nextRing(List<Map<String, dynamic>> all) {
+  final now = DateTime.now();
+  DateTime? best;
+  for (final a in all) {
+    if (a['on'] != true) continue;
+    final days = a['days'] as int;
+    for (var k = 0; k < 8; k++) {
+      final d = DateTime(now.year, now.month, now.day + k, a['hour'] as int, a['min'] as int);
+      if (!d.isAfter(now) || (days != 0 && (days >> (d.weekday - 1)) & 1 == 0)) continue;
+      if (best == null || d.isBefore(best)) best = d;
+      break;
+    }
+  }
+  return best;
+}
+
+String _inText(DateTime t) {
+  final m = (t.difference(DateTime.now()).inSeconds + 59) ~/ 60;
+  return m >= 60 ? 'через ${m ~/ 60} ч ${m % 60} мин' : 'через $m мин';
+}
+
+/// One alarm: the time, the days, the tune and how loud, how it is switched off. The whole set goes to Bib on «Сохранить».
+class _AlarmPage extends StatefulWidget {
+  const _AlarmPage({required this.call, required this.alarms, required this.index, required this.linked});
+  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
+  final ValueNotifier<List<Map<String, dynamic>>> alarms;
+  final int index; // -1: a new one
+  final bool linked;
+
+  @override
+  State<_AlarmPage> createState() => _AlarmPageState();
+}
+
+class _AlarmPageState extends State<_AlarmPage> {
+  late final Map<String, dynamic> a, was;
+  late final TextEditingController name;
+
+  bool get _old => widget.index >= 0 && widget.index < widget.alarms.value.length;
+
+  @override
+  void initState() {
+    super.initState();
+    a = _old
+        ? Map<String, dynamic>.from(widget.alarms.value[widget.index])
+        : {'on': true, 'hour': 7, 'min': 0, 'days': 0x1F, 'vol': 3, 'tune': 0, 'how': 0, 'level': 1, 'ramp': true, 'limit': 10, 'name': ''};
+    was = Map<String, dynamic>.from(a);
+    name = TextEditingController(text: a['name'] as String? ?? '');
+  }
+
+  bool get _edited => !mapEquals(a, was) || name.text.trim() != (was['name'] as String? ?? '').trim();
+
+  /// Going back with changes not saved: save them, or leave them.
+  Future<void> _leaving() async {
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Изменения не сохранены'),
+        content: const Text('Сохранить будильник?'),
+        actions: [
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Не сохранять', maxLines: 1))),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Сохранить', maxLines: 1))),
+          ]),
+        ],
+      ),
+    );
+    if (!mounted || save == null) return;
+    if (save) {
+      await _save();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _store(List<Map<String, dynamic>> list) async {
+    widget.alarms.value = list;
+    final r = await widget.call('alarmsSave', {'alarms': list});
+    if (r is List) widget.alarms.value = _alarmList(r);
+  }
+
+  Future<void> _save() async {
+    final list = [...widget.alarms.value];
+    final one = {...a, 'on': true, 'name': name.text.trim()};
+    if (_old) {
+      list[widget.index] = one;
+    } else {
+      list.add(one);
+    }
+    await _store(list);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _delete() async {
+    await _store([for (final (i, b) in widget.alarms.value.indexed) if (i != widget.index) b]);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _time() async {
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: a['hour'] as int, minute: a['min'] as int),
+      initialEntryMode: TimePickerEntryMode.dialOnly,
+      builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (t != null) setState(() => a..['hour'] = t.hour..['min'] = t.minute);
+  }
+
+  Widget _box(List<Widget> children) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children));
+
+  @override
+  Widget build(BuildContext context) {
+    final days = a['days'] as int, how = a['how'] as int, level = a['level'] as int;
+    final next = _nextRing([{...a, 'on': true}]);
+    const howNote = [
+      'Верхняя кнопка выключает, нижняя откладывает на 5 минут, не больше трёх раз',
+      'Наклоняй Биба, пока шарик не докатится до точки. Кнопки не помогут',
+      'Верный ответ из четырёх. Ошибка — новый пример, и счёт сначала',
+    ];
+    const shortcuts = [('Один раз', 0), ('Будни', 0x1F), ('Выходные', 0x60), ('Каждый день', 0x7F)];
+    final levelNote = how == 1
+        ? ['Лабиринт 5 × 5', 'Лабиринт 7 × 7', 'Лабиринт 9 × 9'][level]
+        : ['Сложение, один пример', 'Умножение, два подряд', 'Умножение и сложение, три подряд'][level];
+    return PopScope(
+      canPop: !_edited,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _leaving();
+      },
+      child: Scaffold(
+        appBar: AppBar(leading: const _Back(), title: Text(_old ? 'Будильник' : 'Новый будильник'), actions: [
+          if (_old) IconButton(tooltip: 'Удалить', icon: const Ico('trash'), onPressed: _delete),
+        ]),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 28), children: [
+          TextField(
+            controller: name,
+            maxLength: 20,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text),
+            decoration: InputDecoration(
+              hintText: 'Название будильника',
+              counterText: '',
+              prefixIcon: Padding(padding: const EdgeInsets.all(12), child: Ico('edit', size: 20, color: P.sub)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: InkWell(
+              onTap: _time,
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                child: Text(_hm(a), style: TextStyle(fontSize: 72, fontWeight: FontWeight.w600, letterSpacing: -2, color: P.text)),
+              ),
+            ),
+          ),
+          if (next != null) Center(child: Text('Зазвонит ${_inText(next)}', style: TextStyle(fontSize: 14, color: P.sub))),
+          const SizedBox(height: 20),
+          _Group('Дни', [
+            _box([
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                for (var i = 0; i < 7; i++)
+                  Material(
+                    color: (days >> i) & 1 == 1 ? P.accentSoft : P.chip,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => setState(() => a['days'] = days ^ (1 << i)),
+                      child: SizedBox.square(
+                        dimension: 40,
+                        child: Center(
+                            child: Text(_days[i],
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: (days >> i) & 1 == 1 ? P.accentText : P.sub))),
+                      ),
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              _Pick(
+                  labels: [for (final (l, _) in shortcuts) l],
+                  value: shortcuts.indexWhere((x) => x.$2 == days),
+                  onPick: (i) => setState(() => a['days'] = shortcuts[i].$2)),
+            ]),
+          ]),
+          _Group('Мелодия', [
+            _box([
+              _Pick(labels: _tunes, value: a['tune'] as int, onPick: (i) => setState(() => a['tune'] = i)),
+              const SizedBox(height: 6),
+              Row(children: [
+                Ico('volume', size: 22, color: P.sub),
+                Expanded(
+                  child: Slider(
+                      value: (a['vol'] as int).toDouble(),
+                      min: 1,
+                      max: 5,
+                      divisions: 4,
+                      onChanged: (v) => setState(() => a['vol'] = v.round())),
+                ),
+                IconButton(
+                  tooltip: 'Послушать на Бибе',
+                  icon: Ico('play', color: widget.linked ? P.text : P.faint),
+                  onPressed: widget.linked ? () => widget.call('alarmTest', {'tune': a['tune'], 'vol': a['vol']}) : null,
+                ),
+              ]),
+              Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Плавно', style: TextStyle(fontSize: 16, color: P.text)),
+                    Text('Тихо в начале, в полную силу за 30 секунд', style: TextStyle(fontSize: 13, color: P.sub)),
+                  ]),
+                ),
+                Switch(value: a['ramp'] == true, onChanged: (v) => setState(() => a['ramp'] = v)),
+              ]),
+            ]),
+          ]),
+          _Group('Как выключить', [
+            _box([
+              _Pick(
+                  labels: const ['Кнопкой', 'Лабиринт', 'Примеры'],
+                  notes: howNote,
+                  cols: 1,
+                  value: how,
+                  onPick: (i) => setState(() => a['how'] = i)),
+              if (how != 0) ...[
+                const SizedBox(height: 14),
+                _Pick(labels: const ['Легко', 'Средне', 'Сложно'], cols: 3, value: level, onPick: (i) => setState(() => a['level'] = i)),
+                const SizedBox(height: 6),
+                Text(levelNote, style: TextStyle(fontSize: 13, color: P.sub)),
+              ],
+              const SizedBox(height: 14),
+              Text('Сдастся через ${a['limit']} мин', style: TextStyle(fontSize: 16, color: P.text)),
+              Slider(
+                  value: (a['limit'] as int).toDouble(),
+                  min: 1,
+                  max: 30,
+                  divisions: 29,
+                  onChanged: (v) => setState(() => a['limit'] = v.round())),
+              Text('Пока не выключишь, звенит всё громче. Нижняя кнопка, зажатая 10 секунд, выключает любой будильник.',
+                  style: TextStyle(fontSize: 12, height: 1.35, color: P.faint)),
+            ]),
+          ]),
+          FilledButton(onPressed: _save, child: const Text('Сохранить')),
+          if (!widget.linked)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('Биб сейчас не на связи: будильник уйдёт к нему, как только он появится.',
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: P.sub)),
+            ),
+        ]),
+      ),
+    );
+  }
 }
 
 class _NameDialog extends StatefulWidget {
@@ -2360,8 +2770,23 @@ class _IcoPainter extends CustomPainter {
         arc(6.4, -pi * 0.25, pi * 0.5);
         arc(10.5, pi * 0.75, pi * 0.5);
         arc(10.5, -pi * 0.25, pi * 0.5);
+      case 'volume':
+        c.drawPath(
+            Path()
+              ..moveTo(3.5, 9.5)
+              ..lineTo(7.5, 9.5)
+              ..lineTo(12, 5.5)
+              ..lineTo(12, 18.5)
+              ..lineTo(7.5, 14.5)
+              ..lineTo(3.5, 14.5)
+              ..close(),
+            f);
+        arc(4, -pi * 0.25, pi * 0.5);
+        arc(7.5, -pi * 0.28, pi * 0.56);
       case 'stop':
         c.drawRRect(RRect.fromLTRBR(7, 7, 17, 17, const Radius.circular(2.5)), f);
+      case 'play':
+        c.drawPath(Path()..moveTo(8, 5.5)..lineTo(18.5, 12)..lineTo(8, 18.5)..close(), f);
       case 'search':
         ring(11, 11, 6.5);
         line(16, 16, 20, 20);

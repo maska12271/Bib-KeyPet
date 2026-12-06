@@ -1,5 +1,5 @@
 /* Voice checks: every sound is audible, ends, and sits where it should in pitch. With a path, also writes
-   all of them in a row to a WAV to listen to. Run by sim/check.py. */
+   all of them in a row to a WAV to listen to (a second path: the alarms' tunes). Run by sim/check.py. */
 #include "voice.h"
 #include <math.h>
 #include <stdio.h>
@@ -46,6 +46,25 @@ int main(int argc, char **argv)
     }
     CHECK(pitch[VOICE_HAPPY] > pitch[VOICE_SAD] * 1.4f, "happy should sit well above sad");
     CHECK(pitch[VOICE_GROWL] < pitch[VOICE_HAPPY] * 0.7f, "a growl is low");
+    /* the alarms' tunes, at a middle volume: each audible, each round ending; two rounds of each to listen to */
+    static int16_t tunes[RATE * 60];
+    int tn = 0;
+    voice_alarm(1.3f);
+    for (int t = 0; t < VOICE_TUNES; t++) {
+        for (int round = 0; round < 2; round++) {
+            voice_tune(t);
+            int n = 0;
+            while (voice_busy() && n < RATE * 5) voice_render(tunes + tn + n, 160), n += 160;
+            double e = 0;
+            for (int i = 0; i < n; i++) e += (double)tunes[tn + i] * tunes[tn + i];
+            if (!round) printf("tune %d  %5.2f s  rms %5.0f\n", t, n / (float)RATE, sqrt(e / n));
+            CHECK(sqrt(e / n) > 1500, "tune %d is too quiet", t);
+            CHECK(n < RATE * 4, "tune %d does not end", t);
+            tn += n;
+        }
+        memset(tunes + tn, 0, RATE * 2), tn += RATE; /* a second between tunes */
+    }
+    voice_alarm(-1);
     /* to be found: quiet at first, much louder after a while, even with the volume at 0 */
     voice_set_volume(0);
     voice_shout(true);
@@ -70,8 +89,9 @@ int main(int argc, char **argv)
     for (int i = 0; i < 20; i++) any |= voice_render(quiet, 1600);
     CHECK(!any, "mute is silent");
 
-    if (argc > 1) { /* 16-bit mono WAV */
-        FILE *f = fopen(argv[1], "wb");
+    for (int a = 1; a < argc && a < 3; a++) { /* 16-bit mono WAVs: Bib's sounds, then the alarms' tunes */
+        if (a == 2) memcpy(pcm, tunes, (size_t)tn * 2), total = tn;
+        FILE *f = fopen(argv[a], "wb");
         uint32_t data = (uint32_t)total * 2, riff = 36 + data, fmt = 16, rate = RATE, bps = RATE * 2;
         uint16_t pcmfmt = 1, ch = 1, align = 2, bits = 16;
         fwrite("RIFF", 1, 4, f), fwrite(&riff, 4, 1, f), fwrite("WAVEfmt ", 1, 8, f), fwrite(&fmt, 4, 1, f);

@@ -129,3 +129,22 @@ bool maze_done(const maze_t *m)
     float g = (m->n - 0.5f) * m->c, dx = m->x - g, dy = m->y - g;
     return dx * dx + dy * dy < m->c * m->c * 0.1f;
 }
+
+static float cover(float a0, float a1, int p) { return fmaxf(0, fminf(a1, p + 1.0f) - fmaxf(a0, (float)p)); } /* of pixel p */
+
+void maze_paint(const maze_t *m, uint8_t *px, int stride, int size, float at)
+{
+    static float r[MAZE_MAX * MAZE_MAX * 2 + MAZE_MAX * 2][4];
+    for (int y = 0; y < size; y++) memset(px + y * stride, 0, (size_t)size);
+    int n = maze_rects(m, r, sizeof r / sizeof r[0]);
+    for (int k = 0; k < n; k++) {
+        float x0 = r[k][0] + at, y0 = r[k][1] + at, x1 = r[k][2] + at, y1 = r[k][3] + at;
+        for (int y = (int)fmaxf(0, floorf(y0)); y < (int)fminf((float)size, ceilf(y1)); y++) {
+            float cy = cover(y0, y1, y);
+            for (int x = (int)fmaxf(0, floorf(x0)); x < (int)fminf((float)size, ceilf(x1)); x++) {
+                int a = px[y * stride + x] + (int)(255 * cy * cover(x0, x1, x) + 0.5f);
+                px[y * stride + x] = (uint8_t)(a > 255 ? 255 : a);
+            }
+        }
+    }
+}

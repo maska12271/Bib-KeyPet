@@ -23,3 +23,5 @@ bool maze_done(const maze_t *m); /* the ball has reached the bottom right cell *
 bool maze_wall(const maze_t *m, int i, int j, int side);
 /* The walls as rectangles (x0, y0, x1, y1) for drawing; returns how many were written, at most max. */
 int maze_rects(const maze_t *m, float (*rects)[4], int max);
+/* The walls into an A8 image of size*size bytes (cleared first), antialiased, the maze's corner at (at, at) */
+void maze_paint(const maze_t *m, uint8_t *px, int stride, int size, float at);

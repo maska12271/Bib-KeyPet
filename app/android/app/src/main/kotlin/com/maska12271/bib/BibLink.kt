@@ -296,6 +296,7 @@ object BibLink {
     private fun line(l: String) {
         if (l.startsWith("@V ")) { app?.let { BibVoice.onLine(it, l) }; return } // «Спросить»: a recording
         if (l.startsWith("@B ")) { main.post { logLine(l) }; return }
+        if (l.startsWith("@M ")) { app?.let { BibAlarm.onLine(it, l) }; return } // the alarms, as Bib keeps them
         if (l.startsWith("@S ")) {
             BibFar.tick()
             app?.let { BibWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
@@ -341,6 +342,7 @@ object BibLink {
             "privacy" -> p.getOrNull(2)?.toIntOrNull()?.let { privacyIs(it); send("config") }
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { BibList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> BibList.send(ctx) // its ticks are in: now the list
+            "alarm" -> send("alarm list") // switched or edited on Bib
             "find_phone" -> { BibRing.start(ctx); send("findack") }
             "find_stop" -> BibRing.stop(ctx, false)
             "found" -> main.post { findOver.run() } // switched off on Bib
@@ -506,5 +508,6 @@ object BibLink {
         main.postDelayed({ BibNotifications.sendAll() }, 500)
         BibMedia.sendNow() // what plays, for Bib's music screen
         send("list ticks") // what was ticked on Bib meanwhile; then the list goes to him
+        app?.let { BibAlarm.connected(it) }
     }
 }

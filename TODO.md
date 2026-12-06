@@ -69,7 +69,7 @@ Phone and app
 
 Bib
 - [ ] Weather affects his mood, or he greets you with the forecast in the morning (S–M)
-- [ ] Alarm clock with a wake-up face (M)
+- [ ] Alarm clock with a wake-up face: see «Alarm clock» under Planned
 - [ ] Daily step goal: he asks for a walk and is happy when it is reached; can be switched off (S–M)
 
 Games
@@ -160,6 +160,62 @@ Boba and Biba
   lists; one app settings page; the manual; light, dark or as the system. Left: the language choice (above), and the
   design's font (Onest) is not bundled yet: the app uses the phone's own.
 
+- [ ] **Smaller updates over Bluetooth** (M–L). Measured 2026-12-05: the 1.6 MB image deflates to 947 KB (59 %); a bsdiff
+  patch from 1.20.1 to 1.21.0 (that day's real changes) is 56 KB (3.5 %): at 1.20.1's 11 KB/s about 5 s instead of 2 min 25 s
+  Order (decided 2026-12-05): 1, then 2, then 3 on top of it. If one update after step 1 already takes under a minute, leave 3
+  for later and build an app instead
+  1. Measure first what the 1.21.0 link settings gave (15–20 ms, 2M, MTU 247, no face drawing): Boba on USB for his log
+     and the phone at the same time. If the link is fast already, steps 2 and 3 matter less
+  2. Compressed image: `tools/publish.py` deflates it; `ota begin` gets the packed size, the raw size and the SHA of the
+     raw image; `ota.c` inflates as it comes (the zlib already in the project, `espressif__zlib`) and writes sectors
+     as now; the SHA and the `keypet` check stay on the raw image. About 41 % fewer bytes always. An older firmware
+     cannot unpack: Bib says so in `@C` and the app/panel send it the whole image once
+  3. Delta: `publish.py` keeps every published image (`backup/images/<ver>.bin`, out of git) and makes patches from the
+     last few versions to the new one (bsdiff, its three streams repacked with zlib so Bib needs no bzip2), in
+     `docs/firmware/`. `ota.c` applies a patch reading its own running slot (`esp_partition_read`) and writing the
+     spare one, no RAM for the old image. The app asks Bib which image it runs (the SHA the app shows already,
+     «1.20.1 · 96c2f1d5») and takes the patch with that base, else the whole (packed) image. The result is checked
+     against the new image's SHA, so a wrong base can never install. The panel only picks the file and sends it
+  - Small changes shrink 90–97 %; a big one (an LVGL or SDK upgrade, the fonts) makes a patch near full size: then the
+    packed image is sent. Builds are not reproducible, so a base must be the exact binary that was published
+- [ ] **Alarm clock** (L; design talked through 2026-12-05, to be confirmed before any code). Bib's app «Будильник» and a
+  new «Будильники» card in the Android app, above the lists
+  - An alarm: on/off, time, days (every day, weekdays, weekend, chosen weekdays, or once), volume (5 steps), a tune (6, made
+    like Bib's voice: no samples), how it is switched off, a name. Up to 8, kept in NVS `alm`. Local time, so a trip's
+    time zone moves it. A missed one (Bib was off at that time) is shown, not rung later than 5 min after
+  - The ring ignores night mode and Bib's own volume (night is exactly when it matters), wakes the screen (at least 60 %
+    bright), breaks the pocket lock, and lies over every page like the update notice. It comes in softly and rises if
+    asked («плавно», 30 s). New `voice_alarm(tune, vol, ramp)` next to `voice_shout`
+  - Ways to switch it off, one per alarm. First version (decided 2026-12-05): the button (top = off, bottom = 5 min more,
+    three times at most), the maze (tilt the ball out, a new maze each time: `maze.c`; 5/7/9 cells) and a sum (four
+    answers, near misses among them; easy a+b, medium a×b, hard a×b+c; a wrong one brings a new sum, and 1/2/3 right in a
+    row are needed). Later: shake N times (20/40/70), walk N steps (15/30/60, Bib carried off the table: `imu.c`)
+  - Not solved: the tune goes on and gets louder (a step every minute), a new maze after a miss. After the limit (10 min by
+    default, 5–30) he gives up and sulks; a hold of both buttons for 5 s is the emergency stop. After a win an optional
+    check-back: no 15 steps in 5 min and it rings again
+  - Bib: a new `overslept` aftertaste in the mood tree (grumpy when it took long or was snoozed), a yawn and wide eyes
+    when it starts; the settings panel shows the next alarm
+  - Wire: `alarm begin`, `alarm set <id> <on> <hhmm> <days> <vol> <tune> <how> <level> <ramp> <name>`, `alarm end`;
+    `alarm test <tune> <vol>` (the app's play button, the user's own tap); in `@C` and `@A alarm` when changed on Bib; later
+    `@A alarm_done <id> <how> <secs>` for a «за сколько встал» history. The same wire in the web panel (later)
+  - Android app: a card with the next alarm («завтра 07:30, через 8 ч 20 мин») and a row per alarm (time, days, how, a
+    switch); a page to edit one; an evening notice when an alarm is set and Bib is under 30 %
+  - Risks: Bib has no real alarm backup. After a restart his clock is 1970 until the phone connects, so the board's RTC
+    (on the I2C bus, not read yet) should be read at boot and set on every sync; the alarms say «время не получено» until
+    then. Powered off or dead = no alarm: say so in the app
+  - Phases: 0 read the board's RTC (the clock survives a restart); 1 the alarms, the app card and page, tunes, the
+    button, the maze and the sum, louder while unsolved, the limit and the emergency stop (L); 2 shake, steps, the
+    check-back (M); 3 the panel, the history, the evening notice (S–M)
+  - Built 2026-12-05 (phases 0 and 1, not yet on the board): there is no RTC chip (I2C: only the codec, PMU, mics,
+    touch, IMU), so the clock survives a soft restart through IDF's RTC registers and the time zone is kept in NVS `tz`;
+    after a power loss nothing rings until the phone sets the time (`alarm_clock()`). `ui/alarm.c`, the wire as
+    `alarm begin|add|end|list|test|now` (`add` in place of `set <id>`: the set is sent whole, in order), `@M` lines back.
+    The emergency stop is the bottom button held 10 s (the top one is the PMU's and tells no release). Still open from
+    this entry: `overslept` in the mood tree, the next alarm on the settings panel, `@C`, the yawn
+  - Changed after the first try on Boba (2026-12-06, firmware 1.22.0, app 1.18.0): the tunes are now «Биб» plus five real
+    alarm sounds (struck resonators and beeps in `voice.c`, no samples); Bib's list shows the week's days (lit ones) and a
+    small icon of the way, a tap on a row edits, a tap on its switch toggles; the name is in the editor and beside the clock
+    while it rings; the app's choices are equal tiles (no checkmarks) with the name field on top and an «unsaved changes» ask
 - [ ] **More settings** (pick)
   - Bib's reactions: shake, blow, sleep face down, bangs, charging = food (today only on the web panel) (S)
   - Set the time and date by hand, for when there is no iPhone (M)

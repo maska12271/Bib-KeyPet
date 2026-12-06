@@ -44,10 +44,120 @@ static void add(phrase_t *p, syl_t s)
     }
 }
 
+/* «Биб», the alarms' first tune: the timer's rising tune in his own voice, sung twice */
+static void tune_bib(phrase_t *p)
+{
+    static const float n[] = {0, 4, 7, 12};
+    for (int r = 0; r < 2; r++)
+        for (int i = 0; i < 4; i++)
+            add(p, (syl_t){.f0 = 660 * semi(n[i]), .f1 = 660 * semi(n[i] + .5f), .dur = .12f, .gap = i == 3 ? .25f : .03f, .vib_rate = 7, .vib_depth = .015f});
+}
+
+/* ---------- the other tunes: real alarm sounds, not his voice ----------
+   Bells and the marimba are struck resonators (a two-pole filter rings like a decaying sine; a strike is an impulse
+   into it), the beepers plain band-limited tones. One round each; the alarm says it again while it rings. */
+#define RES 8
+typedef struct { float a1, a2, y1, y2; } res_t;
+static struct {
+    int tune;   /* < 0: none */
+    float t;    /* in the round */
+    float next; /* the next strike */
+    float len;  /* the round, its silence included */
+    float ph, click;
+    int step;
+    res_t r[RES];
+} al = {.tune = -1};
+
+static void strike(res_t *r, float f, float t60, float amp, bool fresh)
+{
+    float w = TWO_PI * f / v.rate, d = expf(-6.9f / (t60 * v.rate));
+    r->a1 = 2 * d * cosf(w), r->a2 = -d * d;
+    if (fresh) r->y1 = r->y2 = 0;
+    r->y1 += amp * sinf(w);
+}
+
+/* a bell of three partials on resonators k..k+2: {Hz, T60 s, amplitude} */
+static void bell(int k, const float (*p)[3])
+{
+    for (int i = 0; i < 3; i++) strike(&al.r[k + i], p[i][0], p[i][1], p[i][2], false);
+    al.click = .12f;
+}
+
+static void al_event(void)
+{
+    static const float clock_a[3][3] = {{1880, .45f, .5f}, {4520, .2f, .3f}, {6250, .1f, .15f}};
+    static const float clock_b[3][3] = {{2120, .45f, .5f}, {5050, .2f, .3f}, {6900, .08f, .12f}};
+    static const float phone_a[3][3] = {{1150, .6f, .5f}, {2990, .25f, .3f}, {4700, .12f, .15f}};
+    static const float phone_b[3][3] = {{1380, .6f, .5f}, {3590, .25f, .3f}, {5650, .12f, .15f}};
+    static const float marimba[] = {0, 7, 12, 14, 16, 14, 12, 7};
+    al.next = 1e9f;
+    switch (al.tune) {
+    case 1: /* «Звонок»: the hammer between two bells, 24 strikes a second for 1.7 s */
+        if (al.t < 1.7f) bell(al.step & 1 ? 3 : 0, al.step & 1 ? clock_b : clock_a), al.next = ++al.step / 24.0f;
+        break;
+    case 3: /* «Телефон»: an old phone's bells, ring... ring */
+        if (al.t < .9f || (al.t >= 1.25f && al.t < 2.15f)) bell(al.step & 1 ? 3 : 0, al.step & 1 ? phone_b : phone_a);
+        al.step++;
+        if (al.t < 2.15f) al.next = al.step / 20.0f;
+        break;
+    case 4: /* «Маримба»: eight notes up and back */
+        if (al.step < 8) {
+            float f = 587.3f * semi(marimba[al.step]);
+            res_t *r = &al.r[(al.step % 4) * 2];
+            strike(r, f, .8f, .6f, true), strike(r + 1, 3.93f * f, .15f, .25f, true);
+            al.next = ++al.step * .17f;
+        }
+        break;
+    }
+}
+
+static void al_start(int t)
+{
+    static const float len[VOICE_TUNES] = {0, 2.5f, 1.8f, 3.6f, 2.2f, 2.3f};
+    memset(&al, 0, sizeof al);
+    al.tune = t, al.len = len[t];
+    al_event();
+}
+
+/* a tone's on/off with soft 3 ms edges: on for `on` s out of every `every` s, n times */
+static float gate(float t, float on, float every, int n)
+{
+    int i = (int)(t / every);
+    float x = t - i * every;
+    return i >= n || x >= on ? 0 : fminf(1, fminf(x, on - x) / .003f);
+}
+
+static float al_sample(void)
+{
+    while (al.t >= al.next) al_event();
+    float y = 0;
+    for (int i = 0; i < RES; i++) {
+        res_t *r = &al.r[i];
+        float o = r->a1 * r->y1 + r->a2 * r->y2;
+        r->y2 = r->y1, r->y1 = o, y += o;
+    }
+    if (al.click > .001f) y += al.click * ((int32_t)next(&v.noise) / 2147483648.0f), al.click *= .9f;
+    float g = 0, f = 0;
+    if (al.tune == 2) /* «Пик-пик»: a digital clock, two runs of four beeps */
+        f = 2600, g = al.t < .62f ? gate(al.t, .07f, .13f, 4) : gate(al.t - .62f, .07f, .13f, 4);
+    else if (al.tune == 5) /* «Тревога»: high, low, four times */
+        f = (int)(al.t / .22f) & 1 ? 960 : 1320, g = gate(al.t, .215f, .22f, 8);
+    if (g > 0) {
+        al.ph += f / v.rate, al.ph -= floorf(al.ph);
+        float a = TWO_PI * al.ph;
+        y += .7f * g * (al.tune == 2 ? sinf(a) + .25f * sinf(3 * a) : sinf(a) + sinf(3 * a) / 3 + sinf(5 * a) / 5);
+    }
+    al.t += 1.0f / v.rate;
+    if (al.t >= al.len) al.tune = -1;
+    return y;
+}
+
 /* every call makes a slightly different phrase, so he never sounds like a recording */
 static void compose(phrase_t *p, int sound)
 {
     memset(p, 0, sizeof *p);
+    if (sound >= VOICE_COUNT + VOICE_TUNES) return; /* voice_stop(): silence */
+    if (sound >= VOICE_COUNT) { if (sound == VOICE_COUNT) tune_bib(p); return; } /* the others: al_start() */
     float base = 520 * semi(rnd(-2, 2));
     switch (sound) {
     case VOICE_POKE:
@@ -155,7 +265,16 @@ void voice_shout(bool on)
     if (on && on_say) on_say();
 }
 bool voice_shouting(void) { return shout; }
-bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
+static float alarm_g = -1;
+void voice_tune(int t)
+{
+    v.pending = VOICE_COUNT + (t < 0 || t >= VOICE_TUNES ? 0 : t);
+    if (on_say) on_say();
+}
+void voice_stop(void) { v.pending = VOICE_COUNT + VOICE_TUNES; }
+void voice_alarm(float gain) { alarm_g = gain < 0 ? -1 : gain > 3 ? 3 : gain; }
+bool voice_loud(void) { return shout || alarm_g >= 0; }
+bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n || al.tune >= 0; }
 
 const char *voice_name(int sound)
 {
@@ -167,7 +286,10 @@ const char *voice_name(int sound)
 bool voice_render(int16_t *out, int n)
 {
     int sound = v.pending;
-    if (sound >= 0) { v.pending = -1; compose(&v.cur, sound); v.i = 0; v.t = 0; }
+    if (sound >= 0) {
+        v.pending = -1, compose(&v.cur, sound), v.i = 0, v.t = 0, al.tune = -1;
+        if (sound > VOICE_COUNT && sound < VOICE_COUNT + VOICE_TUNES) al_start(sound - VOICE_COUNT);
+    }
     bool loud = false;
     const float dt = 1.0f / v.rate;
     float up = 0; /* the shout's gain: rising evenly to the ear (by the same factor each second) */
@@ -201,7 +323,8 @@ bool voice_render(int16_t *out, int n)
             }
             v.t += dt;
         }
-        y *= shout ? up : muted ? 0 : v.volume * 0.6f;
+        if (al.tune >= 0) y += al_sample();
+        y *= shout ? up : alarm_g >= 0 ? alarm_g : muted ? 0 : v.volume * 0.6f;
         y = y / (1 + fabsf(y)); /* soft clip */
         out[k] = (int16_t)(y * 32000);
         if (fabsf(y) > 0.01f) loud = true;

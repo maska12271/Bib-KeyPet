@@ -28,6 +28,7 @@
 #include "face.h"
 #include "bib.h"
 #include "shell.h"
+#include "alarm.h"
 #include "phone.h"
 #include "mic.h"
 #include "voice.h"
@@ -118,10 +119,22 @@ static void settings_load(void)
         if (nvs_get_u8(h, "night", &nt) == ESP_OK && nvs_get_u8(h, "nfrom", &nf) == ESP_OK && nvs_get_u8(h, "nto", &nto) == ESP_OK)
             apps_night(nt, nf, nto);
         if (nvs_get_u8(h, "npct", &npct) == ESP_OK) apps_night_level(npct);
+        int16_t tz;
+        if (nvs_get_i16(h, "tz", &tz) == ESP_OK) tz_min = tz;
         if (nvs_get_u8(h, "nnow", &nnow) == ESP_OK) apps_night_set(nnow); /* by hand before the restart; a schedule decides
                                                                                again once the clock is known */
         nvs_close(h);
     }
+}
+
+void tz_set(int min)
+{
+    nvs_handle_t h;
+    if (min == tz_min) return;
+    tz_min = min;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_i16(h, "tz", (int16_t)min) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
 }
 
 static void pet_save(void)
@@ -587,6 +600,7 @@ static void sensors_task(void *arg)
         for (int k = 0; k < n; k++) shell_imu(s[k][0], s[k][1], s[k][2], dt);
         if (mic_db() > mic_peak) mic_peak = mic_db();
         shell_time(pet_clock(), tz_min);
+        alarm_clock(real_time);
         if (now - last_save > SAVE_EVERY_S * 1000000LL) last_save = now, pet_save();
         /* the bottom key is GPIO 0; the top one reaches us as the AXP2101's short-press interrupt
            (a long press is the PMU's own power off) */
@@ -720,7 +734,7 @@ static void audio_task(void *arg)
     int level = 70;
     for (;;) {
         if (mic_on()) clocked = true;
-        int want = voice_shouting() ? 90 : 70; /* louder while Bib calls to be found */
+        int want = voice_loud() ? 90 : 70; /* louder while Bib calls to be found or an alarm rings */
         if (open && want != level) level = want, esp_codec_dev_set_out_vol(spk, level);
         if (!voice_busy()) {
             /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut).

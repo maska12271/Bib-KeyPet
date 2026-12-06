@@ -42,6 +42,9 @@
                  v<0..6>        «Спросить»: the phone app: 0 not there, 1 answers (default), 2 the text only (an app
                                 without the AI), 3 no internet, 4 a long answer, 5 the day's limit, 6 no answer
                  O<f>,<0|1>     switch one of the things he reacts to (BIB_F_*) off or on
+                 !<hhmm>,<how>[,<level>[,<limit>[,<days>[,<name>]]]]  the phone sets one alarm (!+… adds one; how: 0 button, 1 maze, 2 sums;
+                                days: a bitmask from Monday, 127 every day by default, 0 once); !n<how>[,<level>[,<limit>]]
+                                rings one now; status alarm=<alarm_report()> alarms=<on>/<all>
    .png saves the last frame. Prints bib's status at the end. --wav out.wav also records Bib's voice (16 kHz mono). */
 #include "fakephone.h"
 #include "mic.h"
@@ -56,6 +59,7 @@
 #include "friend.h"
 #include "games.h"
 #include "ask.h"
+#include "alarm.h"
 #include "play.h"
 #include <math.h>
 #include <stdio.h>
@@ -226,6 +230,27 @@ static void run_event(const char *ev)
         else apps_night_set(atoi(ev + 1) != 0);
     }
     else if (ev[0] == 'v') fake_voice_phone(atoi(ev + 1)); /* «Спросить»: the pretend phone */
+    else if (ev[0] == '!') { /* alarms, as the phone sends them */
+        int v[5] = {0, 0, 1, 10, 127};
+        char line[96];
+        if (ev[1] == 'n') {
+            int k = sscanf(ev + 2, "%d,%d,%d", &v[0], &v[2], &v[3]);
+            if (k < 1) return;
+            snprintf(line, sizeof line, "now %d %d %d", v[0], v[2], v[3]);
+            alarm_command(line, NULL);
+        } else if (sscanf(ev + 1 + (ev[1] == '+'), "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]) >= 2) {
+            static char set[ALARM_MAX][96];
+            static int set_n;
+            if (ev[1] != '+') set_n = 0;
+            const char *name = ev;
+            for (int c = 0; c < 5 && name; c++) name = strchr(name + 1, ','); /* a sixth field: its name */
+            if (set_n < ALARM_MAX)
+                snprintf(set[set_n++], sizeof set[0], "add 1 %d %d 3 0 %d %d 1 %d%s%s", v[0], v[4], v[1], v[2], v[3], name ? " " : "", name ? name + 1 : "");
+            alarm_command("begin", NULL);
+            for (int i = 0; i < set_n; i++) alarm_command(set[i], NULL);
+            alarm_command("end", NULL);
+        }
+    }
     else if (ev[0] == 'I') phone_set_privacy(atoi(ev + 1)); /* notification privacy, PHONE_PRIV_* */
     else if (ev[0] == 't') { /* a notification with a given title, to see what is kept secret */
         static uint32_t uid = 900;
@@ -370,10 +395,12 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(bib_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f calm=%d\n",
+    int al_on, al_all;
+    alarm_counts(&al_on, &al_all);
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all);
     return pclose(ff) ? 1 : 0;
 }

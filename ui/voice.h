@@ -37,6 +37,13 @@ void voice_shout(bool on);      /* to be found, whatever the volume or the night
                                    speaker goes after VOICE_SHOUT_S of it */
 #define VOICE_SHOUT_S 15
 bool voice_shouting(void);
+/* Alarms (alarm.c): a tune sung once (the alarm says it again while it rings), and the alarm's own loudness, over the
+   night, the mute and Bib's volume: 1 is his usual at full volume, up to 3 (soft-clipped); < 0 lets it go */
+#define VOICE_TUNES 6
+void voice_tune(int tune);
+void voice_stop(void); /* whatever is playing stops now */
+void voice_alarm(float gain);
+bool voice_loud(void); /* shouting or an alarm: the board turns its speaker up */
 bool voice_busy(void);
 void voice_on_say(void (*cb)(void)); /* called when a sound is asked for (the board wakes its speaker loop) */
 /* Fill n mono 16-bit samples (silence when idle); returns true if anything was audible. */

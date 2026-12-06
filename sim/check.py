@@ -381,7 +381,7 @@ _, st = run("" + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u 2.2:d2
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> weather", st["screen"] == "weather", st)
 _, st = run("0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 3.0:P", 3.4)  # the second: into the games
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "weather", "list"), st)
-app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask"]
+app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -1130,6 +1130,45 @@ ok &= check("a game with the friend, Bluetooth off: nobody is asked", st["game"]
 for app in ("music", "camera", "remote", "weather", "list"):
     _, st = run(off + f"0.8:o{app}", 1.8)
     ok &= check(f"{app} with Bluetooth off: opens on the notice", st["screen"] == app and st["bton"] == "0", (st["screen"], st["bton"]))
+
+# alarms: the run starts at 12:00 (Saturday); !<hhmm>,<how>,<level>,<limit>,<days> sets one, !n<how>,<level>,<limit> rings now
+_, st = run("0.1:!1201,0", 61.5, fps=2)
+ok &= check("alarm: rings at its minute, over everything", (st["alarm"].split(":")[:2], st["screen"]) == (["ring", "button"], "alarm!"), (st["alarm"], st["screen"]))
+_, st = run("0.1:!1201,0", 59.5, fps=2)
+ok &= check("alarm: not a second before", st["alarm"] == "idle", st["alarm"])
+_, st = run("0.1:!1201,0,1,10,95", 61.5, fps=2)
+ok &= check("alarm: not on a day it is not set for (Saturday off)", st["alarm"] == "idle", st["alarm"])
+_, st = run("0.1:!1201,0 62:P", 63, fps=2)
+ok &= check("alarm: the top button switches a button alarm off", st["alarm"].startswith("done:"), st["alarm"])
+_, st = run("0.1:!1201,0 62:B", 63, fps=2)
+ok &= check("alarm: the bottom one gives 5 minutes more", (st["alarm"], st["reaction"], st["screen"]) == ("snooze", "snooze", "bib"), (st["alarm"], st["reaction"], st["screen"]))
+_, st = run("0.1:!1201,0 62:B", 362.5, fps=1)
+ok &= check("alarm: ...and rings again after them", st["alarm"].startswith("ring:button"), st["alarm"])
+_, st = run("0.1:!1201,0 62:B 364:B 666:B 968:B", 969, fps=1)
+ok &= check("alarm: at most three times", st["alarm"].startswith("ring:button"), st["alarm"])
+_, st = run("0.1:!1201,0,1,10,0 62:P", 63, fps=2)
+ok &= check("alarm: a once alarm switches itself off", st["alarms"] == "0/1", st["alarms"])
+_, st = run("0.1:!n1 1:P 1.5:B", 2.5)
+ok &= check("alarm: the maze takes no button", st["alarm"].startswith("ring:maze"), st["alarm"])
+_, st = run("0.1:!n1 1:B10.5", 12, fps=5)
+ok &= check("alarm: the bottom button held 10 s stops any", st["alarm"] == "stopped", st["alarm"])
+_, st = run("0.1:!n1 1:B5", 7, fps=5)
+ok &= check("alarm: held 5 s it does not", st["alarm"].startswith("ring:maze"), st["alarm"])
+_, st = run("0.1:!n1,0,1", 61.5, fps=2)
+ok &= check("alarm: unsolved, it gives up after its limit and Bib sulks", st["alarm"] == "gave_up", st["alarm"])
+_, st = run("0.1:!n2,0", 1)
+k = int(st["alarm"].split(":")[3])
+tap = f"{(239 if k % 2 else 87) + 70},{(290 if k // 2 else 228) + 22}"
+_, st = run(f"0.1:!n2,0 1:d{tap} 1.1:u", 1.5)
+ok &= check("alarm: sums, the right answer switches it off", st["alarm"].startswith("done:"), st["alarm"])
+_, st = run(f"0.1:!n2,1 1:d{tap} 1.1:u", 1.5)
+ok &= check("alarm: sums, medium needs two in a row", st["alarm"].startswith("ring:sum") and st["alarm"].endswith("/2"), st["alarm"])
+_, st = run("0.1:!0730,2 0.5:oalarm 1:d350,146 1.1:u", 1.5)
+ok &= check("alarm page: a tap on a row's switch switches it", (st["screen"], st["alarms"], st["alarm"]) == ("alarm", "0/1", "idle"), (st["screen"], st["alarms"], st["alarm"]))
+_, st = run("0.1:!0730,2 0.5:oalarm 1:d180,146 1.1:u", 1.5)
+ok &= check("alarm page: a tap elsewhere on the row edits it", (st["screen"], st["alarms"], st["alarm"]) == ("alarm", "1/1", "edit"), (st["screen"], st["alarms"], st["alarm"]))
+_, st = run("0.5:oalarm 1:P 2:P", 2.5)
+ok &= check("alarm page: the top button makes a new one, again keeps it", st["alarms"] == "1/1", st["alarms"])
 
 names = subprocess.run([sim, "--list"], check=True, capture_output=True, text=True).stdout.split()
 ok &= check(f"{len(names)} moods, all with a table entry", len(names) >= 40, names)

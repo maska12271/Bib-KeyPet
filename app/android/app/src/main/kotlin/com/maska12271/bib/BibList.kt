@@ -125,7 +125,7 @@ object BibList {
     }
 
     /** Whole letters within the bytes Bib keeps, on one line. */
-    private fun cut(s: String, maxBytes: Int): String {
+    fun cut(s: String, maxBytes: Int): String {
         val one = s.replace('\n', ' ')
         val out = StringBuilder()
         var bytes = 0

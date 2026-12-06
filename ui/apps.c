@@ -13,6 +13,7 @@
 #include "friend.h"
 #include "games.h"
 #include "ask.h"
+#include "alarm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -701,31 +702,9 @@ static struct {
 } mz;
 static lv_draw_buf_t *mz_buf; /* kept between games: one allocation */
 
-static float mz_cover(float a0, float a1, int p) { return fmaxf(0, fminf(a1, p + 1.0f) - fmaxf(a0, (float)p)); } /* of pixel p */
-
-static void mz_fill(float x0, float y0, float x1, float y1) /* a rectangle, its edges antialiased, image px */
-{
-    uint8_t *px = mz_buf->data;
-    int stride = (int)mz_buf->header.stride;
-    for (int y = (int)fmaxf(0, floorf(y0)); y < (int)fminf(MZ_IMG, ceilf(y1)); y++) {
-        float cy = mz_cover(y0, y1, y);
-        for (int x = (int)fmaxf(0, floorf(x0)); x < (int)fminf(MZ_IMG, ceilf(x1)); x++) {
-            int a = px[y * stride + x] + (int)(255 * cy * mz_cover(x0, x1, x) + 0.5f);
-            px[y * stride + x] = (uint8_t)(a > 255 ? 255 : a);
-        }
-    }
-}
-
 static void mz_draw(void)
 {
-    static float r[MAZE_MAX * MAZE_MAX * 2 + MAZE_MAX * 2][4];
-    lv_draw_buf_clear(mz_buf, NULL);
-    int n = maze_rects(&mz.m, r, sizeof r / sizeof r[0]);
-    const float o = (MZ_IMG - MZ_SIDE) / 2.0f; /* the maze's corner in the image */
-    for (int k = 0; k < n; k++) {
-        float x0 = r[k][0] + o, y0 = r[k][1] + o, x1 = r[k][2] + o, y1 = r[k][3] + o;
-        mz_fill(x0, y0, x1, y1);
-    }
+    maze_paint(&mz.m, mz_buf->data, (int)mz_buf->header.stride, MZ_IMG, (MZ_IMG - MZ_SIDE) / 2.0f);
     lv_obj_invalidate(mz.walls);
 }
 
@@ -2790,6 +2769,8 @@ const app_t apps[] = {
     {.id = "ask", .name = "Спросить", .icon = ICON_ASK, .open = ask_open, .close = ask_close,
      .button = ask_button, .awake = true, .vertical = true},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .open = nz_open, .close = nz_close, .awake = true},
+    {.id = "alarm", .name = "Будильник", .icon = ICON_ALARM, .open = alarm_open, .close = alarm_close,
+     .button = alarm_page_button, .vertical = true},
     {.id = "timer", .name = "Таймер", .icon = ICON_TIMER, .open = timer_open, .close = timer_close,
      .button = timer_button, .awake = true, .horizontal = true, .gesture = timer_gesture},
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .open = sw_open, .close = sw_close,
@@ -2844,4 +2825,5 @@ void apps_init(void)
 {
     lv_timer_create(timer_watch, 250, NULL);
     lv_timer_create(night_check, 1000, NULL); /* the night begins and ends by the clock */
+    alarm_init();
 }

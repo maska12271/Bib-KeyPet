@@ -39,6 +39,8 @@ class MainActivity : FlutterActivity() {
                 BibUpdate.onChange = { emit(BibUpdate.state()) }
                 BibList.onChange = { emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity))) }
                 emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity)))
+                BibAlarm.onChange = { emit(mapOf("type" to "alarms", "alarms" to BibAlarm.all(this@MainActivity))) }
+                emit(mapOf("type" to "alarms", "alarms" to BibAlarm.all(this@MainActivity)))
                 BibReleases.onChange = { emit(BibReleases.state(this@MainActivity)) }
                 emit(BibReleases.state(this@MainActivity))
                 BibReleases.check(false)
@@ -51,6 +53,7 @@ class MainActivity : FlutterActivity() {
                 BibLink.watchers.remove(watch)
                 BibUpdate.onChange = null
                 BibList.onChange = null
+                BibAlarm.onChange = null
                 BibReleases.onChange = null
             }
         })
@@ -97,6 +100,11 @@ class MainActivity : FlutterActivity() {
                 "listNew" -> { BibList.newList(this, call.argument<String>("name") ?: ""); result.success(BibList.all(this)) }
                 "listRename" -> { BibList.rename(this, call.argument<Int>("list") ?: 0, call.argument<String>("name") ?: ""); result.success(BibList.all(this)) }
                 "listDelete" -> { BibList.deleteList(this, call.argument<Int>("list") ?: 0); result.success(BibList.all(this)) }
+                "alarmsSave" -> {
+                    BibAlarm.save(this, call.argument<List<Map<String, Any?>>>("alarms") ?: emptyList())
+                    result.success(BibAlarm.all(this))
+                }
+                "alarmTest" -> { BibAlarm.test(call.argument<Int>("tune") ?: 0, call.argument<Int>("vol") ?: 3); result.success(null) }
                 "weatherRefresh" -> BibWeather.refresh(this, true) { result.success(status()) }
                 "pickFirmware" -> {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)

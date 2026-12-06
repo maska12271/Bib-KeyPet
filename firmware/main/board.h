@@ -5,6 +5,7 @@
 
 void ui_lock(void);   /* LVGL is not thread-safe: every touch of the UI from another task goes inside */
 void ui_unlock(void);
+void tz_set(int min); /* sets tz_min and keeps it (NVS "tz"): the clock survives a restart, its zone with it */
 extern int tz_min;    /* local time zone, minutes east of UTC; the iPhone sets it */
 
 void ble_start(void); /* the iPhone link: ANCS notifications and calls, AMS music, CTS time */

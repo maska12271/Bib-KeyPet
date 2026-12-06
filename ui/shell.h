@@ -42,6 +42,7 @@ void apps_settings_host(int (*brightness)(void), void (*set_brightness)(int pct)
 void apps_save(void); /* keep the settings, through the host */
 void shell_find(bool on);               /* «Я здесь!»: loud and blinking until a touch, a button or a minute */
 bool shell_finding(void);
+void shell_alarm(bool on);               /* an alarm rings over everything (alarm.c): lit, the lock and Bib's face put by */
 void shell_lock(bool on);                /* the pocket lock: see-through, nothing answers; hold the circle to open */
 bool shell_locked(void);
 void apps_find_light(bool on);          /* the screen at full while he calls */

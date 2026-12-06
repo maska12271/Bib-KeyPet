@@ -90,6 +90,13 @@ static float glyph(int icon, float x, float y)
         float stream = box(x, y - 2, 1.5f, 14, 1);
         return fminf(fminf(frame, fmaxf(glass, -hollow)), fminf(sand, stream));
     }
+    case ICON_ALARM: { /* an alarm clock: a face with two hands, two bells on top, two legs */
+        float d = fminf(ring(x, y - 4, 27, 4.5f), fminf(segment(x, y, 0, -4, 0, -18, 4), segment(x, y, 0, -4, 11, 5, 4)));
+        float bells = fminf(fmaxf(circle(x, y, -26, -30, 12), -((x + 26) * -0.6f + (y + 30) * -0.8f) - 3),
+                            fmaxf(circle(x, y, 26, -30, 12), -((x - 26) * 0.6f + (y + 30) * -0.8f) - 3));
+        float legs = fminf(segment(x, y, -15, 26, -23, 38, 4), segment(x, y, 15, 26, 23, 38, 4));
+        return fminf(d, fminf(bells, legs));
+    }
     case ICON_STOPWATCH: {
         float d = fminf(ring(x, y - 6, 28, 4.5f), segment(x, y, 0, -40, 0, -33, 4.5f));
         d = fminf(d, box(x, y + 44, 10, 3.5f, 2));                    /* button on top */

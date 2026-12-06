@@ -2,6 +2,7 @@
 #include "friend.h"
 #define APPS_MAX 32 /* apps[] may hold this many */
 #include "doodle.h"
+#include "alarm.h"
 #include "phone.h"
 #include "bib.h"
 #include "theme.h"
@@ -25,6 +26,7 @@ static struct {
     lv_timer_t *lock_timer;
     int lock_held, lock_idle; /* ms */
     lv_obj_t *find;           /* shell_find(): over everything */
+    bool alarm;               /* shell_alarm(): an alarm lies over everything */
     lv_timer_t *find_timer;
     int find_ticks;
     int tick_row; /* the wheel clicks each time a new row reaches the middle */
@@ -162,6 +164,7 @@ const char *shell_battery_text(void)
 }
 const char *shell_where(void)
 {
+    if (sh.alarm) return "alarm!";
     if (sh.find) return "find!";
     if (bo.kind) return bo.kind; /* the battery's screen over everything */
     const char *over = phone_where(); /* a call, the pairing or a banner on top */
@@ -175,7 +178,7 @@ const char *shell_where(void)
    and shake pages, the radio's (remote, camera, find, friend, bt) or the microphone's (ask, noise) */
 bool shell_calm(void)
 {
-    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "timer", "stopwatch", "music", "settings", "notify", "torch"};
+    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch"};
     const char *w = shell_where();
     for (int i = 0; i < (int)(sizeof calm / sizeof calm[0]); i++)
         if (!strcmp(w, calm[i])) return true;
@@ -655,6 +658,18 @@ void shell_find(bool on)
 
 bool shell_finding(void) { return sh.find != NULL; }
 
+void shell_alarm(bool on)
+{
+    if (sh.alarm == on) return;
+    sh.alarm = on;
+    apps_find_light(on);
+    bib_covered(on);
+    if (sh.lock) {
+        if (on) lv_obj_add_flag(sh.lock, LV_OBJ_FLAG_HIDDEN); /* the lock is above the top layer: out of the way */
+        else lv_obj_remove_flag(sh.lock, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 /* ---------- the pocket lock ----------
    Over everything on the system layer, see-through: Bib and notifications still show, but no touch and no button does
    anything. A touch or a button brings up a circle; holding a finger on it for 1.5 s unlocks. Two separate things are
@@ -804,6 +819,7 @@ void shell_button(int id)
 {
     bool dark = !bib_display_on();
     bib_seen();
+    if (alarm_button(id)) return;             /* a ringing alarm takes every key */
     if (sh.find) { find_stop(true); return; } /* found, whatever the screen did */
     if (sh.lock) { lock_show(); return; }     /* in a pocket the buttons do nothing but ask */
     if (dark) return; /* the press that wakes the screen does nothing else */
@@ -842,6 +858,7 @@ void shell_time(int64_t unix_s, int tz_min)
 
 void shell_button_up(int id)
 {
+    alarm_button_up(id);
     if (!sh.lock && sh.open >= 0 && apps[sh.open].button_up) apps[sh.open].button_up(id);
 }
 
@@ -849,7 +866,8 @@ void shell_imu(float ax, float ay, float az, float dt)
 {
     bool awake = sh.open >= 0 && apps[sh.open].awake;
     bool playing = friend_game() == FRIEND_GAME_INVITING || friend_game() == FRIEND_GAME_PLAYING; /* waiting for the other one */
-    bib_hold_awake(awake || playing || sh.updating || sh.find);
+    bib_hold_awake(awake || playing || sh.updating || sh.find || sh.alarm);
+    if (sh.alarm) alarm_imu(ax, ay, dt);
     bib_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
     if (!bib_display_on() && lv_screen_active() != sh.bib_scr && !awake && !phone_where()) shell_home(); /* asleep: back to his face */
     bib_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */

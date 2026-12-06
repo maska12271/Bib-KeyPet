@@ -302,7 +302,7 @@ static int on_read(uint16_t conn, const struct ble_gatt_error *err, struct ble_g
         int zone = cts_tz > -10000 ? cts_tz : tz_min;
         struct timeval tv = {.tv_sec = mktime(&t) - zone * 60}; /* the phone tells local time; the system keeps UTC */
         settimeofday(&tv, NULL);
-        tz_min = zone;
+        tz_set(zone);
         ESP_LOGI(TAG, "time from the iPhone: %04d-%02d-%02d %02d:%02d, UTC%+d min", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, zone);
     }
     if (err->status != BLE_HS_EDONE) step();

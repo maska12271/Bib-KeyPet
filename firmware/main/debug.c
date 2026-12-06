@@ -28,6 +28,7 @@
 #include "todo.h"
 #include "friend.h"
 #include "ask.h"
+#include "alarm.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
 #include "tinycrypt/ecc_dh.h"
@@ -276,6 +277,14 @@ static void list_keep(const char *key, const void *data, size_t size)
     nvs_close(h);
 }
 static bool voice_send(const uint8_t *adpcm, int bytes, int samples);
+static void alarm_keep(const void *data, size_t size) { list_keep("alm", data, size); }
+static void alarm_told(void) { put("@A alarm\n"); } /* changed on Bib: the phone asks "alarm list" */
+static void alarm_out(const char *line)
+{
+    char t[112];
+    snprintf(t, sizeof t, "%s\n", line);
+    put(t);
+}
 static void friend_keep(const void *data, size_t size) /* who the other Bib is, and what the two share */
 {
     static char told[17];
@@ -319,6 +328,8 @@ void weather_load(void)
     nvs_handle_t h;
     static char s[400];
     todo_on_save(list_keep);
+    alarm_on_save(alarm_keep);
+    alarm_on_change(alarm_told);
     friend_on_save(friend_keep);
     friend_on_far(far_send);
     friend_on_crypto(friend_keypair, friend_agree);
@@ -328,12 +339,16 @@ void weather_load(void)
         size_t n = sizeof s;
         if (nvs_get_str(h, wx_keys[i], s, &n) == ESP_OK) weather_set_town(i, s);
     }
-    static const char *const lists[] = {"todo", "todon", "friend"};
-    for (int i = 0; i < 3; i++) {
+    static const char *const lists[] = {"todo", "todon", "friend", "alm"};
+    for (int i = 0; i < 4; i++) {
         size_t size = 0;
         if (nvs_get_blob(h, lists[i], NULL, &size) != ESP_OK || !size) continue;
         void *data = malloc(size);
-        if (data && nvs_get_blob(h, lists[i], data, &size) == ESP_OK) i < 2 ? todo_restore(lists[i], data, size) : friend_restore(data, size);
+        if (data && nvs_get_blob(h, lists[i], data, &size) == ESP_OK) {
+            if (i < 2) todo_restore(lists[i], data, size);
+            else if (i == 2) friend_restore(data, size);
+            else alarm_restore(data, size);
+        }
         free(data);
     }
     nvs_close(h);
@@ -425,6 +440,10 @@ static bool app_line(char *line)
         ui_unlock();
         return true;
     }
+    if (!strncmp(line, "alarm ", 6)) { /* «Будильник»: the set from the phone, the list back, a try (alarm.h) */
+        ui_lock(), alarm_command(line + 6, alarm_out), ui_unlock();
+        return true;
+    }
     if (!strncmp(line, "list ", 5)) { /* «Список»: the phone's list whole, or what it asks about ticks */
         const char *c = line + 5;
         unsigned id;
@@ -453,7 +472,7 @@ static bool app_line(char *line)
     if (sscanf(line, "time %lld %d", &unix_s, &tz) == 2) { /* time <unix seconds> <minutes east of UTC> */
         struct timeval tv = {.tv_sec = (time_t)unix_s};
         settimeofday(&tv, NULL);
-        tz_min = tz;
+        tz_set(tz);
         return true;
     }
     /* what plays on the Android phone: "track <dur s> <pos s> <0|1> title|artist", "track none", "mvol <0..100>" */
