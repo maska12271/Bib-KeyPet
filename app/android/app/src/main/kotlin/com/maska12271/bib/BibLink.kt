@@ -499,6 +499,7 @@ object BibLink {
     private fun hello() {
         send("app android")
         sendTime()
+        app?.let { prefs(it).getString("lang", null) }?.let { send("lang $it") }
         send("ota info")
         send("askkey")
         set("on")

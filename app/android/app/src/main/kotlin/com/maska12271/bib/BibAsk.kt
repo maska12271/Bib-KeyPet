@@ -61,11 +61,12 @@ object BibAsk {
         BibLink.send("ask think")
         BibLink.send("ask heard $shown")
         val key = key(ctx)
-        if (key.isNullOrEmpty()) return BibLink.send("ask error у этого брелока нет ключа для ответов")
+        if (key.isNullOrEmpty()) return BibLink.send(tr("ask error this keychain has no key for answers", "ask error sellel võtmehoidjal pole vastuste võtit", "ask error у этого брелока нет ключа для ответов"))
         if (SystemClock.elapsedRealtime() - talkedAt > REMEMBER_MS) history.clear()
         val body = JSONObject()
             .put("text", question)
-            .put("time", SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale("ru")).format(Date()))
+            .put("time", SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale(BibLang.code)).format(Date()))
+            .put("lang", BibLang.code)
             .put("history", JSONArray(history.map { JSONObject().put("q", it.first).put("a", it.second) }))
         val mine = ++asked
         Thread {
@@ -107,9 +108,9 @@ object BibAsk {
         } catch (e: IOException) {
             Log.w(TAG, "worker: $e")
             null to when (e) {
-                is UnknownHostException, is ConnectException, is NoRouteToHostException -> "нет интернета на телефоне"
-                is SocketTimeoutException -> "ответ идёт слишком долго, попробуй ещё раз"
-                else -> "не получилось связаться, проверь интернет"
+                is UnknownHostException, is ConnectException, is NoRouteToHostException -> tr("no internet on the phone", "telefonis pole internetti", "нет интернета на телефоне")
+                is SocketTimeoutException -> tr("the answer is taking too long, try again", "vastus võtab liiga kaua, proovi uuesti", "ответ идёт слишком долго, попробуй ещё раз")
+                else -> tr("could not connect, check the internet", "ühendus ei õnnestunud, kontrolli internetti", "не получилось связаться, проверь интернет")
             }
         } finally {
             c?.disconnect()
@@ -117,14 +118,14 @@ object BibAsk {
     }
 
     private fun why(code: Int, error: String) = when {
-        code == 401 -> "ключ этого брелока не подошёл"
-        error == "user_limit" -> "на сегодня твои вопросы кончились"
-        error == "total_limit" -> "на сегодня общие вопросы кончились"
-        code == 429 -> "слишком много вопросов, подожди немного"
-        error == "ai_busy" -> "ИИ занят, спроси чуть позже"
-        error == "ai" -> "ИИ сейчас не отвечает"
-        error == "setup" -> "сервер ещё не настроен"
-        else -> "ошибка сервера ($code)"
+        code == 401 -> tr("this keychain’s key was not accepted", "selle võtmehoidja võti ei sobinud", "ключ этого брелока не подошёл")
+        error == "user_limit" -> tr("no questions left for today", "tänased küsimused on otsas", "на сегодня твои вопросы кончились")
+        error == "total_limit" -> tr("everyone’s questions for today are used up", "tänane ühine küsimuste hulk on otsas", "на сегодня общие вопросы кончились")
+        code == 429 -> tr("too many questions, wait a little", "liiga palju küsimusi, oota veidi", "слишком много вопросов, подожди немного")
+        error == "ai_busy" -> tr("the AI is busy, ask a bit later", "tehisaru on hõivatud, küsi veidi hiljem", "ИИ занят, спроси чуть позже")
+        error == "ai" -> tr("the AI is not answering now", "tehisaru praegu ei vasta", "ИИ сейчас не отвечает")
+        error == "setup" -> tr("the server is not set up yet", "server pole veel seadistatud", "сервер ещё не настроен")
+        else -> tr("server error ($code)", "serveri viga ($code)", "ошибка сервера ($code)")
     }
 
     /** Cut into lines Bib can take, never inside a letter; the spaces stay, Bib puts the pieces back end to end. */

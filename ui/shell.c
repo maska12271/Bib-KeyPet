@@ -109,7 +109,7 @@ static void bo_show(bool charging, int pct)
     char t[8];
     lv_snprintf(t, sizeof t, "%d%%", pct);
     th_text_at(o, th->digits, col, t, -1, 206);
-    lv_obj_t *l = th_text(o, th->small, th->dim, th_label(charging ? "заряжается" : pct <= 5 ? "почти разряжен\nподключи зарядку" : "мало заряда\nподключи зарядку"));
+    lv_obj_t *l = th_text(o, th->small, th->dim, th_label(tr(charging ? TX_CHARGING : pct <= 5 ? TX_ALMOST_EMPTY : TX_LOW_BATTERY)));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 326);
     bo.kind = charging ? "charging" : "lowbat";
@@ -291,8 +291,8 @@ static void rows_build(void)
     for (int i = 0; i < app_total; i++) {
         if (i >= app_count && !apps[i].group) continue; /* settings, notifications...: never a row (0.6 MB saved) */
         char text[48];
-        if (apps[i].group) lv_snprintf(text, sizeof text, "%s", apps[i].name); /* a group's rows wear a small icon instead */
-        else lv_snprintf(text, sizeof text, "%02d  %s", i + 1, apps[i].name);
+        if (apps[i].group) lv_snprintf(text, sizeof text, "%s", app_title(&apps[i])); /* a group's rows wear a small icon instead */
+        else lv_snprintf(text, sizeof text, "%02d  %s", i + 1, app_title(&apps[i]));
         const char *t = th_label(text);
         lv_point_t sz;
         lv_text_get_size(&sz, t, font, 1, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
@@ -334,6 +334,13 @@ static void restyle_menu(void);
 void shell_names_changed(void)
 {
     if (sh.menu_scr) restyle_menu();
+}
+
+void shell_language(int lang)
+{
+    if (!lang_set(lang) || !sh.menu_scr) return;
+    shell_home(); /* a page already built has the old words: it is built again when it is opened */
+    restyle_menu();
 }
 
 static lv_draw_buf_t *row_at(int i, float ad)
@@ -650,8 +657,8 @@ void shell_find(bool on)
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(o, find_tapped, LV_EVENT_PRESSED, NULL);
-    th_text_at(o, th->title, 0x000000, th_label("Я здесь!"), -1, 190);
-    th_text_at(o, th->small, 0x000000, th_label("нажми меня"), -1, 266);
+    th_text_at(o, th->title, 0x000000, th_label(tr(TX_HERE)), -1, 190);
+    th_text_at(o, th->small, 0x000000, th_label(tr(TX_TAP_ME)), -1, 266);
     sh.find_timer = lv_timer_create(find_tick, FIND_TICK_MS, NULL);
     voice_say(VOICE_FIND);
 }
@@ -748,10 +755,10 @@ void shell_lock(bool on)
     lv_obj_set_style_border_width(c, 4, 0);
     lv_obj_set_style_border_color(c, lv_color_hex(th->accent), 0);
     lv_obj_set_style_bg_color(c, lv_color_hex(th->accent), LV_STATE_PRESSED);
-    lv_obj_center(th_text(c, th->body, th->text, th_label("держи")));
+    lv_obj_center(th_text(c, th->body, th->text, th_label(tr(TX_HOLD))));
     lv_obj_t *track = th_box(f, (SCR - 200) / 2, 326, 200, 10, th->radius ? 5 : 0, th->faint);
     sh.lock_fill = th_box(track, 0, 0, 0, 10, th->radius ? 5 : 0, th->accent);
-    lv_obj_align(th_text(f, th->small, th->dim, th_label("чтобы открыть")), LV_ALIGN_TOP_MID, 0, 354);
+    lv_obj_align(th_text(f, th->small, th->dim, th_label(tr(TX_TO_OPEN))), LV_ALIGN_TOP_MID, 0, 354);
     lv_obj_add_flag(f, LV_OBJ_FLAG_HIDDEN);
     sh.lock_held = sh.lock_idle = 0;
     sh.lock_timer = lv_timer_create(lock_tick, 50, NULL);
@@ -770,8 +777,8 @@ void shell_updating(void)
     lv_obj_set_size(o, SCR, SCR);
     th_screen(o);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); /* swallows touches */
-    th_text_at(o, th->title, th->text, th_label("Обновление"), -1, 176);
-    th_text_at(o, th->small, th->accent, th_label("Не выключай брелок"), -1, 236);
+    th_text_at(o, th->title, th->text, th_label(tr(TX_UPDATING)), -1, 176);
+    th_text_at(o, th->small, th->accent, th_label(tr(TX_DONT_SWITCH_OFF)), -1, 236);
     sh.upd_pct = th_text(o, th->small, th->dim, "");
     lv_obj_align(sh.upd_pct, LV_ALIGN_TOP_MID, 0, 290);
     /* the bar: shown once there is a step to show (flashing by cable has none) */
@@ -785,8 +792,8 @@ void shell_update_progress(int step, int percent)
     if (!sh.updating) return;
     percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
     /* it is written to flash as it comes: what is left at the end is only checking it (a second) */
-    if (step == 2) lv_label_set_text(sh.upd_pct, th_label("проверка…")), percent = 100;
-    else lv_label_set_text_fmt(sh.upd_pct, "%s %d%%", th_label("приём и запись"), percent);
+    if (step == 2) lv_label_set_text(sh.upd_pct, th_label(tr(TX_CHECKING))), percent = 100;
+    else lv_label_set_text_fmt(sh.upd_pct, "%s %d%%", th_label(tr(TX_RECEIVING)), percent);
     lv_obj_remove_flag(sh.upd_track, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_width(sh.upd_fill, 260 * percent / 100);
 }

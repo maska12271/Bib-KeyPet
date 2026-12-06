@@ -40,6 +40,8 @@ def check(name, cond, info):
     return cond
 
 ok = True
+r = subprocess.run([os.path.join(os.path.dirname(sim), "lang_test")], capture_output=True, text=True)
+ok &= check("words: three languages, the same %s and %d, letters the fonts have (lang_test)", r.returncode == 0, r.stderr.strip())
 r = subprocess.run([os.path.join(os.path.dirname(sim), "face_test")], capture_output=True, text=True)
 ok &= check("renderer: no clipped or shaved eyes (face_test)", r.returncode == 0, r.stderr.strip())
 imgs = {n: run(e, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
@@ -727,7 +729,7 @@ ok &= check("ask: no internet on the phone -> says so", said(st) == ("error", "�
 _, st = run("0.05:v5 " + ASK + " 2.6:u", 6.5)
 ok &= check("ask: the day's limit -> says so", said(st)[0] == "error" and said(st)[1].startswith("на_сегодня"), st["ask"])
 _, st = run("0.05:v6 " + ASK + " 2.6:u", 46.0, fps=10)
-ok &= check("ask: the answer never comes -> gives up", said(st)[0] == "error" and said(st)[1].startswith("ответ_не_приш"), st["ask"])
+ok &= check("ask: the answer never comes -> gives up", said(st)[0] == "error" and said(st)[1].startswith("no_answer"), st["ask"])
 _, st = run(ASK + " 2.6:u 4.0:p1 4.8:oask", 6.5)
 ok &= check("ask: left while thinking -> the late answer is dropped", said(st)[0] == "idle", (st["screen"], st["ask"]))
 _, st = run("0.05:V45 0.05:v0 0.1:L3 0.3:oask 0.8:d233,233 2.6:u", 3.0)
@@ -1181,6 +1183,16 @@ ok &= check("timer: none at work, nothing at the foot", st["tfoot"] == "-", st["
 _, st = run("0.5:oalarm 1:P 2:P", 2.5)
 ok &= check("alarm page: the top button makes a new one, again keeps it", st["alarms"] == "1/1", st["alarms"])
 
+_, st = run("", 0.5)
+ok &= check("language: English as he comes", st["lang"] == "en", st["lang"])
+en, st = run("0.5:P", 2, "menu_en")
+ru, st = run("0.1:=ru 0.5:P", 2, "menu_ru")
+ok &= check("language: the phone says Russian", (st["lang"], st["screen"]) == ("ru", "menu"), (st["lang"], st["screen"]))
+ok &= check("language: the menu's rows are drawn again", en.tobytes() != ru.tobytes(), "the same menu in both")
+_, st = run("0.1:oclock 0.5:=et", 2)
+ok &= check("language: changed with a page open, back to Bib", (st["lang"], st["screen"]) == ("et", "bib"), (st["lang"], st["screen"]))
+_, st = run("0.1:=et 0.5:oclock 1:=et", 2)
+ok &= check("language: the same one again leaves the page", st["screen"] == "clock", st["screen"])
 names = subprocess.run([sim, "--list"], check=True, capture_output=True, text=True).stdout.split()
 ok &= check(f"{len(names)} moods, all with a table entry", len(names) >= 40, names)
 for n in names:  # every mood shows up as itself and draws eyes (asleep is a thin line, still bright)

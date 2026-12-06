@@ -63,6 +63,14 @@ class MainActivity : FlutterActivity() {
                 "permissions" -> { askPermissions(); result.success(null) }
                 "micPermission" -> { askMic(); result.success(null) }
                 "setTheme" -> { BibLink.prefs(this).edit().putString("theme", call.argument<String>("theme") ?: "system").apply(); result.success(null) }
+                "setLang" -> {
+                    val lang = call.argument<String>("lang") ?: "en"
+                    BibLang.set(this, lang)
+                    BibLink.send("lang $lang")
+                    BibWeather.refresh(this, true) // its words and the line under the town
+                    BibService.start(this) // the notification in the new words
+                    result.success(null)
+                }
                 "bluetoothSettings" -> { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); result.success(null) }
                 "notificationAccess" -> { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); result.success(null) }
                 "battery" -> { askBattery(); result.success(null) }
@@ -219,6 +227,7 @@ class MainActivity : FlutterActivity() {
         "farFriend" to BibLink.farFriend,
         "friendName" to BibLink.friendName,
         "theme" to BibLink.prefs(this).getString("theme", "system"),
+        "lang" to BibLink.prefs(this).getString("lang", null), // null: not chosen yet, the app asks
         "farState" to BibFar.state(),
         "farCapable" to BibLink.farCapable,
         "bibFinding" to BibLink.bibFinding,

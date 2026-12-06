@@ -123,7 +123,7 @@ static void paint(void)
     lv_obj_set_style_text_color(ak.inside, lv_color_hex(rec ? th->bg : th->text), 0);
     char t[48];
     if (rec) snprintf(t, sizeof t, "0:%02d", ak.samples / ASK_RATE);
-    lv_label_set_text(ak.inside, th_label(rec ? t : "держи\nи говори"));
+    lv_label_set_text(ak.inside, th_label(rec ? t : tr(TX_ASK_HOLD)));
 
     if (ak.eyes) lv_obj_set_flag(ak.eyes, LV_OBJ_FLAG_HIDDEN, !waiting());
     lv_obj_set_flag(ak.asked, LV_OBJ_FLAG_HIDDEN, ak.state != A_THINK);
@@ -137,8 +137,8 @@ static void paint(void)
     if (held) lv_obj_add_flag(ak.q, LV_OBJ_FLAG_HIDDEN);
     if (reading()) lay_out();
 
-    lv_label_set_text(ak.hint, th_label(rec ? "отпусти — отправлю" : ak.state == A_WAIT ? "слушаю…"
-                                        : ak.state == A_THINK ? "думаю…" : ""));
+    lv_label_set_text(ak.hint, th_label(rec ? tr(TX_ASK_RELEASE) : ak.state == A_WAIT ? tr(TX_ASK_LISTENING)
+                                        : ak.state == A_THINK ? tr(TX_ASK_THINKING) : ""));
 }
 
 /* looking up to one side, then the other, while waiting; made on the LVGL task (the face renderer), kept while the app is open */
@@ -165,7 +165,7 @@ static void finish(void) /* the finger lifted, or the time is up: off it goes */
     if (n < MIN_SAMPLES) {
         ak.state = ak.before; /* back to what was there */
         paint();
-        if (ak.state == A_IDLE) lv_label_set_text(ak.hint, th_label("держи, пока говоришь"));
+        if (ak.state == A_IDLE) lv_label_set_text(ak.hint, th_label(tr(TX_ASK_KEEP_HOLDING)));
         return;
     }
     normalize(ak.pcm, n);
@@ -175,7 +175,7 @@ static void finish(void) /* the finger lifted, or the time is up: off it goes */
     ak.said[0] = 0, ak.answer[0] = 0, ak.coming = false;
     if (!ak.send || !ak.send(ak.adpcm, n / 2, n)) {
         ak.state = A_ERROR;
-        snprintf(ak.why, sizeof ak.why, "нужен телефон с приложением «Биб»");
+        snprintf(ak.why, sizeof ak.why, "%s", tr(TX_ASK_NEED_APP));
     } else {
         think_face();
         ak.state = A_WAIT, ak.since = lv_tick_get();
@@ -210,7 +210,7 @@ static void tick(lv_timer_t *t)
     }
     if (!waiting()) return;
     if (lv_tick_elaps(ak.since) > (ak.state == A_WAIT ? WAIT_MS : THINK_MS)) {
-        fail(ak.state == A_WAIT ? "телефон не ответил" : "ответ не пришёл");
+        fail(tr(ak.state == A_WAIT ? TX_ASK_PHONE_SILENT : TX_ASK_NO_ANSWER));
     } else if (ak.eyes) {
         const void *look = ak.pic[(lv_tick_get() / 900) & 1];
         if (lv_image_get_src(ak.eyes) != look) lv_image_set_src(ak.eyes, look);
@@ -262,7 +262,7 @@ void ask_line(const char *line)
     } else if (!strcmp(line, "done") && ak.state == A_THINK) {
         phone_drawable_only(ak.answer); /* whole, not by pieces: it would eat the spaces between them */
         if (!*ak.answer) {
-            fail("ответ пустой");
+            fail(tr(TX_ASK_EMPTY));
             return;
         }
         ak.state = A_ANSWER;
@@ -281,7 +281,7 @@ void ask_open(lv_obj_t *scr)
     if (!ak.pcm) ak.pcm = lv_malloc(ASK_RATE * ASK_MAX_S * sizeof *ak.pcm); /* 256 KB: PSRAM on the board */
     if (!ak.answer) ak.answer = lv_malloc(ANSWER_BYTES);
     if (ak.answer) ak.answer[0] = 0;
-    ak.title = th_text_at(scr, th->small, th->dim, "спросить", -1, 40);
+    ak.title = th_text_at(scr, th->small, th->dim, tr(TX_ASK_TITLE), -1, 40);
     ak.circle = th_box(scr, SCR / 2 - CIRCLE / 2, SCR / 2 - CIRCLE / 2 - 10, CIRCLE, CIRCLE, LV_RADIUS_CIRCLE, th->panel);
     lv_obj_remove_flag(ak.circle, LV_OBJ_FLAG_CLICKABLE);
     ak.inside = th_text(ak.circle, th->body, th->text, "");
@@ -310,7 +310,7 @@ void ask_open(lv_obj_t *scr)
         lv_obj_set_width(*labels[i], TEXT_W);
         lv_label_set_long_mode(*labels[i], LV_LABEL_LONG_WRAP);
     }
-    ak.again = th_text(ak.box, th->tiny, th->dim, "держи палец: ещё вопрос");
+    ak.again = th_text(ak.box, th->tiny, th->dim, tr(TX_ASK_AGAIN));
 
     listen_touch(scr);
     listen_touch(ak.box);

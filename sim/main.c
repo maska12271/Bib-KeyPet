@@ -26,6 +26,7 @@
                  X<0|1|2>       a fake computer for the remote: gone, asks to pair, paired and back
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
+                 =<en|et|ru>    the language (English at first); status lang=
                  f<0|1>         «Найти Биба» from the phone: stop / call
                  l<0|1|2|3>     «Список» from the phone: empty, five things, eighteen, three named lists; w3: two towns of weather
                  r<sides>       open the dice and throw one (r20; r100: the d100)
@@ -175,6 +176,7 @@ static void run_event(const char *ev)
         todo_end();
     }
     else if (ev[0] == 'E') bib_eco(atoi(ev + 1) != 0);
+    else if (ev[0] == '=' && lang_of(ev + 1) >= 0) shell_language(lang_of(ev + 1));
     else if (ev[0] == 'r') apps_dice_roll(atoi(ev + 1));
     else if (ev[0] == 'w') { /* a forecast as the phone sends it: w1 a rainy day, w2 a snowy one */
         char s[420];
@@ -397,10 +399,10 @@ int main(int argc, char **argv)
     int base = pet_mood_why(bib_pet(), 0, &why);
     int al_on, al_all;
     alarm_counts(&al_on, &al_all);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code());
     return pclose(ff) ? 1 : 0;
 }

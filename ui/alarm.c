@@ -29,7 +29,6 @@
 #define PIC 150 /* Bib's surprised face over a button alarm */
 
 static const char *const hows[ALARM_HOWS] = {"button", "maze", "sum"};
-static const char *const how_names[ALARM_HOWS] = {"выкл: кнопкой", "выкл: лабиринтом", "выкл: примерами"};
 static const float vol_gain[5] = {0.15f, 0.35f, 0.7f, 1.3f, 2.2f};
 static const int maze_n[3] = {5, 7, 9};
 
@@ -161,14 +160,14 @@ static void finish(int how) /* R_SNOOZE, R_DONE, R_GAVE_UP, R_STOPPED */
     memset(r.slot, 0, sizeof r.slot);
     char s[48];
     if (how == R_DONE) {
-        th_text_at(r.o, th->title, th->text, "доброе утро", -1, 180);
-        snprintf(s, sizeof s, "встал за %d:%02d", (int)r.took / 60, (int)r.took % 60);
+        th_text_at(r.o, th->title, th->text, tr(TX_GOOD_MORNING), -1, 180);
+        snprintf(s, sizeof s, tr(TX_UP_IN), (int)r.took / 60, (int)r.took % 60);
     } else if (how == R_GAVE_UP) {
-        th_text_at(r.o, th->title, th->text, "не встал", -1, 180);
-        snprintf(s, sizeof s, "я звал %d мин", r.a.limit);
+        th_text_at(r.o, th->title, th->text, tr(TX_NOT_UP), -1, 180);
+        snprintf(s, sizeof s, tr(TX_I_CALLED), r.a.limit);
     } else {
-        th_text_at(r.o, th->title, th->text, "выключен", -1, 180);
-        snprintf(s, sizeof s, "кнопкой");
+        th_text_at(r.o, th->title, th->text, tr(TX_STOPPED), -1, 180);
+        snprintf(s, sizeof s, "%s", tr(TX_BY_BUTTON));
     }
     th_text_at(r.o, th->small, th->dim, s, -1, 244);
     r.shown = lv_tick_get();
@@ -229,7 +228,7 @@ static void build(void)
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); /* nothing under it answers */
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-    const char *name = r.a.name[0] ? r.a.name : "будильник";
+    const char *name = r.a.name[0] ? r.a.name : tr(TX_ALARM);
     if (r.a.how == ALARM_BUTTON) {
         if (!pic) {
             lv_color_format_t cf = lv_display_get_color_format(NULL) == LV_COLOR_FORMAT_RGB565_SWAPPED
@@ -245,8 +244,8 @@ static void build(void)
         r.clock = th_text_at(o, th->digits, th->text, "", -1, 170);
         th_text_at(o, th->small, th->dim, name, -1, 282);
         bool more = r.snoozes < SNOOZES;
-        if (more) lv_obj_add_event_cb(th_button_at(o, 97, 330, 130, "+5 мин", false, nothing), tapped, LV_EVENT_CLICKED, (void *)ACT_SNOOZE);
-        lv_obj_t *off = th_button_at(o, more ? 239 : 168, 330, 130, "выкл", true, nothing);
+        if (more) lv_obj_add_event_cb(th_button_at(o, 97, 330, 130, tr(TX_SNOOZE5), false, nothing), tapped, LV_EVENT_CLICKED, (void *)ACT_SNOOZE);
+        lv_obj_t *off = th_button_at(o, more ? 239 : 168, 330, 130, tr(TX_ALARM_OFF), true, nothing);
         lv_obj_add_event_cb(off, tapped, LV_EVENT_CLICKED, (void *)ACT_OFF);
         r.hint = th_text_at(o, th->tiny, th->dim, "", -1, 392);
     } else if (r.a.how == ALARM_MAZE) {
@@ -266,7 +265,7 @@ static void build(void)
         r.ball = th_box(o, 0, 0, d, d, LV_RADIUS_CIRCLE, th->text);
         maze_place(r.ball, r.m.x, r.m.y);
         r.clock = th_text_at(o, th->small, th->text, "", -1, 30);
-        r.hint = th_text_at(o, th->tiny, th->dim, "наклоняй к точке", -1, 404);
+        r.hint = th_text_at(o, th->tiny, th->dim, tr(TX_TILT_TO_DOT), -1, 404);
         r.last = lv_tick_get();
     } else {
         r.need = r.a.level + 1;
@@ -334,10 +333,10 @@ static void ringing(void)
     snprintf(s, sizeof s, "%02d:%02d", (int)(now / 3600 % 24), (int)(now / 60 % 60));
     if (r.a.how != ALARM_BUTTON && r.a.name[0]) snprintf(s + 5, sizeof s - 5, " · %s", r.a.name);
     th_set_text(r.clock, r.a.how == ALARM_BUTTON ? s : th_label(s));
-    if (r.holding) snprintf(s, sizeof s, "держи ещё %d с", (int)((STOP_HOLD_MS - lv_tick_elaps(r.hold) + 999) / 1000));
-    else if (r.a.how == ALARM_SUM) snprintf(s, sizeof s, "%d подряд верно", r.need);
-    else if (r.a.how == ALARM_MAZE) snprintf(s, sizeof s, "наклоняй к точке");
-    else snprintf(s, sizeof s, "%s", r.snoozes < SNOOZES ? "нижняя — ещё 5 мин" : "");
+    if (r.holding) snprintf(s, sizeof s, tr(TX_HOLD_MORE), (int)((STOP_HOLD_MS - lv_tick_elaps(r.hold) + 999) / 1000));
+    else if (r.a.how == ALARM_SUM) snprintf(s, sizeof s, tr(TX_IN_A_ROW), r.need);
+    else if (r.a.how == ALARM_MAZE) snprintf(s, sizeof s, "%s", tr(TX_TILT_TO_DOT));
+    else snprintf(s, sizeof s, "%s", r.snoozes < SNOOZES ? tr(TX_BOTTOM_SNOOZE) : "");
     th_set_text(r.hint, th_label(s));
 }
 
@@ -483,15 +482,14 @@ void alarm_counts(int *on, int *all)
 #define ROW_W 330
 #define ROW_H 72
 
-/* the week's days, the ones it rings on lit (a label's recolour marks); "один раз" for a once alarm */
+/* the week's days, the ones it rings on lit (a label's recolour marks); "once" for a once alarm */
 static void days_text(const alarm_t *a, char *s, size_t n)
 {
-    static const char *const d[7] = {"п", "в", "с", "ч", "п", "с", "в"};
     int k = 0;
     s[0] = 0;
-    if (!a->days) { snprintf(s, n, "один раз"); return; }
+    if (!a->days) { snprintf(s, n, "%s", tr(TX_ONCE)); return; }
     for (int i = 0; i < 7 && k < (int)n; i++)
-        k += snprintf(s + k, n - k, "%s#%06x %s#", i ? " " : "", (unsigned)(a->days >> i & 1 ? th->accent : th->dim), d[i]);
+        k += snprintf(s + k, n - k, "%s#%06x %s#", i ? " " : "", (unsigned)(a->days >> i & 1 ? th->accent : th->dim), tr((tx_t)(TX_DAY1 + i)));
 }
 
 static int64_t next_on(int64_t now) /* the first of the switched-on ones after now, -1: none */
@@ -516,15 +514,15 @@ static void next_text(char *s, size_t n)
 {
     int64_t now = shell_local_time(), best;
     if (r.state == R_SNOOZE) {
-        snprintf(s, n, "отложен до %02d:%02d", (int)(r.snooze_at / 3600 % 24), (int)(r.snooze_at / 60 % 60));
+        snprintf(s, n, tr(TX_SNOOZED_TILL), (int)(r.snooze_at / 3600 % 24), (int)(r.snooze_at / 60 % 60));
         return;
     }
-    if (now < KNOWN || !clock_real) { snprintf(s, n, "нет времени: подключи телефон"); return; }
+    if (now < KNOWN || !clock_real) { snprintf(s, n, "%s", tr(TX_NO_CLOCK)); return; }
     best = next_on(now);
-    if (best < 0) { snprintf(s, n, al_n ? "все выключены" : "пока ни одного"); return; }
+    if (best < 0) { snprintf(s, n, "%s", tr(al_n ? TX_ALL_OFF : TX_NONE_YET)); return; }
     int m = (int)((best - now + 59) / 60);
-    if (m >= 60) snprintf(s, n, "через %d ч %d мин", m / 60, m % 60);
-    else snprintf(s, n, "через %d мин", m);
+    if (m >= 60) snprintf(s, n, tr(TX_IN_H_MIN), m / 60, m % 60);
+    else snprintf(s, n, tr(TX_IN_MIN), m);
 }
 
 /* a row's children: 0 the time, 1 the days, 2 the switch's touch area (its track, the track's knob), 3 the way's icon */
@@ -593,7 +591,7 @@ static void list_paint(void)
     lv_obj_set_size(list, SCR, SCR);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
-    th_text_at(list, th->small, th->text, "будильник", -1, 40);
+    th_text_at(list, th->small, th->text, tr(TX_ALARM), -1, 40);
     pg.next = th_text_at(list, th->tiny, th->dim, "", -1, 74);
     int y = 114;
     for (int i = 0; i < al_n; i++, y += ROW_H) {
@@ -623,7 +621,7 @@ static void list_paint(void)
         how_icon(b, a->how, ROW_W - 130, (ROW_H - 8) / 2 - 12);
         switch_paint(b, a->on);
     }
-    if (al_n < ALARM_MAX) th_button_at(list, (SCR - 200) / 2, y + 6, 200, "+ новый", false, add_tap), y += 56;
+    if (al_n < ALARM_MAX) th_button_at(list, (SCR - 200) / 2, y + 6, 200, tr(TX_NEW), false, add_tap), y += 56;
     if (y > SCR - 60) th_box(list, 0, y + 120, 1, 1, 0, th->bg); /* room to bring the last row up */
     char s[64];
     next_text(s, sizeof s);
@@ -681,7 +679,7 @@ static void how_tap(lv_event_t *e)
 {
     (void)e;
     pg.e.how = (uint8_t)((pg.e.how + 1) % ALARM_HOWS);
-    th_set_text(lv_obj_get_child(pg.how, 0), th_label(how_names[pg.e.how]));
+    th_set_text(lv_obj_get_child(pg.how, 0), th_label(tr((tx_t)(TX_HOW_BUTTON + pg.e.how))));
 }
 
 static void edit_save(void)
@@ -710,7 +708,6 @@ static void delete_tap(lv_event_t *e) { (void)e; lv_async_call(delete_async, NUL
 
 static void edit_paint(void)
 {
-    static const char *const d[7] = {"п", "в", "с", "ч", "п", "с", "в"};
     lv_obj_clean(pg.scr);
     pg.next = NULL;
     if (pg.e.name[0]) th_text_at(pg.scr, th->tiny, th->dim, pg.e.name, -1, 22);
@@ -722,13 +719,13 @@ static void edit_paint(void)
         lv_obj_set_style_border_width(c, 2, 0);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, day_tap, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_center(th_text(c, th->small, th->text, d[i]));
+        lv_obj_center(th_text(c, th->small, th->text, tr((tx_t)(TX_DAY1 + i))));
         day_paint(i);
     }
-    pg.how = th_button_at(pg.scr, (SCR - 270) / 2, 292, 270, how_names[pg.e.how], false, how_tap);
+    pg.how = th_button_at(pg.scr, (SCR - 270) / 2, 292, 270, tr((tx_t)(TX_HOW_BUTTON + pg.e.how)), false, how_tap);
     bool old = pg.edit < al_n;
-    if (old) th_button_at(pg.scr, 97, 352, 130, "удалить", false, delete_tap);
-    th_button_at(pg.scr, old ? 239 : 168, 352, 130, "готово", true, save_tap);
+    if (old) th_button_at(pg.scr, 97, 352, 130, tr(TX_DELETE), false, delete_tap);
+    th_button_at(pg.scr, old ? 239 : 168, 352, 130, tr(TX_DONE), true, save_tap);
 }
 
 void alarm_open(lv_obj_t *scr)

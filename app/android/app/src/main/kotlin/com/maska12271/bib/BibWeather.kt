@@ -59,7 +59,7 @@ object BibWeather {
     fun search(query: String, done: (List<Map<String, Any>>?) -> Unit) {
         io.execute {
             val found = try {
-                val r = get("https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=" + URLEncoder.encode(query, "UTF-8"))
+                val r = get("https://geocoding-api.open-meteo.com/v1/search?count=8&language=${BibLang.code}&name=" + URLEncoder.encode(query, "UTF-8"))
                     .optJSONArray("results")
                 (0 until (r?.length() ?: 0)).map { i ->
                     val c = r!!.getJSONObject(i)
@@ -134,7 +134,7 @@ object BibWeather {
                 }
             }
             BibLink.prefs(app).edit().apply {
-                if (failed) putString("wxError", "не получилось загрузить: проверь интернет") else remove("wxError")
+                if (failed) putString("wxError", tr("could not load: check the internet", "laadimine ei õnnestunud: kontrolli internetti", "не получилось загрузить: проверь интернет")) else remove("wxError")
             }.apply()
             main.post {
                 send(app)
@@ -199,6 +199,6 @@ object BibWeather {
             city.replace('\n', ' ').take(24) // the whole line stays under Bib's 400 bytes
         val min = d.getJSONArray("temperature_2m_min").getDouble(0).roundToInt()
         val max = d.getJSONArray("temperature_2m_max").getDouble(0).roundToInt()
-        return line to "$t°, сегодня $min°…$max°"
+        return line to tr("$t°, today $min°…$max°", "$t°, täna $min°…$max°", "$t°, сегодня $min°…$max°")
     }
 }

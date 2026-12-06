@@ -11,13 +11,15 @@ static const theme_t look = {
 };
 const theme_t *const th = &look;
 
-/* UTF-8 upper case for Latin and Russian, which is all the UI writes */
+/* UTF-8 upper case for Latin, Estonian and Russian, which is all the UI writes */
 static void caps(char *out, const char *text, int max) /* every case pair is the same length, so it works in place too */
 {
     const unsigned char *s = (const unsigned char *)text;
     int n = 0;
     while (*s && n < max) {
         if (*s >= 'a' && *s <= 'z') { out[n++] = (char)(*s++ - 32); continue; }
+        if (s[0] == 0xC3 && s[1] >= 0xA0 && s[1] <= 0xBE && s[1] != 0xB7) { out[n++] = (char)0xC3, out[n++] = (char)(s[1] - 0x20), s += 2; continue; } /* õ ä ö ü */
+        if (s[0] == 0xC5 && (s[1] == 0xA1 || s[1] == 0xBE)) { out[n++] = (char)0xC5, out[n++] = (char)(s[1] - 1), s += 2; continue; }          /* š ž */
         if (s[0] == 0xD0 && s[1] >= 0xB0 && s[1] <= 0xBF) { out[n++] = (char)0xD0, out[n++] = (char)(s[1] - 0x20), s += 2; continue; } /* а..п */
         if (s[0] == 0xD1 && s[1] >= 0x80 && s[1] <= 0x8F) { out[n++] = (char)0xD0, out[n++] = (char)(s[1] + 0x20), s += 2; continue; } /* р..я */
         if (s[0] == 0xD1 && s[1] == 0x91) { out[n++] = (char)0xD0, out[n++] = (char)0x81, s += 2; continue; }                   /* ё */

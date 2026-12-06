@@ -51,7 +51,7 @@ const char *friend_name(void); /* "" until introduced */
 const char *friend_off(void);  /* why the other one cannot be reached: Bluetooth or «Друг рядом» off; NULL: it can */
 
 /* ---------- the app, named after the friend ---------- */
-extern char friend_label[24]; /* «Друг» until they are introduced */
+extern char friend_label[24]; /* "" until they are introduced */
 void friend_init(void);
 void friend_open(lv_obj_t *scr);
 void friend_close(void);

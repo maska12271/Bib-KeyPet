@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Биб — панель</title>
+<title>Bib — panel</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -31,7 +31,7 @@ body:not(.ready) .facts{display:none}
 .rail{position:sticky;top:24px;display:flex;flex-direction:column;gap:16px}
 .brand{display:flex;align-items:baseline;gap:10px}
 .brand h1{font:600 28px/1 var(--mono);margin:0;letter-spacing:-.5px}
-.brand span{font:500 12px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+.brand>span{font:500 12px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
 .device{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;display:flex;flex-direction:column;align-items:center;gap:14px}
 .screen{width:180px;aspect-ratio:1;border-radius:50%;background:#000;border:6px solid #1f1f22;box-shadow:0 0 0 1px var(--line),0 20px 40px -20px #000;display:grid;place-items:center}
 .eyes{display:flex;gap:22px}
@@ -51,6 +51,14 @@ body:not(.linked) .eyes i{height:8px;opacity:.55;transform:translateY(10px);anim
 .tabs button:hover{color:var(--text);border-color:var(--line)}
 .tabs button.on{color:var(--text);border-bottom-color:var(--acc)}
 .rail footer{color:var(--dim);font-size:13px}
+/* every text is here in all three languages; the page shows the one in <html lang> */
+html[lang=en] span[lang]:not([lang=en]),html[lang=et] span[lang]:not([lang=et]),html[lang=ru] span[lang]:not([lang=ru]){display:none!important}
+.langs{margin-left:auto;align-self:center;display:flex;gap:4px}
+.langs button{min-height:32px;padding:0 9px;border-radius:8px;font:600 12px var(--mono);color:var(--dim)}
+.langs button.on{border-color:var(--acc);color:var(--acc)}
+.pick{position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-items:center;padding:24px}
+.pick div{display:grid;gap:12px;width:min(320px,100%);text-align:center}
+.pick h2{font:600 18px var(--sans);margin:0 0 8px}
 
 /* ---- the content ---- */
 main{min-width:0}
@@ -139,146 +147,146 @@ details p{margin:8px 0 0}
 </style>
 </head>
 <body>
+<div class="pick" id="pick" hidden><div>
+  <h2>Language · Keel · Язык</h2>
+  <button data-lang="en">English</button>
+  <button data-lang="et">Eesti</button>
+  <button data-lang="ru">Русский</button>
+</div></div>
 <div class="app">
   <aside class="rail">
-    <div class="brand"><h1>Биб</h1><span>панель брелока</span></div>
+    <div class="brand"><h1><span lang="en">Bib</span><span lang="et">Bib</span><span lang="ru">Биб</span></h1><span><span lang="en">keychain panel</span><span lang="et">võtmehoidja paneel</span><span lang="ru">панель брелока</span></span>
+      <div class="langs" id="langs"><button data-lang="en">EN</button><button data-lang="et">ET</button><button data-lang="ru">RU</button></div></div>
 
     <div class="device">
       <div class="screen" aria-hidden="true"><div class="eyes"><i></i><i></i></div></div>
-      <div class="status"><span class="dot"></span><span id="state">Не подключён</span></div>
+      <div class="status"><span class="dot"></span><span id="state"><span lang="en">Not connected</span><span lang="et">Pole ühendatud</span><span lang="ru">Не подключён</span></span></div>
       <dl class="facts">
-        <dt>Батарея</dt><dd id="bat">—</dd>
-        <dt>Прошивка</dt><dd id="ver">—</dd>
+        <dt><span lang="en">Battery</span><span lang="et">Aku</span><span lang="ru">Батарея</span></dt><dd id="bat">—</dd>
+        <dt><span lang="en">Firmware</span><span lang="et">Püsivara</span><span lang="ru">Прошивка</span></dt><dd id="ver">—</dd>
       </dl>
       <div class="connect">
-        <button class="main" id="usb">Подключить по кабелю</button>
-        <button id="ble">Без кабеля, по Bluetooth</button>
-        <a href="#" id="bleAll" class="muted" style="font-size:13px;text-align:center">Не видно в списке? Показать все устройства</a>
-        <a href="#" id="fresh" class="muted" style="font-size:13px;text-align:center">Брелок ещё не прошит? Прошить по кабелю</a>
+        <button class="main" id="usb"><span lang="en">Connect by cable</span><span lang="et">Ühenda kaabliga</span><span lang="ru">Подключить по кабелю</span></button>
+        <button id="ble"><span lang="en">No cable, over Bluetooth</span><span lang="et">Ilma kaablita, Bluetoothiga</span><span lang="ru">Без кабеля, по Bluetooth</span></button>
+        <a href="#" id="bleAll" class="muted" style="font-size:13px;text-align:center"><span lang="en">Not in the list? Show all devices</span><span lang="et">Pole loendis? Näita kõiki seadmeid</span><span lang="ru">Не видно в списке? Показать все устройства</span></a>
+        <a href="#" id="fresh" class="muted" style="font-size:13px;text-align:center"><span lang="en">Keychain not flashed yet? Flash it by cable</span><span lang="et">Võtmehoidjal pole veel püsivara? Paigalda kaabliga</span><span lang="ru">Брелок ещё не прошит? Прошить по кабелю</span></a>
       </div>
     </div>
 
-    <footer>На компьютере и Android — Chrome или Edge, на iPhone — бесплатный браузер Bluefy. Ничего не устанавливается:
-      страница говорит с брелоком прямо из браузера.
-      <a href="guide.html">Руководство: как кормить, играть и что значат лица</a> ·
-      <a href="https://github.com/maska12271/Bib-KeyPet" target="_blank" rel="noopener">Исходный код</a></footer>
+    <footer><span lang="en">On a computer or Android use Chrome or Edge, on iPhone the free Bluefy browser. Nothing is installed: the page talks to the keychain right from the browser.</span><span lang="et">Arvutis ja Androidis kasuta Chrome’i või Edge’i, iPhone’is tasuta brauserit Bluefy. Midagi ei paigaldata: leht suhtleb võtmehoidjaga otse brauserist.</span><span lang="ru">На компьютере и Android — Chrome или Edge, на iPhone — бесплатный браузер Bluefy. Ничего не устанавливается: страница говорит с брелоком прямо из браузера.</span>
+      <a href="guide.html"><span lang="en">Guide (in Russian): feeding, playing and what the faces mean</span><span lang="et">Juhend (vene keeles): söötmine, mängimine ja mida näod tähendavad</span><span lang="ru">Руководство: как кормить, играть и что значат лица</span></a> ·
+      <a href="https://github.com/maska12271/Bib-KeyPet" target="_blank" rel="noopener"><span lang="en">Source code</span><span lang="et">Lähtekood</span><span lang="ru">Исходный код</span></a></footer>
   </aside>
 
   <main>
     <div class="notice" id="nobrowser" hidden>
-      Этот браузер не умеет работать с брелоком. Открой эту страницу в <b>Google Chrome</b> или <b>Microsoft Edge</b>
-      (на компьютере или Android), а на iPhone — в бесплатном браузере <b>Bluefy</b> из App Store.
+      <span lang="en">This browser can’t talk to the keychain. Open this page in <b>Google Chrome</b> or <b>Microsoft Edge</b> (on a computer or Android), on iPhone in the free <b>Bluefy</b> browser from the App Store.</span><span lang="et">See brauser ei oska võtmehoidjaga suhelda. Ava see leht <b>Google Chrome’is</b> või <b>Microsoft Edge’is</b> (arvutis või Androidis), iPhone’is tasuta brauseris <b>Bluefy</b> App Store’ist.</span><span lang="ru">Этот браузер не умеет работать с брелоком. Открой эту страницу в <b>Google Chrome</b> или <b>Microsoft Edge</b> (на компьютере или Android), а на iPhone — в бесплатном браузере <b>Bluefy</b> из App Store.</span>
     </div>
 
     <nav id="tabs" class="tabs gated" role="tablist">
-      <button data-tab="settings" class="on" role="tab">Настройки</button>
-      <button data-tab="flash" role="tab">Обновление</button>
+      <button data-tab="settings" class="on" role="tab"><span lang="en">Settings</span><span lang="et">Seaded</span><span lang="ru">Настройки</span></button>
+      <button data-tab="flash" role="tab"><span lang="en">Update</span><span lang="et">Uuendus</span><span lang="ru">Обновление</span></button>
     </nav>
 
     <section data-tab="settings" class="gated">
-      <p class="muted" style="margin:0 0 16px">Изменения сохраняются в самом брелоке сразу.</p>
+      <p class="muted" style="margin:0 0 16px"><span lang="en">Changes are saved in the keychain right away.</span><span lang="et">Muudatused salvestatakse kohe võtmehoidjasse.</span><span lang="ru">Изменения сохраняются в самом брелоке сразу.</span></p>
 
       <div class="cards">
         <div class="card">
-          <h3>Экран и батарея</h3>
-          <div class="toggle"><div>Режим энергосбережения<small>не больше 20 кадров в секунду, глаза не катаются от наклона, микрофон выключен, во сне выключается Bluetooth (уведомления придут, когда Биб проснётся)</small></div>
-            <label class="switch"><input type="checkbox" id="eco" aria-label="Режим энергосбережения"><span></span></label></div>
-          <div><label for="power">Засыпать, если Биба не трогать</label>
+          <h3><span lang="en">Screen and battery</span><span lang="et">Ekraan ja aku</span><span lang="ru">Экран и батарея</span></h3>
+          <div class="toggle"><div><span lang="en">Power saving</span><span lang="et">Energiasääst</span><span lang="ru">Режим энергосбережения</span><small><span lang="en">no more than 20 frames a second, the eyes don’t roll with tilting, the microphone is off, Bluetooth switches off while asleep (notifications arrive when Bib wakes)</span><span lang="et">kuni 20 kaadrit sekundis, silmad ei veere kallutamisel, mikrofon on väljas, une ajal lülitub Bluetooth välja (teavitused tulevad, kui Bib ärkab)</span><span lang="ru">не больше 20 кадров в секунду, глаза не катаются от наклона, микрофон выключен, во сне выключается Bluetooth (уведомления придут, когда Биб проснётся)</span></small></div>
+            <label class="switch"><input type="checkbox" id="eco" data-aria="Power saving|Energiasääst|Режим энергосбережения"><span></span></label></div>
+          <div><label for="power"><span lang="en">Sleep when Bib is left alone</span><span lang="et">Jää magama, kui Bibi ei puututa</span><span lang="ru">Засыпать, если Биба не трогать</span></label>
             <select id="power">
-              <option value="15">через 15 секунд (дольше всего работает)</option>
-              <option value="30">через 30 секунд</option>
-              <option value="60">через 1 минуту</option>
-              <option value="120">через 2 минуты</option>
-              <option value="300">через 5 минут</option>
-              <option value="0">никогда (батарея сядет быстро)</option>
+              <option value="15" data-tr="after 15 seconds (lasts longest)|15 sekundi pärast (kestab kõige kauem)|через 15 секунд (дольше всего работает)">after 15 seconds (lasts longest)</option>
+              <option value="30" data-tr="after 30 seconds|30 sekundi pärast|через 30 секунд">after 30 seconds</option>
+              <option value="60" data-tr="after 1 minute|1 minuti pärast|через 1 минуту">after 1 minute</option>
+              <option value="120" data-tr="after 2 minutes|2 minuti pärast|через 2 минуты">after 2 minutes</option>
+              <option value="300" data-tr="after 5 minutes|5 minuti pärast|через 5 минут">after 5 minutes</option>
+              <option value="0" data-tr="never (the battery drains fast)|mitte kunagi (aku tühjeneb kiiresti)|никогда (батарея сядет быстро)">never (the battery drains fast)</option>
             </select></div>
-          <p class="muted">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Пока открыты, например, таймер, фонарик, пульт, «Друг» или «Спросить», Биб не засыпает.</p>
-          <div><label for="bright">Яркость</label>
+          <p class="muted"><span lang="en">A touch, a button, picking it up or a notification wakes it. While, say, the timer, torch, remote, “Friend” or “Ask” is open, Bib doesn’t sleep.</span><span lang="et">Ärkab puudutusest, nupust, kätte võtmisest ja teavitusest. Kuni on avatud näiteks taimer, taskulamp, pult, „Sõber“ või „Küsi“, Bib magama ei jää.</span><span lang="ru">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Пока открыты, например, таймер, фонарик, пульт, «Друг» или «Спросить», Биб не засыпает.</span></p>
+          <div><label for="bright"><span lang="en">Brightness</span><span lang="et">Heledus</span><span lang="ru">Яркость</span></label>
             <div class="range"><input type="range" id="bright" min="10" max="100" step="5" value="80"><output id="brightOut">80%</output></div></div>
         </div>
 
         <div class="card">
-          <h3>Погода</h3>
+          <h3><span lang="en">Weather</span><span lang="et">Ilm</span><span lang="ru">Погода</span></h3>
           <ul class="towns" id="towns"></ul>
-          <div id="cityBox"><label for="city">Добавить город (до трёх)</label>
-            <input type="text" id="city" placeholder="Начни писать название" autocomplete="off" enterkeyhint="search"></div>
+          <div id="cityBox"><label for="city"><span lang="en">Add a town (up to three)</span><span lang="et">Lisa linn (kuni kolm)</span><span lang="ru">Добавить город (до трёх)</span></label>
+            <input type="text" id="city" data-ph="Start typing a name|Hakka nime kirjutama|Начни писать название" autocomplete="off" enterkeyhint="search"></div>
           <div class="cities" id="cities"></div>
-          <p class="muted" id="wx">Выбери город: прогноз уйдёт в приложение «Погода» на брелоке.</p>
-          <div class="row"><button id="wxRefresh" hidden>Обновить прогноз</button><span class="saved" id="wxSent">Отправлено на брелок</span></div>
-          <p class="muted" style="font-size:12px">Прогноз <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
-            приходит на брелок, когда эта страница к нему подключена. Сервису уходят только координаты выбранных городов.
-            На брелоке города листаются свайпом в сторону.</p>
+          <p class="muted" id="wx"><span lang="en">Pick a town: the forecast goes to the “Weather” app on the keychain.</span><span lang="et">Vali linn: ennustus läheb võtmehoidja äppi „Ilm“.</span><span lang="ru">Выбери город: прогноз уйдёт в приложение «Погода» на брелоке.</span></p>
+          <div class="row"><button id="wxRefresh" hidden><span lang="en">Refresh forecast</span><span lang="et">Värskenda ennustust</span><span lang="ru">Обновить прогноз</span></button><span class="saved" id="wxSent"><span lang="en">Sent to the keychain</span><span lang="et">Saadetud võtmehoidjale</span><span lang="ru">Отправлено на брелок</span></span></div>
+          <p class="muted" style="font-size:12px"><span lang="en">The <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> forecast reaches the keychain while this page is connected to it. The service gets only the coordinates of the towns picked. On the keychain a swipe sideways changes the town.</span><span lang="et"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> ennustus jõuab võtmehoidjasse, kui see leht on temaga ühendatud. Teenusele lähevad ainult valitud linnade koordinaadid. Võtmehoidjal saab linnu vahetada küljele tõmmates.</span><span lang="ru">Прогноз <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> приходит на брелок, когда эта страница к нему подключена. Сервису уходят только координаты выбранных городов. На брелоке города листаются свайпом в сторону.</span></p>
         </div>
 
         <div class="card">
-          <h3>Списки</h3>
+          <h3><span lang="en">Lists</span><span lang="et">Nimekirjad</span><span lang="ru">Списки</span></h3>
           <div class="row chips" id="listTabs"></div>
-          <div class="add" id="listAdd" hidden><input type="text" id="itemText" placeholder="Купить, сделать…" autocomplete="off"
-              enterkeyhint="done" aria-label="Новая строка"><button id="itemAdd">Добавить</button></div>
+          <div class="add" id="listAdd" hidden><input type="text" id="itemText" data-ph="Buy, do…|Osta, tee…|Купить, сделать…" autocomplete="off"
+              enterkeyhint="done" data-aria="New line|Uus rida|Новая строка"><button id="itemAdd"><span lang="en">Add</span><span lang="et">Lisa</span><span lang="ru">Добавить</span></button></div>
           <ul class="items" id="items"></ul>
-          <div class="row" id="listTools" hidden><button id="listClear">Убрать отмеченные</button><button id="listDelete">Удалить список</button></div>
-          <div class="add" id="listNewBox"><input type="text" id="listName" placeholder="Покупки, дела…" autocomplete="off"
-              enterkeyhint="done" aria-label="Название нового списка"><button id="listNew">Новый список</button></div>
-          <p class="muted" style="font-size:12px">До трёх списков и 60 строк. Отмечать можно здесь и на брелоке (приложение «Список»,
-            другой список — свайпом в сторону). Списки хранятся в этом браузере и заменяют на брелоке те, что там были.</p>
+          <div class="row" id="listTools" hidden><button id="listClear"><span lang="en">Remove ticked</span><span lang="et">Eemalda märgitud</span><span lang="ru">Убрать отмеченные</span></button><button id="listDelete"><span lang="en">Delete list</span><span lang="et">Kustuta nimekiri</span><span lang="ru">Удалить список</span></button></div>
+          <div class="add" id="listNewBox"><input type="text" id="listName" data-ph="Shopping, to-dos…|Ostud, tegemised…|Покупки, дела…" autocomplete="off"
+              enterkeyhint="done" data-aria="Name of the new list|Uue nimekirja nimi|Название нового списка"><button id="listNew"><span lang="en">New list</span><span lang="et">Uus nimekiri</span><span lang="ru">Новый список</span></button></div>
+          <p class="muted" style="font-size:12px"><span lang="en">Up to three lists and 60 lines. Tick here or on the keychain (the “List” app, swipe sideways for another list). The lists are kept in this browser and replace those on the keychain.</span><span lang="et">Kuni kolm nimekirja ja 60 rida. Märkida saab siin ja võtmehoidjal (äpp „Nimekiri“, teise nimekirja juurde küljele tõmmates). Nimekirjad hoitakse selles brauseris ja need asendavad võtmehoidja omad.</span><span lang="ru">До трёх списков и 60 строк. Отмечать можно здесь и на брелоке (приложение «Список», другой список — свайпом в сторону). Списки хранятся в этом браузере и заменяют на брелоке те, что там были.</span></p>
         </div>
 
         <div class="card">
-          <h3>Найти брелок</h3>
-          <p class="muted">Биб запищит на полной громкости и замигает, пока его не тронут (не дольше минуты).</p>
-          <div class="row"><button id="find">Позвать Биба</button><span class="saved" id="found">Нашёлся!</span></div>
+          <h3><span lang="en">Find the keychain</span><span lang="et">Leia võtmehoidja</span><span lang="ru">Найти брелок</span></h3>
+          <p class="muted"><span lang="en">Bib squeaks at full volume and blinks until touched (for a minute at most).</span><span lang="et">Bib piiksub täie häälega ja vilgub, kuni teda puudutatakse (kõige kauem minuti).</span><span lang="ru">Биб запищит на полной громкости и замигает, пока его не тронут (не дольше минуты).</span></p>
+          <div class="row"><button id="find"><span lang="en">Call Bib</span><span lang="et">Kutsu Bibi</span><span lang="ru">Позвать Биба</span></button><span class="saved" id="found"><span lang="en">Found it!</span><span lang="et">Leitud!</span><span lang="ru">Нашёлся!</span></span></div>
         </div>
 
         <div class="card" id="friendCard" hidden>
-          <h3>Друг</h3>
+          <h3><span lang="en">Friend</span><span lang="et">Sõber</span><span lang="ru">Друг</span></h3>
           <p id="friendName" style="margin:0"></p>
-          <div class="row" id="friendTools"><button id="friendForget">Забыть друга</button></div>
+          <div class="row" id="friendTools"><button id="friendForget"><span lang="en">Forget the friend</span><span lang="et">Unusta sõber</span><span lang="ru">Забыть друга</span></button></div>
           <p class="muted" id="friendNote"></p>
           <p class="muted" id="farNote" hidden></p>
         </div>
 
         <div class="card">
-          <h3>Имя в Bluetooth</h3>
-          <div><label for="btname">Так брелок увидят телефоны и компьютеры</label>
+          <h3><span lang="en">Bluetooth name</span><span lang="et">Bluetoothi nimi</span><span lang="ru">Имя в Bluetooth</span></h3>
+          <div><label for="btname"><span lang="en">How phones and computers will see the keychain</span><span lang="et">Nii näevad võtmehoidjat telefonid ja arvutid</span><span lang="ru">Так брелок увидят телефоны и компьютеры</span></label>
             <input type="text" id="btname" maxlength="18" placeholder="Bib" autocomplete="off"></div>
-          <div class="row"><button class="main" id="saveBt">Сохранить имя</button><span class="saved" id="savedBt">Сохранено</span></div>
-          <p class="muted" id="btNote">Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Уже подключённый телефон или компьютер может показывать старое имя,
-            пока брелок не забудут в настройках Bluetooth и не подключат заново.</p>
+          <div class="row"><button class="main" id="saveBt"><span lang="en">Save name</span><span lang="et">Salvesta nimi</span><span lang="ru">Сохранить имя</span></button><span class="saved" id="savedBt"><span lang="en">Saved</span><span lang="et">Salvestatud</span><span lang="ru">Сохранено</span></span></div>
+          <p class="muted" id="btNote"><span lang="en">Latin letters, digits, space and . _ -, up to 18 characters. A phone or computer already connected may show the old name until the keychain is forgotten in its Bluetooth settings and connected again.</span><span lang="et">Ladina tähed, numbrid, tühik ja . _ -, kuni 18 märki. Juba ühendatud telefon või arvuti võib näidata vana nime, kuni võtmehoidja Bluetoothi seadetes unustatakse ja uuesti ühendatakse.</span><span lang="ru">Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Уже подключённый телефон или компьютер может показывать старое имя, пока брелок не забудут в настройках Bluetooth и не подключат заново.</span></p>
         </div>
 
         <div class="card">
-          <h3>Ночной режим</h3>
-          <div class="toggle"><div>Включать ночью<small>экран тусклый (20%), звуки выключены, уведомления не всплывают, но сохраняются</small></div>
-            <label class="switch"><input type="checkbox" id="night" aria-label="Ночной режим"><span></span></label></div>
-          <div class="row"><div style="flex:1"><label for="nfrom">С</label><select id="nfrom"></select></div>
-            <div style="flex:1"><label for="nto">До</label><select id="nto"></select></div></div>
-          <p class="muted">Время брелок берёт с iPhone, из приложения «Биб» или с этой страницы при подключении. Включить и выключить можно и на самом брелоке: свайп вниз по Бибу, луна.</p>
+          <h3><span lang="en">Night mode</span><span lang="et">Öörežiim</span><span lang="ru">Ночной режим</span></h3>
+          <div class="toggle"><div><span lang="en">Switch on at night</span><span lang="et">Lülita ööseks sisse</span><span lang="ru">Включать ночью</span><small><span lang="en">dim screen (20%), no sounds, notifications don’t pop up but are kept</span><span lang="et">tuhm ekraan (20%), helid väljas, teavitused ei hüppa ette, kuid säilivad</span><span lang="ru">экран тусклый (20%), звуки выключены, уведомления не всплывают, но сохраняются</span></small></div>
+            <label class="switch"><input type="checkbox" id="night" data-aria="Night mode|Öörežiim|Ночной режим"><span></span></label></div>
+          <div class="row"><div style="flex:1"><label for="nfrom"><span lang="en">From</span><span lang="et">Alates</span><span lang="ru">С</span></label><select id="nfrom"></select></div>
+            <div style="flex:1"><label for="nto"><span lang="en">To</span><span lang="et">Kuni</span><span lang="ru">До</span></label><select id="nto"></select></div></div>
+          <p class="muted"><span lang="en">The keychain takes the time from the iPhone, the Bib app or this page when connecting. Night can also be switched on the keychain itself: swipe down on Bib, the moon.</span><span lang="et">Kellaaja võtab võtmehoidja iPhone’ist, Bibi äpist või sellelt lehelt ühendumisel. Öörežiimi saab sisse ja välja lülitada ka võtmehoidjal: tõmba Bibil alla, kuu.</span><span lang="ru">Время брелок берёт с iPhone, из приложения «Биб» или с этой страницы при подключении. Включить и выключить можно и на самом брелоке: свайп вниз по Бибу, луна.</span></p>
         </div>
 
         <div class="card">
-          <h3>Уведомления</h3>
-          <div><label for="privacy">Что видно на экране брелока</label>
+          <h3><span lang="en">Notifications</span><span lang="et">Teavitused</span><span lang="ru">Уведомления</span></h3>
+          <div><label for="privacy"><span lang="en">What the keychain’s screen shows</span><span lang="et">Mida võtmehoidja ekraan näitab</span><span lang="ru">Что видно на экране брелока</span></label>
             <select id="privacy">
-              <option value="1">Скрыто: приложение и время, текст — когда откроешь</option>
-              <option value="0">Открыто: всё сразу</option>
-              <option value="2">Выключены: текст не приходит вообще</option>
+              <option value="1" data-tr="Hidden: app and time, the text when you open it|Peidetud: äpp ja kellaaeg, tekst avamisel|Скрыто: приложение и время, текст — когда откроешь">Hidden: app and time, the text when you open it</option>
+              <option value="0" data-tr="Open: everything at once|Avatud: kõik kohe|Открыто: всё сразу">Open: everything at once</option>
+              <option value="2" data-tr="Off: the text doesn’t arrive at all|Väljas: tekst ei tule üldse|Выключены: текст не приходит вообще">Off: the text doesn’t arrive at all</option>
             </select></div>
-          <p class="muted">Коды, пароли и банки брелок не сохраняет ни в каком режиме.</p>
-          <p class="muted"><b style="color:var(--text)">Подключить телефон:</b> iPhone — Настройки → Bluetooth → <span class="btShown">Bib</span>; Android — в приложении «Биб». Затем подтверди код на брелоке верхней кнопкой.</p>
+          <p class="muted"><span lang="en">Codes, passwords and bank messages are never kept, in any mode.</span><span lang="et">Koode, paroole ja pangateateid võtmehoidja ei salvesta üheski režiimis.</span><span lang="ru">Коды, пароли и банки брелок не сохраняет ни в каком режиме.</span></p>
+          <p class="muted"><b style="color:var(--text)"><span lang="en">Connect a phone:</span><span lang="et">Telefoni ühendamine:</span><span lang="ru">Подключить телефон:</span></b> <span lang="en">iPhone: Settings → Bluetooth →</span><span lang="et">iPhone: Seaded → Bluetooth →</span><span lang="ru">iPhone — Настройки → Bluetooth →</span> <span class="btShown">Bib</span><span lang="en">; Android: in the Bib app. Then confirm the code on the keychain with the top button.</span><span lang="et">; Android: Bibi äpis. Siis kinnita võtmehoidjal kood ülemise nupuga.</span><span lang="ru">; Android — в приложении «Биб». Затем подтверди код на брелоке верхней кнопкой.</span></p>
         </div>
 
         <div class="card wide">
-          <h3>Батарея</h3>
-          <p class="muted">Как быстро садится заряд: по записям самого брелока (одна в минуту, последние ~17 часов).</p>
-          <div class="row"><button id="batShow">Показать расход</button><a id="batCsv" class="muted" hidden download="bib-battery.csv">Скачать CSV</a></div>
+          <h3><span lang="en">Battery</span><span lang="et">Aku</span><span lang="ru">Батарея</span></h3>
+          <p class="muted"><span lang="en">How fast it drains: from the keychain’s own records (one a minute, the last ~17 hours).</span><span lang="et">Kui kiiresti aku tühjeneb: võtmehoidja enda kirjete järgi (üks minutis, viimased ~17 tundi).</span><span lang="ru">Как быстро садится заряд: по записям самого брелока (одна в минуту, последние ~17 часов).</span></p>
+          <div class="row"><button id="batShow"><span lang="en">Show usage</span><span lang="et">Näita kulu</span><span lang="ru">Показать расход</span></button><a id="batCsv" class="muted" hidden download="bib-battery.csv"><span lang="en">Download CSV</span><span lang="et">Laadi CSV alla</span><span lang="ru">Скачать CSV</span></a></div>
           <canvas id="batChart" height="160" hidden style="width:100%"></canvas>
-          <p class="muted" id="batNote" hidden style="font-size:12px">Оранжевое: на батарее, зелёное: на зарядке; черта: брелок
-            включился заново (перезапуск или обновление).</p>
+          <p class="muted" id="batNote" hidden style="font-size:12px"><span lang="en">Orange: on battery, green: charging; a line: the keychain started again (restart or update).</span><span lang="et">Oranž: akul, roheline: laadimisel; kriips: võtmehoidja käivitus uuesti (taaskäivitus või uuendus).</span><span lang="ru">Оранжевое: на батарее, зелёное: на зарядке; черта: брелок включился заново (перезапуск или обновление).</span></p>
           <div id="batStarts"></div>
         </div>
 
         <div class="card wide">
-          <h3>Что Биб замечает</h3>
+          <h3><span lang="en">What Bib notices</span><span lang="et">Mida Bib märkab</span><span lang="ru">Что Биб замечает</span></h3>
           <div class="toggles" id="feats"></div>
         </div>
       </div>
@@ -288,31 +296,28 @@ details p{margin:8px 0 0}
       <p class="muted" id="fwinfo" style="margin:0 0 16px"></p>
       <div class="cards">
         <div class="card wide" id="otaCard">
-          <h3>По Bluetooth</h3>
-          <p class="muted" id="otaInfo">Подключи Биба по Bluetooth.</p>
-          <div id="news" hidden><p class="muted">Что нового:</p><ul id="newsList" class="news"></ul></div>
-          <div class="pstep" id="sendStep" hidden><div class="plabel"><span>Передача и запись на брелок</span><output id="sendPct">0%</output></div>
+          <h3><span lang="en">Over Bluetooth</span><span lang="et">Bluetoothi kaudu</span><span lang="ru">По Bluetooth</span></h3>
+          <p class="muted" id="otaInfo"><span lang="en">Connect Bib over Bluetooth.</span><span lang="et">Ühenda Bib Bluetoothiga.</span><span lang="ru">Подключи Биба по Bluetooth.</span></p>
+          <div id="news" hidden><p class="muted"><span lang="en">What’s new (in Russian):</span><span lang="et">Mis on uut (vene keeles):</span><span lang="ru">Что нового:</span></p><ul id="newsList" class="news"></ul></div>
+          <div class="pstep" id="sendStep" hidden><div class="plabel"><span><span lang="en">Sending and writing to the keychain</span><span lang="et">Saatmine ja võtmehoidjale kirjutamine</span><span lang="ru">Передача и запись на брелок</span></span><output id="sendPct">0%</output></div>
             <div class="bar"><i id="sendBar"></i></div></div>
-          <p id="otaState" class="muted">Около двух минут. Держи брелок рядом и не закрывай страницу. Питомец, настройки и подключённый
-            телефон сохраняются.</p>
-          <div class="row"><button class="main" id="ota" disabled>Обновить по Bluetooth</button></div>
+          <p id="otaState" class="muted"><span lang="en">About two minutes. Keep the keychain close and don’t close the page. The pet, settings and connected phone are kept.</span><span lang="et">Umbes kaks minutit. Hoia võtmehoidja lähedal ja ära sulge lehte. Lemmik, seaded ja ühendatud telefon säilivad.</span><span lang="ru">Около двух минут. Держи брелок рядом и не закрывай страницу. Питомец, настройки и подключённый телефон сохраняются.</span></p>
+          <div class="row"><button class="main" id="ota" disabled><span lang="en">Update over Bluetooth</span><span lang="et">Uuenda Bluetoothi kaudu</span><span lang="ru">Обновить по Bluetooth</span></button></div>
         </div>
         <ol class="steps wide" id="usbSteps">
-          <li><b>Подключи кабель</b><span class="muted">USB-C, который передаёт данные, а не «только зарядка».</span></li>
-          <li><b>Нажми «Прошить»</b><span class="muted">и выбери в списке <b>USB JTAG/serial</b>.</span></li>
-          <li><b>Подожди минуту</b><span class="muted">Не отключай кабель, пока полоска не дойдёт до конца.</span></li>
+          <li><b><span lang="en">Plug in the cable</span><span lang="et">Ühenda kaabel</span><span lang="ru">Подключи кабель</span></b><span class="muted"><span lang="en">A USB-C cable that carries data, not a charge-only one.</span><span lang="et">USB-C kaabel, mis edastab andmeid, mitte ainult ei lae.</span><span lang="ru">USB-C, который передаёт данные, а не «только зарядка».</span></span></li>
+          <li><b><span lang="en">Press “Flash”</span><span lang="et">Vajuta „Paigalda“</span><span lang="ru">Нажми «Прошить»</span></b><span class="muted"><span lang="en">and pick <b>USB JTAG/serial</b> in the list.</span><span lang="et">ja vali loendist <b>USB JTAG/serial</b>.</span><span lang="ru">и выбери в списке <b>USB JTAG/serial</b>.</span></span></li>
+          <li><b><span lang="en">Wait a minute</span><span lang="et">Oota minut</span><span lang="ru">Подожди минуту</span></b><span class="muted"><span lang="en">Don’t unplug until the bar is full.</span><span lang="et">Ära eemalda kaablit enne, kui riba on täis.</span><span lang="ru">Не отключай кабель, пока полоска не дойдёт до конца.</span></span></li>
         </ol>
         <div class="card wide" id="usbFlash">
-          <h3>По кабелю</h3>
+          <h3><span lang="en">By cable</span><span lang="et">Kaabliga</span><span lang="ru">По кабелю</span></h3>
           <div class="flashbox">
-            <button class="main" id="flash">Прошить</button>
-            <div><div class="bar"><i id="prog"></i></div><p id="flashState" class="muted" style="margin-top:8px">Питомец, настройки и подключённые устройства при обновлении сохраняются.</p></div>
+            <button class="main" id="flash"><span lang="en">Flash</span><span lang="et">Paigalda</span><span lang="ru">Прошить</span></button>
+            <div><div class="bar"><i id="prog"></i></div><p id="flashState" class="muted" style="margin-top:8px"><span lang="en">The pet, settings and connected devices are kept through an update.</span><span lang="et">Lemmik, seaded ja ühendatud seadmed säilivad uuendamisel.</span><span lang="ru">Питомец, настройки и подключённые устройства при обновлении сохраняются.</span></p></div>
           </div>
-          <details class="muted"><summary>Не получается?</summary>
-            <p>Брелок не появляется в списке: попробуй другой кабель или другой USB-порт. На Linux один раз выполни
-              <code>sudo usermod -aG dialout $USER</code> и перезайди.</p>
-            <p>Прошивка не начинается: зажми нижнюю кнопку брелока, коротко нажми верхнюю и отпусти нижнюю. Брелок войдёт
-              в режим прошивки; снова нажми «Прошить».</p></details>
+          <details class="muted"><summary><span lang="en">Not working?</span><span lang="et">Ei õnnestu?</span><span lang="ru">Не получается?</span></summary>
+            <p><span lang="en">The keychain isn’t in the list: try another cable or USB port. On Linux run <code>sudo usermod -aG dialout $USER</code> once and log in again.</span><span lang="et">Võtmehoidjat pole loendis: proovi teist kaablit või USB-porti. Linuxis käivita üks kord <code>sudo usermod -aG dialout $USER</code> ja logi uuesti sisse.</span><span lang="ru">Брелок не появляется в списке: попробуй другой кабель или другой USB-порт. На Linux один раз выполни <code>sudo usermod -aG dialout $USER</code> и перезайди.</span></p>
+            <p><span lang="en">Flashing won’t start: hold the keychain’s bottom button, press the top one briefly and let the bottom one go. The keychain enters flashing mode; press “Flash” again.</span><span lang="et">Paigaldamine ei alga: hoia võtmehoidja alumist nuppu, vajuta korraks ülemist ja lase alumine lahti. Võtmehoidja läheb paigaldusrežiimi; vajuta uuesti „Paigalda“.</span><span lang="ru">Прошивка не начинается: зажми нижнюю кнопку брелока, коротко нажми верхнюю и отпусти нижнюю. Брелок войдёт в режим прошивки; снова нажми «Прошить».</span></p></details>
         </div>
       </div>
     </section>
@@ -331,28 +336,46 @@ for (const k of Object.keys(localStorage)) {
   if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k));
 }
 const $ = id => document.getElementById(id);
-const FEATS = [
-  [0, 'Тряска', 'встряхнёшь — закружится голова'],
-  [1, 'Подуть', 'подуешь в микрофон — зажмурится'],
-  [2, 'Сон экраном вниз', 'положишь экраном вниз — уснёт и погасит экран'],
-  [3, 'Звук', 'Биб пищит, мурчит и ворчит'],
-  [4, 'Зарядка', 'на зарядке радуется (но не наедается: кормить нужно самому)'],
-  [6, 'Громкие звуки', 'хлопок рядом его пугает'],
-  [7, 'Друг рядом', 'замечает второго Биба и получает от него чувства (Bluetooth)'],
+/* ---------- the language: English, Estonian or Russian, asked once; Bib is told the same ("lang xx") ---------- */
+const LANGS = ['en', 'et', 'ru'];
+let chosen = LANGS.includes(localStorage.getItem('bib.lang')), lang = chosen ? localStorage.getItem('bib.lang') : 'en';
+/* T: a text in all three, for innerHTML (the page shows one, and a change of language needs no redrawing);
+   tr: the one now, where there can be no markup (attributes, options, confirm labels) */
+const T = (en, et, ru) => `<span lang="en">${en}</span><span lang="et">${et}</span><span lang="ru">${ru}</span>`;
+const tr = (en, et, ru) => [en, et, ru][LANGS.indexOf(lang)];
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`); /* names and messages from outside, into innerHTML */
+function relang() {
+  document.documentElement.lang = lang;
+  document.title = tr('Bib — panel', 'Bib — paneel', 'Биб — панель');
+  const at = LANGS.indexOf(lang);
+  document.querySelectorAll('[data-tr]').forEach(el => el.textContent = el.dataset.tr.split('|')[at]);
+  document.querySelectorAll('[data-ph]').forEach(el => el.placeholder = el.dataset.ph.split('|')[at]);
+  document.querySelectorAll('[data-aria]').forEach(el => el.setAttribute('aria-label', el.dataset.aria.split('|')[at]));
+  document.querySelectorAll('#langs button').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
+}
+const FEATS = [ /* [number, name, what it does], each in en|et|ru */
+  [0, 'Shaking|Raputamine|Тряска', 'shake it and its head spins|raputad ja tal käib pea ringi|встряхнёшь — закружится голова'],
+  [1, 'Blowing|Puhumine|Подуть', 'blow into the microphone and it squints|puhud mikrofoni ja ta kissitab silmi|подуешь в микрофон — зажмурится'],
+  [2, 'Face-down sleep|Uni ekraaniga alla|Сон экраном вниз', 'laid face down it sleeps and the screen goes off|ekraaniga alla pandult ta uinub ja ekraan kustub|положишь экраном вниз — уснёт и погасит экран'],
+  [3, 'Sound|Heli|Звук', 'Bib squeaks, purrs and grumbles|Bib piiksub, nurrub ja toriseb|Биб пищит, мурчит и ворчит'],
+  [4, 'Charging|Laadimine|Зарядка', 'happy on the charger (but not fed: feeding is your job)|laadijal on ta rõõmus (aga kõht täis ei saa: söötma pead ise)|на зарядке радуется (но не наедается: кормить нужно самому)'],
+  [6, 'Loud sounds|Valjud helid|Громкие звуки', 'a bang nearby frightens it|lähedane pauk ehmatab teda|хлопок рядом его пугает'],
+  [7, 'Friend nearby|Sõber lähedal|Друг рядом', 'notices the other Bib and gets its feelings (Bluetooth)|märkab teist Bibi ja saab temalt tundeid (Bluetooth)|замечает второго Биба и получает от него чувства (Bluetooth)'],
 ];
 /* the cable only on a computer: a phone (Bluefy on the iPhone, Chrome on Android) gets Bluetooth only */
 const desktop = 'serial' in navigator && !(navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
 if (!desktop) {
   $('usb').hidden = $('usbSteps').hidden = $('usbFlash').hidden = $('fresh').hidden = true;
   $('ble').classList.add('main');
-  $('ble').textContent = 'Подключить по Bluetooth';
+  $('ble').innerHTML = T('Connect over Bluetooth', 'Ühenda Bluetoothiga', 'Подключить по Bluetooth');
 }
 if (!('bluetooth' in navigator)) {
   $('ble').hidden = $('bleAll').hidden = true;
   if (!('serial' in navigator)) $('nobrowser').hidden = false;
 }
 const fw = window.BIB_FIRMWARE;
-$('fwinfo').textContent = fw ? `Самая новая версия: ${fw.version} от ${fw.built}.` : 'Файл прошивки не найден (docs/firmware/firmware.js).';
+$('fwinfo').innerHTML = fw ? T(`Newest version: ${fw.version} of ${fw.built}.`, `Uusim versioon: ${fw.version}, ${fw.built}.`, `Самая новая версия: ${fw.version} от ${fw.built}.`)
+  : T('Firmware file not found (docs/firmware/firmware.js).', 'Püsivara faili ei leitud (docs/firmware/firmware.js).', 'Файл прошивки не найден (docs/firmware/firmware.js).');
 
 /* ---------- the link: a USB serial port (Web Serial) or Bluetooth ---------- */
 const SVC = '50495044-4247-4b45-5950-455400000001', RX = '50495044-4247-4b45-5950-455400000002', TX = '50495044-4247-4b45-5950-455400000003';
@@ -387,7 +410,7 @@ function onLine(l) {
   if (l.startsWith('@O ')) otaLine(l.split(' '));
   else if (l.startsWith('@S ')) {
     const s = JSON.parse(l.slice(3));
-    $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
+    $('bat').innerHTML = s.bat >= 0 ? `${+s.bat}%${s.ch ? ' · ' + T('charging', 'laeb', 'заряжается') : ''}` : '—';
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
   else if (l.startsWith('@A far ')) BibFar.marker(l.slice(7).trim());
   else if (l.trim() === '@A friend') send('config'); /* introduced, or forgotten: what do they share now? */
@@ -423,14 +446,14 @@ async function readLoop() {
   if (!port) return; /* closed on purpose (the flasher takes the port) */
   port = null;
   ready(false);
-  state('Кабель отключён', false);
+  state(T('Cable unplugged', 'Kaabel on lahti', 'Кабель отключён'), false);
 }
 async function openPort(p) {
   port = p;
   await port.open({baudRate: 115200});
   try { await port.setSignals({dataTerminalReady: false, requestToSend: false}); } catch (e) {}
   readLoop();
-  state('По кабелю', true);
+  state(T('By cable', 'Kaabliga', 'По кабелю'), true);
   greeted = false;
   /* opening the port may reset the keychain: ask until it answers (it boots in ~4 s) */
   cfg = null;
@@ -445,10 +468,10 @@ async function closePort() {
   try { await p.close(); } catch (e) {}
   return p;
 }
-function state(text, on) { $('state').textContent = text; document.body.classList.toggle('linked', on); }
+function state(html, on) { $('state').innerHTML = html; document.body.classList.toggle('linked', on); }
 $('usb').onclick = async () => {
   try { await openPort(await navigator.serial.requestPort({filters: [{usbVendorId: 0x303a}]})); }
-  catch (e) { if (e.name !== 'NotFoundError') state('Не вышло: ' + e.message, false); }
+  catch (e) { if (e.name !== 'NotFoundError') state(T('Failed', 'Ei õnnestunud', 'Не вышло') + ': ' + esc(e.message), false); }
 };
 /* the keychain is found by its name: "Bib", or the one this browser last saw it under; renamed elsewhere, the link
    below lists everything nearby */
@@ -466,7 +489,7 @@ async function connectBle(all) {
     const svc = await srv.getPrimaryService(SVC);
     const tx = await svc.getCharacteristic(TX);
     const rx = await svc.getCharacteristic(RX);
-    state('Подтверди код на брелоке верхней кнопкой, если он появился', false);
+    state(T('If a code appears, confirm it on the keychain with the top button', 'Kui ilmub kood, kinnita see võtmehoidjal ülemise nupuga', 'Подтверди код на брелоке верхней кнопкой, если он появился'), false);
     await rx.writeValueWithResponse(enc.encode('\n')); /* a protected write: the computer pairs here */
     ble = rx;
     cfg = null;
@@ -481,22 +504,22 @@ async function connectBle(all) {
     dev.addEventListener('gattserverdisconnected', () => {
       ble = otaChr = null;
       ready(false);
-      state(otaLost() || 'Bluetooth отключился', false);
+      state(otaLost() || T('Bluetooth disconnected', 'Bluetooth katkes', 'Bluetooth отключился'), false);
       otaInfo();
     });
-    state('По Bluetooth', true);
+    state(T('Over Bluetooth', 'Bluetoothi kaudu', 'По Bluetooth'), true);
     greeted = false;
     send('config');
-  } catch (e) { if (e.name !== 'NotFoundError') state('Bluetooth: ' + e.message, false); }
+  } catch (e) { if (e.name !== 'NotFoundError') state('Bluetooth: ' + esc(e.message), false); }
 }
-setInterval(() => { if ((port || ble) && Date.now() - alive > (port ? 4000 : 70000) && alive && !ota) state('Биб не отвечает — переподключи', false); }, 1000);
+setInterval(() => { if ((port || ble) && Date.now() - alive > (port ? 4000 : 70000) && alive && !ota) state(T('Bib is not answering: reconnect', 'Bib ei vasta: ühenda uuesti', 'Биб не отвечает — переподключи'), false); }, 1000);
 /* a page on the iPhone's own link: Bib cannot see it close, so it says it is still here */
 /* the far friend's line says that as well, and Bib must hear it to keep sending him things */
 setInterval(() => { if ((ble || port) && !ota) { const far = BibFar.line(); if (far || ble) send(far || 'ping'); } }, 20000);
 
 /* ---------- settings ---------- */
 for (const [f, name, note] of FEATS) $('feats').insertAdjacentHTML('beforeend',
-  `<div class="toggle"><div>${name}<small>${note}</small></div><label class="switch"><input type="checkbox" id="f${f}" aria-label="${name}"><span></span></label></div>`);
+  `<div class="toggle"><div>${T(...name.split('|'))}<small>${T(...note.split('|'))}</small></div><label class="switch"><input type="checkbox" id="f${f}" data-aria="${name}"><span></span></label></div>`);
 $('bright').oninput = e => $('brightOut').textContent = e.target.value + '%';
 function fill() {
   showBtName(cfg.btname || 'Bib');
@@ -512,7 +535,7 @@ function fill() {
   farShow();
   ready(true);
   otaInfo();
-  if (!greeted) { greeted = true; sendTime(); listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
+  if (!greeted) { greeted = true; if (chosen) send('lang ' + lang); sendTime(); listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
 }
 /* the clock: an iPhone and the app set it themselves, a computer's page is the only one to tell it otherwise */
 const sendTime = () => send(`time ${Math.floor(Date.now() / 1000)} ${-new Date().getTimezoneOffset()}`);
@@ -551,11 +574,11 @@ let batRows = null;
 $('batShow').onclick = () => {
   batRows = [];
   $('batShow').disabled = true;
-  $('batShow').textContent = 'Читаю…';
+  $('batShow').innerHTML = T('Reading…', 'Loen…', 'Читаю…');
   send('bat');
-  setTimeout(() => { if (batRows) { batRows = null; $('batShow').disabled = false; $('batShow').textContent = 'Показать расход'; } }, 120000);
+  setTimeout(() => { if (batRows) { batRows = null; $('batShow').disabled = false; $('batShow').innerHTML = T('Show usage', 'Näita kulu', 'Показать расход'); } }, 120000);
 };
-const dur = m => m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`;
+const dur = (m, h, min) => m >= 60 ? `${Math.floor(m / 60)} ${h} ${m % 60} ${min}` : `${m} ${min}`;
 function batStarts(rows) { /* one per start of the keychain, newest last */
   const out = [];
   let prev = null, stretch = null;
@@ -580,7 +603,7 @@ function batStarts(rows) { /* one per start of the keychain, newest last */
 }
 function batShow(rows) {
   $('batShow').disabled = false;
-  $('batShow').textContent = 'Обновить';
+  $('batShow').innerHTML = T('Refresh', 'Värskenda', 'Обновить');
   const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent,asleep_percent,wakeups_per_s,pwr_wakes,pwr_radio,pwr_batch,pwr_calm\n' +
     rows.map(([seq, up, mv, pct, fl, lit, asleep = -1, wakes = -1]) =>
       [seq, up, mv, pct, fl & 1, fl >> 1 & 1, fl >> 2 & 1, lit, asleep, wakes, fl >> 3 & 1, fl >> 4 & 1, fl >> 5 & 1, fl >> 6 & 1].join(',')).join('\n') + '\n';
@@ -610,14 +633,18 @@ function batShow(rows) {
     d.style.cssText = 'border-top:1px solid var(--line);padding-top:10px;margin-top:10px';
     head.className = 'muted';
     head.style.margin = '0 0 4px';
-    head.textContent = i === 0 ? 'С последнего включения' : `Включение ${i} назад`;
+    head.innerHTML = i === 0 ? T('Since the last start', 'Viimasest käivitusest', 'С последнего включения') : T(`${i} starts back`, `${i} käivitust tagasi`, `Включение ${i} назад`);
     line.style.margin = '0';
     const rate = s.on >= 30 && s.drop > 0 ? s.drop / (s.on / 60) : null;
-    if (!s.on) line.textContent = 'Всё время на зарядке.';
-    else line.textContent = (rate ? `≈ ${rate.toFixed(1)} % в час: полного заряда хватит на ≈ ${Math.round(100 / rate)} ч. `
-                                  : 'Без зарядки мало времени, чтобы судить. ') +
-      `${dur(s.on)} без зарядки, ${s.from} → ${s.to} %; экран горел ${Math.floor(s.lit / s.on)} % времени, ` +
-      `энергосбережение ${s.eco * 2 >= s.on ? 'вкл' : 'выкл'}.`;
+    const lit = Math.floor(s.lit / s.on), eco = s.eco * 2 >= s.on, h = rate && Math.round(100 / rate);
+    if (!s.on) line.innerHTML = T('On the charger all along.', 'Kogu aeg laadimisel.', 'Всё время на зарядке.');
+    else line.innerHTML = T(
+      (rate ? `≈ ${rate.toFixed(1)} % an hour: a full charge lasts ≈ ${h} h. ` : 'Too little time off the charger to tell. ') +
+        `${dur(s.on, 'h', 'min')} off the charger, ${s.from} → ${s.to} %; the screen was lit ${lit} % of the time, power saving ${eco ? 'on' : 'off'}.`,
+      (rate ? `≈ ${rate.toFixed(1)} % tunnis: täis akust jätkub ≈ ${h} tunniks. ` : 'Laadijata on oldud liiga vähe, et hinnata. ') +
+        `${dur(s.on, 't', 'min')} ilma laadijata, ${s.from} → ${s.to} %; ekraan põles ${lit} % ajast, energiasääst ${eco ? 'sees' : 'väljas'}.`,
+      (rate ? `≈ ${rate.toFixed(1)} % в час: полного заряда хватит на ≈ ${h} ч. ` : 'Без зарядки мало времени, чтобы судить. ') +
+        `${dur(s.on, 'ч', 'мин')} без зарядки, ${s.from} → ${s.to} %; экран горел ${lit} % времени, энергосбережение ${eco ? 'вкл' : 'выкл'}.`);
     d.append(head, line);
     return d;
   }));
@@ -659,7 +686,7 @@ function wxLine(j, city) {
   hours = hours.join(';') || '-';
   const t = r(cur.temperature_2m);
   return {line: `${local} ${t} ${code(cur.weather_code, cur.is_day)} ${day(0)} ${day(1)} ${hours} ${city.replace(/\s+/g, ' ').slice(0, 24)}`,
-          text: `${t}°, сегодня ${r(d.temperature_2m_min[0])}°…${r(d.temperature_2m_max[0])}°`};
+          text: `${t}°, ${T('today', 'täna', 'сегодня')} ${r(d.temperature_2m_min[0])}°…${r(d.temperature_2m_max[0])}°`};
 }
 function wxShow() {
   const list = towns() || [];
@@ -667,11 +694,11 @@ function wxShow() {
   $('cityBox').hidden = list.length >= MAX_TOWNS;
   $('towns').replaceChildren(...list.map((c, i) => {
     const li = document.createElement('li'), d = document.createElement('div'), small = document.createElement('small'), x = document.createElement('button');
-    small.textContent = c.text ? `${c.text} · обновлено ${new Date(c.at).toTimeString().slice(0, 5)}` : 'загружается…';
+    small.innerHTML = c.text ? `${c.text} · ${T('updated', 'uuendatud', 'обновлено')} ${new Date(c.at).toTimeString().slice(0, 5)}` : T('loading…', 'laadin…', 'загружается…');
     d.append(c.name, small);
     x.className = 'x';
     x.textContent = '✕';
-    x.setAttribute('aria-label', 'Убрать ' + c.name);
+    x.setAttribute('aria-label', tr('Remove ', 'Eemalda ', 'Убрать ') + c.name);
     x.onclick = () => { const now = towns(); now.splice(i, 1); keepTowns(now); wxShow(); wxSend(); };
     li.append(d, x);
     return li;
@@ -705,14 +732,14 @@ async function weather(force) {
     } catch (e) { failed = true; }
   }
   wxShow();
-  if (failed) { $('wx').textContent = 'Не получилось загрузить прогноз: проверь интернет.'; $('wx').hidden = false; }
+  if (failed) { $('wx').innerHTML = T('Could not load the forecast: check the internet.', 'Ennustust ei saanud laadida: kontrolli internetti.', 'Не получилось загрузить прогноз: проверь интернет.'); $('wx').hidden = false; }
   await wxSend();
 }
 async function findCities(q) {
   const me = ++asked;
   let list;
   try {
-    list = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&language=ru&name=' + encodeURIComponent(q))).json()).results || [];
+    list = (await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&language=' + lang + '&name=' + encodeURIComponent(q))).json()).results || [];
   } catch (e) { list = null; }
   if (me !== asked) return; /* only the newest search counts */
   $('wx').textContent = '';
@@ -734,8 +761,8 @@ async function findCities(q) {
     };
     return b;
   }));
-  if (!list) $('wx').textContent = 'Поиск не отвечает: проверь интернет.';
-  else if (!list.length) $('wx').textContent = 'Ничего не нашлось.';
+  if (!list) $('wx').innerHTML = T('The search is not answering: check the internet.', 'Otsing ei vasta: kontrolli internetti.', 'Поиск не отвечает: проверь интернет.');
+  else if (!list.length) $('wx').innerHTML = T('Nothing found.', 'Midagi ei leitud.', 'Ничего не нашлось.');
 }
 $('city').oninput = e => { /* searches a moment after the last letter */
   clearTimeout(typing);
@@ -747,13 +774,13 @@ $('wxRefresh').onclick = () => weather(true);
 wxShow();
 
 /* a button for something not undone: the first tap asks, the second (within 4 s) does it */
-function sure(button, ask, act) {
-  const label = button.textContent;
+function sure(button, ask, act) { /* ask: [en, et, ru] */
+  const label = button.innerHTML;
   let timer = 0;
-  const back = () => { clearTimeout(timer); timer = 0; button.textContent = label; };
+  const back = () => { clearTimeout(timer); timer = 0; button.innerHTML = label; };
   button.onclick = () => {
     if (timer) { back(); act(); return; }
-    button.textContent = ask;
+    button.innerHTML = T(...ask);
     timer = setTimeout(back, 4000);
   };
 }
@@ -763,7 +790,7 @@ let finding = 0;
 function findShow(on) {
   clearTimeout(finding);
   finding = on ? setTimeout(() => findShow(false), 60000) : 0;
-  $('find').textContent = on ? 'Биб пищит — остановить' : 'Позвать Биба';
+  $('find').innerHTML = on ? T('Bib is squeaking: stop', 'Bib piiksub: peata', 'Биб пищит — остановить') : T('Call Bib', 'Kutsu Bibi', 'Позвать Биба');
 }
 $('find').onclick = () => { send(finding ? 'find stop' : 'find'); findShow(!finding); };
 
@@ -773,13 +800,13 @@ function friendShow() {
   $('friendCard').hidden = !has;
   if (!has) return;
   const name = cfg.friend;
-  $('friendName').textContent = name ? 'Познакомлен с ' + name : 'Пока ни с кем не познакомлен.';
+  $('friendName').innerHTML = name ? T('Introduced to ', 'Tuttav: ', 'Познакомлен с ') + esc(name) : T('Not introduced to anyone yet.', 'Veel pole kellegagi tutvunud.', 'Пока ни с кем не познакомлен.');
   $('friendTools').hidden = !name;
-  $('friendNote').textContent = name
-    ? 'Чтобы завести нового: забудь друга на обоих брелоках, потом открой «Друг» в меню каждого.'
-    : 'Открой в меню «Друг» на обоих брелоках, положи их рядом, нажми «Познакомить», потом «Да».';
+  $('friendNote').innerHTML = name
+    ? T('For a new friend: forget this one on both keychains, then open “Friend” in each one’s menu.', 'Uue sõbra jaoks: unusta praegune mõlemal võtmehoidjal, siis ava kummagi menüüs „Sõber“.', 'Чтобы завести нового: забудь друга на обоих брелоках, потом открой «Друг» в меню каждого.')
+    : T('Open “Friend” in the menu of both keychains, put them side by side, tap “Introduce”, then “Yes”.', 'Ava mõlema võtmehoidja menüüs „Sõber“, pane nad kõrvuti, vajuta „Tutvusta“ ja siis „Jah“.', 'Открой в меню «Друг» на обоих брелоках, положи их рядом, нажми «Познакомить», потом «Да».');
 }
-sure($('friendForget'), 'Точно забыть?', async () => { await send('friend forget'); await send('config'); });
+sure($('friendForget'), ['Really forget?', 'Kas tõesti unustada?', 'Точно забыть?'], async () => { await send('friend forget'); await send('config'); });
 
 /* ---------- the friend far away (far.js): while Bib is connected here and has a secret to share with the friend. The two
    swap it when introduced, so there is nothing to type; a friend from before that keeps the code entered then ---------- */
@@ -802,11 +829,12 @@ function farShow() {
   const can = !!cfg && cfg.far !== undefined;
   $('farNote').hidden = !can;
   if (!can) return;
-  $('farNote').textContent = farCode()
-    ? 'Издалека: ' + {peer: 'друг в сети.', on: 'на связи с сервером, друга пока нет.', connecting: 'подключаюсь к серверу…', off: 'не подключено.'}[BibFar.state()]
-      + ' Работает, пока эта страница открыта и брелок подключён к ней.'
-    : cfg.friend ? 'Чтобы чувства и игры доходили и издалека, познакомьте брелоки ещё раз: «забыть» на обоих, потом «Друг» → «Познакомить».'
-    : 'Познакомленные брелоки шлют чувства и играют и издалека, через интернет.';
+  const how = {peer: ['the friend is online.', 'sõber on võrgus.', 'друг в сети.'], on: ['connected to the server, the friend isn’t there yet.', 'serveriga ühendatud, sõpra veel pole.', 'на связи с сервером, друга пока нет.'],
+               connecting: ['connecting to the server…', 'ühendun serveriga…', 'подключаюсь к серверу…'], off: ['not connected.', 'pole ühendatud.', 'не подключено.']}[BibFar.state()];
+  $('farNote').innerHTML = farCode()
+    ? T(`From afar: ${how[0]} Works while this page is open and the keychain is connected to it.`, `Kaugelt: ${how[1]} Töötab, kuni see leht on avatud ja võtmehoidja on sellega ühendatud.`, `Издалека: ${how[2]} Работает, пока эта страница открыта и брелок подключён к ней.`)
+    : cfg.friend ? T('For feelings and games to arrive from afar too, introduce the keychains again: “forget” on both, then “Friend” → “Introduce”.', 'Et tunded ja mängud jõuaksid ka kaugelt, tutvusta võtmehoidjad uuesti: mõlemal „unusta“, siis „Sõber“ → „Tutvusta“.', 'Чтобы чувства и игры доходили и издалека, познакомьте брелоки ещё раз: «забыть» на обоих, потом «Друг» → «Познакомить».')
+    : T('Introduced keychains send feelings and play from afar too, over the internet.', 'Tutvunud võtmehoidjad saadavad tundeid ja mängivad ka kaugelt, interneti kaudu.', 'Познакомленные брелоки шлют чувства и играют и издалека, через интернет.');
 }
 
 /* ---------- «Список» (ui/todo.h): up to three named lists, sent whole; Bib's ticks come back ----------
@@ -873,7 +901,7 @@ function listShow() {
     text.textContent = item.text;
     x.className = 'x';
     x.textContent = '✕';
-    x.setAttribute('aria-label', 'Убрать ' + item.text);
+    x.setAttribute('aria-label', tr('Remove ', 'Eemalda ', 'Убрать ') + item.text);
     x.onclick = () => change((_, now) => now.items = now.items.filter(i => i.id !== item.id));
     li.append(tick, text, x);
     return li;
@@ -898,7 +926,7 @@ $('itemText').onkeydown = e => { if (e.key === 'Enter') addItem(); };
 $('listNew').onclick = newList;
 $('listName').onkeydown = e => { if (e.key === 'Enter') newList(); };
 $('listClear').onclick = () => change((_, l) => l.items = l.items.filter(i => !i.done));
-sure($('listDelete'), 'Точно удалить?', () => change(b => b.lists.splice(listShown, 1)));
+sure($('listDelete'), ['Really delete?', 'Kas tõesti kustutada?', 'Точно удалить?'], () => change(b => b.lists.splice(listShown, 1)));
 listShow();
 
 /* ---------- the update over Bluetooth (firmware/main/ota.c): the app part of the panel's firmware ----------
@@ -935,13 +963,13 @@ function otaInfo() {
   if (ota) return;
   news();
   let text, can = false;
-  if (!fw) text = 'Файл прошивки не найден.';
-  else if (!ble) text = `В панели прошивка ${fw.version}. Подключи Биба по Bluetooth.`;
-  else if (!cfg) text = 'Связываюсь с брелоком…';
-  else if (!otaChr) text = `На брелоке ${cfg.ver}: он пока обновляется только по кабелю. Прошей его так один раз — дальше можно по Bluetooth.`;
-  else if (newer(fw.version, cfg.ver)) { text = `На брелоке ${cfg.ver}, доступна ${fw.version}.`; can = true; }
-  else text = `На брелоке ${cfg.ver} — это последняя версия.`;
-  $('otaInfo').textContent = text;
+  if (!fw) text = T('Firmware file not found.', 'Püsivara faili ei leitud.', 'Файл прошивки не найден.');
+  else if (!ble) text = T(`The panel has firmware ${fw.version}. Connect Bib over Bluetooth.`, `Paneelis on püsivara ${fw.version}. Ühenda Bib Bluetoothiga.`, `В панели прошивка ${fw.version}. Подключи Биба по Bluetooth.`);
+  else if (!cfg) text = T('Reaching the keychain…', 'Võtan võtmehoidjaga ühendust…', 'Связываюсь с брелоком…');
+  else if (!otaChr) text = T(`The keychain has ${esc(cfg.ver)}: it can only be updated by cable for now. Flash it that way once, then Bluetooth works.`, `Võtmehoidjal on ${esc(cfg.ver)}: praegu saab seda uuendada ainult kaabliga. Tee seda üks kord, edasi saab Bluetoothi kaudu.`, `На брелоке ${esc(cfg.ver)}: он пока обновляется только по кабелю. Прошей его так один раз — дальше можно по Bluetooth.`);
+  else if (newer(fw.version, cfg.ver)) { text = T(`The keychain has ${esc(cfg.ver)}, ${fw.version} is out.`, `Võtmehoidjal on ${esc(cfg.ver)}, saadaval on ${fw.version}.`, `На брелоке ${esc(cfg.ver)}, доступна ${fw.version}.`); can = true; }
+  else text = T(`The keychain has ${esc(cfg.ver)}, the latest version.`, `Võtmehoidjal on ${esc(cfg.ver)}, uusim versioon.`, `На брелоке ${esc(cfg.ver)} — это последняя версия.`);
+  $('otaInfo').innerHTML = text;
   $('ota').disabled = !can;
 }
 function step(id, pct) { /* one step's bar and its percentage */
@@ -951,8 +979,8 @@ function step(id, pct) { /* one step's bar and its percentage */
   $(id + 'Bar').style.width = pct + '%';
   $(id + 'Pct').textContent = pct + '%';
 }
-function otaShow(text, send) { /* Bib writes it to flash as it arrives: at the end there is only a second of checking */
-  if (text) $('otaState').textContent = text;
+function otaShow(html, send) { /* Bib writes it to flash as it arrives: at the end there is only a second of checking */
+  if (html) $('otaState').innerHTML = html;
   step('send', send);
 }
 /* from an iPhone the transfer takes minutes, and a locked phone stops sending: keep the screen on meanwhile, with the
@@ -973,16 +1001,16 @@ function otaEnd(text) {
   stayAwake(false);
   clearInterval(ota.timer);
   ota = null;
-  $('otaState').textContent = text;
+  $('otaState').innerHTML = text;
   otaInfo();
 }
-const RESTART = 'Биб обновился и перезагружается: через полминуты подключи его снова.';
+const RESTART = T('Bib is updated and restarting: connect it again in half a minute.', 'Bib on uuendatud ja taaskäivitub: ühenda ta poole minuti pärast uuesti.', 'Биб обновился и перезагружается: через полминуты подключи его снова.');
 function otaLost() { /* the link went down: what to say instead of the hidden card */
   if (otaDone) { otaDone = false; return RESTART; }
   if (!ota) return '';
   const installing = ota.stage === 'installing';
   otaEnd('');
-  return installing ? RESTART : 'Связь прервалась во время обновления: старая версия осталась. Подойди ближе и попробуй ещё раз.';
+  return installing ? RESTART : T('The link broke during the update: the old version stays. Come closer and try again.', 'Ühendus katkes uuendamise ajal: vana versioon jäi alles. Tule lähemale ja proovi uuesti.', 'Связь прервалась во время обновления: старая версия осталась. Подойди ближе и попробуй ещё раз.');
 }
 $('ota').onclick = async () => {
   const data = app();
@@ -994,7 +1022,7 @@ $('ota').onclick = async () => {
   ota.timer = setInterval(otaWatch, 1000);
   $('ota').disabled = true;
   otaDone = false;
-  otaShow('Связываюсь с брелоком…', 0);
+  otaShow(T('Reaching the keychain…', 'Võtan võtmehoidjaga ühendust…', 'Связываюсь с брелоком…'), 0);
   await send(`ota begin ${data.length} ${sha}${z ? ' ' + z.length : ''}`);
 };
 function otaLine(p) {
@@ -1005,7 +1033,7 @@ function otaLine(p) {
     ota.stage = 'sending';
     if (p[3] === 'z') ota.data = ota.z;
     ota.size = Math.min((n || 23) - 3, 512) - 4;
-    otaShow('Передаю обновление на брелок, это может занять несколько минут. Держи брелок рядом, не блокируй телефон и не уходи со страницы.', 0);
+    otaShow(T('Sending the update to the keychain, this may take a few minutes. Keep it close, don’t lock the phone and stay on this page.', 'Saadan uuendust võtmehoidjale, see võib võtta mõne minuti. Hoia ta lähedal, ära lukusta telefoni ja püsi sellel lehel.', 'Передаю обновление на брелок, это может занять несколько минут. Держи брелок рядом, не блокируй телефон и не уходи со страницы.'), 0);
     otaPump();
   } else if (p[1] === 'ack') {
     if (n > ota.acked) ota.acked = n;
@@ -1013,15 +1041,19 @@ function otaLine(p) {
     otaPump();
   } else if (p[1] === 'resend') { ota.sent = ota.acked = n; otaPump(); }
   else if (p[1] === 'flash') {
-    if (ota.stage !== 'installing') $('otaState').textContent = 'Брелок проверяет записанное. Не выключай Биба.';
+    if (ota.stage !== 'installing') $('otaState').innerHTML = T('The keychain is checking what it wrote. Don’t switch Bib off.', 'Võtmehoidja kontrollib kirjutatut. Ära lülita Bibi välja.', 'Брелок проверяет записанное. Не выключай Биба.');
     ota.stage = 'installing';
     otaShow('', 100);
   } else if (p[1] === 'done') { otaShow('', 100); otaDone = true; otaEnd(RESTART); }
   else if (p[1] === 'error') otaEnd({
-    battery: 'Мало заряда: поставь Биба на зарядку и попробуй снова.', damaged: 'Файл дошёл с ошибкой: попробуй ещё раз.',
-    check: 'Файл дошёл с ошибкой: попробуй ещё раз.', 'not-bib': 'Это не прошивка Биба.', memory: 'Не хватило памяти: перезагрузи Биба.',
-    busy: 'Биб уже обновляется.', timeout: 'Передача остановилась: подойди ближе и попробуй ещё раз.',
-  }[p[2]] || `Не получилось (${p[2]}). Старая версия осталась.`);
+    battery: T('Low battery: put Bib on charge and try again.', 'Aku on tühi: pane Bib laadima ja proovi uuesti.', 'Мало заряда: поставь Биба на зарядку и попробуй снова.'),
+    damaged: T('The file arrived damaged: try again.', 'Fail jõudis kohale vigaselt: proovi uuesti.', 'Файл дошёл с ошибкой: попробуй ещё раз.'),
+    check: T('The file arrived damaged: try again.', 'Fail jõudis kohale vigaselt: proovi uuesti.', 'Файл дошёл с ошибкой: попробуй ещё раз.'),
+    'not-bib': T('This is not Bib’s firmware.', 'See pole Bibi püsivara.', 'Это не прошивка Биба.'),
+    memory: T('Out of memory: restart Bib.', 'Mälu sai otsa: taaskäivita Bib.', 'Не хватило памяти: перезагрузи Биба.'),
+    busy: T('Bib is already updating.', 'Bib juba uueneb.', 'Биб уже обновляется.'),
+    timeout: T('The transfer stopped: come closer and try again.', 'Saatmine peatus: tule lähemale ja proovi uuesti.', 'Передача остановилась: подойди ближе и попробуй ещё раз.'),
+  }[p[2]] || T(`It did not work (${esc(p[2])}). The old version stays.`, `Ei õnnestunud (${esc(p[2])}). Vana versioon jäi alles.`, `Не получилось (${esc(p[2])}). Старая версия осталась.`));
 }
 async function otaPump() {
   if (!ota || ota.pumping) return;
@@ -1035,7 +1067,7 @@ async function otaPump() {
     try { await bleWrite(otaChr, pkt); o.fails = 0; }
     catch (e) {
       o.sent = Math.min(o.sent, at);
-      if (++o.fails > 50) { otaEnd('Bluetooth не принимает данные: переподключи Биба и попробуй ещё раз.'); break; }
+      if (++o.fails > 50) { otaEnd(T('Bluetooth takes no data: reconnect Bib and try again.', 'Bluetooth ei võta andmeid vastu: ühenda Bib uuesti ja proovi veel.', 'Bluetooth не принимает данные: переподключи Биба и попробуй ещё раз.')); break; }
       await sleep(30);
     }
   }
@@ -1044,7 +1076,7 @@ async function otaPump() {
 function otaWatch() { /* a stalled window goes again; long silence ends it */
   if (!ota) return;
   const quiet = Date.now() - ota.heard;
-  if (quiet > 30000) otaEnd('Биб не отвечает: старая версия осталась. Попробуй ещё раз.');
+  if (quiet > 30000) otaEnd(T('Bib is not answering: the old version stays. Try again.', 'Bib ei vasta: vana versioon jäi alles. Proovi uuesti.', 'Биб не отвечает: старая версия осталась. Попробуй ещё раз.'));
   else if (ota.stage === 'sending' && quiet > 3000) { ota.sent = ota.acked; otaPump(); }
 }
 otaInfo();
@@ -1055,18 +1087,18 @@ $('flash').onclick = async () => {
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   $('flash').disabled = true;
   try {
-    $('flashState').textContent = 'Готовлюсь...';
+    $('flashState').innerHTML = T('Getting ready...', 'Valmistun...', 'Готовлюсь...');
     const {ESPLoader, Transport} = await import('https://unpkg.com/esptool-js@0.6.1/bundle.js');
     /* ask Bib to show "Обновление" first: the screen keeps that frame while the chip is in the flasher.
        Firmware that is not Bib's (a factory one, an empty chip) never answers: then just go on after a few seconds. */
     if (!port) await openPort(await navigator.serial.requestPort({filters: [{usbVendorId: 0x303a}]}));
-    $('flashState').textContent = 'Связываюсь с Бибом...';
+    $('flashState').innerHTML = T('Reaching Bib...', 'Võtan Bibiga ühendust...', 'Связываюсь с Бибом...');
     for (let t = 0; !cfg && t < 60; t++) await new Promise(r => setTimeout(r, 100));
     if (cfg) { await send('update'); await new Promise(r => setTimeout(r, 600)); }
     const p = await closePort();
     const transport = new Transport(p, true);
     const loader = new ESPLoader({transport, baudrate: 921600, terminal: {clean() {}, writeLine() {}, write() {}}});
-    $('flashState').textContent = 'Связываюсь с брелоком...';
+    $('flashState').innerHTML = T('Reaching the keychain...', 'Võtan võtmehoidjaga ühendust...', 'Связываюсь с брелоком...');
     await loader.main();
     const total = fw.parts.reduce((n, x) => n + x.data.length * 0.75, 0);
     let done = 0, last = 0;
@@ -1077,7 +1109,7 @@ $('flash').onclick = async () => {
         if (written < last) done += last;
         last = written;
         $('prog').style.width = Math.min(100, (done + written) / total * 100) + '%';
-        $('flashState').textContent = 'Прошиваю... не отключай кабель';
+        $('flashState').innerHTML = T('Flashing... don’t unplug', 'Paigaldan... ära eemalda kaablit', 'Прошиваю... не отключай кабель');
       },
     });
     /* esptool-js 0.6.1 'hard_reset' only lets RTS go, it never pulls it: the chip stayed in the flasher with the last
@@ -1088,13 +1120,28 @@ $('flash').onclick = async () => {
     await transport.setRTS(false);
     await transport.disconnect();
     $('prog').style.width = '100%';
-    $('flashState').textContent = 'Готово! Биб перезагружается. Через несколько секунд нажми «Подключить по кабелю», чтобы настроить его.';
-    state('Не подключён', false);
+    $('flashState').innerHTML = T('Done! Bib is restarting. In a few seconds press “Connect by cable” to set it up.', 'Valmis! Bib taaskäivitub. Mõne sekundi pärast vajuta „Ühenda kaabliga“, et ta seadistada.', 'Готово! Биб перезагружается. Через несколько секунд нажми «Подключить по кабелю», чтобы настроить его.');
+    state(T('Not connected', 'Pole ühendatud', 'Не подключён'), false);
   } catch (e) {
-    $('flashState').textContent = 'Не получилось: ' + (e.message || e) + '. Загляни в «Не получается?» ниже.';
+    $('flashState').innerHTML = T('It did not work', 'Ei õnnestunud', 'Не получилось') + ': ' + esc(e.message || e) + '. ' + T('See “Not working?” below.', 'Vaata allpool „Ei õnnestu?“.', 'Загляни в «Не получается?» ниже.');
   }
   $('flash').disabled = false;
 };
+
+/* ---------- the language chosen: at the first opening, then the buttons beside the name ---------- */
+function setLang(l) {
+  const changed = l !== lang;
+  chosen = true;
+  lang = l;
+  localStorage.setItem('bib.lang', l);
+  $('pick').hidden = true;
+  relang();
+  if (port || ble) send('lang ' + l);
+  if (changed) { wxShow(); weather(true); } /* the towns' labels, and Bib's lines */
+}
+for (const id of ['pick', 'langs']) $(id).onclick = e => { if (e.target.dataset.lang) setLang(e.target.dataset.lang); };
+relang();
+$('pick').hidden = chosen;
 </script>
 </body>
 </html>

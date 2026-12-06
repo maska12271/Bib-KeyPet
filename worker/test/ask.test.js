@@ -85,6 +85,13 @@ test('the last three exchanges and the time go along, no more', async () => {
   assert.match(w.asked[0].system, /вторник, 15:20/);
 });
 
+test('the answer comes in the app’s language; an app that says none gets Russian', async () => {
+  const w = world();
+  for (const lang of [undefined, 'en', 'et', 'toString']) await w.ask(ONE, { text: 'x', lang }, { ...env, USER_LIMIT: '9', TOTAL_LIMIT: '9' });
+  assert.deepEqual(w.asked.map((a) => /Отвечай (\S+)/.exec(a.system)[1]), ['по-русски', 'по-английски', 'по-эстонски', 'по-русски']);
+  assert.equal(clean('Šokolaad ja žanr: „jah“'), 'Šokolaad ja žanr: „jah“');
+});
+
 test('bad requests', async () => {
   const w = world();
   assert.equal((await w.ask(ONE, { text: '   ' })).status, 400);

@@ -41,7 +41,7 @@ class BibService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Связь с брелоком", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("Link to the keychain", "Ühendus võtmehoidjaga", "Связь с брелоком"), NotificationManager.IMPORTANCE_LOW))
         val n = notification()
         try {
             if (Build.VERSION.SDK_INT >= 29) foreground(n) else startForeground(ID, n)
@@ -91,18 +91,18 @@ class BibService : Service() {
     }
 
     private fun notification(): Notification {
-        val name = BibLink.name(this) ?: "Биб"
+        val name = BibLink.name(this) ?: tr("Bib", "Bib", "Биб")
         val text = when (BibLink.state) {
-            "on" -> "$name на связи"
-            "connecting" -> "Ищу $name…"
-            "pairing" -> "Подтверди код на $name и здесь"
-            "pairfail" -> "Пара не получилась: открой приложение"
-            "old" -> "$name: нужна новая прошивка"
-            else -> "Не подключено"
+            "on" -> tr("$name is connected", "$name on ühendatud", "$name на связи")
+            "connecting" -> tr("Looking for $name…", "Otsin: $name…", "Ищу $name…")
+            "pairing" -> tr("Confirm the code on $name and here", "Kinnita kood: $name ja siin", "Подтверди код на $name и здесь")
+            "pairfail" -> tr("Pairing failed: open the app", "Sidumine ei õnnestunud: ava äpp", "Пара не получилась: открой приложение")
+            "old" -> tr("$name: new firmware needed", "$name: on vaja uut püsivara", "$name: нужна новая прошивка")
+            else -> tr("Not connected", "Pole ühendatud", "Не подключено")
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setContentTitle("Биб")
+        return b.setContentTitle(tr("Bib", "Bib", "Биб"))
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(open)

@@ -33,9 +33,9 @@
 #define FAR_AGAIN_MS 60000u       /* a feeling not yet answered for: said again (the friend may have missed it) */
 #define FAR_MOOD_MS 300000u       /* a new mood alone goes to a far friend at most this often */
 
-static const struct { const char *word; int mood; } feelings[FRIEND_FEELINGS + 1] = {
-    {"", BIB_NEUTRAL},      {"люблю", BIB_LOVE}, {"скучаю", BIB_LONELY}, {"обнимаю", BIB_CONTENT}, {"привет", BIB_HAPPY},
-    {"грущу", BIB_SAD},     {"злюсь", BIB_ANGRY}, {"без сил", BIB_TIRED}, {"спокойной ночи", BIB_SLEEPY}};
+static const int feelings[FRIEND_FEELINGS + 1] = { /* the mood of each; the words: TX_FEEL_LOVE... in a row */
+    BIB_NEUTRAL, BIB_LOVE, BIB_LONELY, BIB_CONTENT, BIB_HAPPY, BIB_SAD, BIB_ANGRY, BIB_TIRED, BIB_SLEEPY};
+static const char *word_of(int f) { return tr((tx_t)(TX_FEEL_LOVE + f - 1)); } /* 1..FRIEND_FEELINGS */
 
 typedef struct { /* kept: who the friend is */
     uint8_t version, id[3];
@@ -47,7 +47,7 @@ typedef struct { /* kept: who the friend is */
 #define KEEP_BEFORE offsetof(keep_t, has_secret) /* what a friendship from before the secret kept */
 _Static_assert(KEEP_BEFORE == 40, "friendships kept by older firmware must still be read");
 
-char friend_label[24] = "Друг";
+char friend_label[24]; /* "" until introduced: the app is «Friend» then */
 
 static struct {
     uint8_t self[3];
@@ -120,7 +120,7 @@ static void cut(char *to, size_t size, const char *from) /* whole letters only, 
 
 static void named(void)
 {
-    snprintf(friend_label, sizeof friend_label, "%s", fr.paired && *fr.k.name ? fr.k.name : "Друг");
+    snprintf(friend_label, sizeof friend_label, "%s", fr.paired ? fr.k.name : "");
     shell_names_changed();
 }
 
@@ -166,15 +166,15 @@ static void show_feeling(int f)
     bool dark = !lit();
     bib_wake();
     if (dark || !strcmp(shell_where(), "menu")) shell_home(); /* nobody was looking, or just the menu: to Bib */
-    if (!((pet_t *)bib_pet())->asleep) bib_react(feelings[f].mood, 8.0f, "feeling");
-    snprintf(t, sizeof t, "%s: %s", fr.k.name, feelings[f].word);
+    if (!((pet_t *)bib_pet())->asleep) bib_react(feelings[f], 8.0f, "feeling");
+    snprintf(t, sizeof t, "%s: %s", fr.k.name, word_of(f));
     toast(t);
 }
 
 static void arrived(int f) /* a feeling from the friend */
 {
     fr.got = f;
-    pet_feeling(bib_pet(), feelings[f].mood);
+    pet_feeling(bib_pet(), feelings[f]);
     if (apps_night_now() || phone_privacy() == PHONE_PRIV_OFF) fr.pending_feeling = f; /* hushed: shown when he is looked at */
     else show_feeling(f);
 }
@@ -196,7 +196,6 @@ enum { GP_INVITE = 1, GP_PLAY, GP_OFF }; /* OFF: said no, or left; kept up for a
 #define GAME_FAR_MS 100000u /* the same when the phones carry it (it is said every FAR_BEAT_MS) */
 
 static const char *const game_app[FRIEND_KINDS] = {"xo", "rps", "sea"};
-static const char *const game_title[FRIEND_KINDS] = {"в крестики-нолики", "в камень-ножницы", "в морской бой"};
 
 static struct {
     int state, kind;
@@ -210,7 +209,7 @@ static struct {
     bool off;
     uint32_t since, heard, off_at;
     bool far; /* the other one was last heard through the phones */
-    const char *why;
+    tx_t why;
     lv_obj_t *card;
 } game = {.move = -1};
 
@@ -235,7 +234,7 @@ static void game_begin(uint8_t num, int side)
     game.round++;
 }
 
-static void game_gone(const char *why)
+static void game_gone(tx_t why)
 {
     card_close();
     game.state = FRIEND_GAME_GONE, game.why = why, game.done = game.num;
@@ -279,7 +278,7 @@ bool friend_game_seen(void) { return game.their_ack == game.mine; }
 int friend_game_answer_for_me(void) { return game.mine && game.their_ack == game.mine ? game.their_reply : -1; }
 void friend_game_reply(int r) { game.reply = (uint8_t)(r & 15); }
 int friend_game_round(void) { return game.round; }
-const char *friend_game_why(void) { return game.why ? game.why : ""; }
+const char *friend_game_why(void) { return game.state == FRIEND_GAME_GONE ? tr(game.why) : ""; }
 
 void friend_game_moved(int value)
 {
@@ -324,11 +323,9 @@ static void card_show(void)
     lv_obj_set_width(l, 300), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_height(l, lv_font_get_line_height(th->body));
     lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 24);
-    char what[64];
-    snprintf(what, sizeof what, "зовёт играть\n%s", game_title[game.kind]);
-    lv_obj_align(th_text(c, th->small, th->dim, what), LV_ALIGN_TOP_MID, 0, 72);
+    lv_obj_align(th_text(c, th->small, th->dim, tr((tx_t)(TX_WANTS_XO + game.kind))), LV_ALIGN_TOP_MID, 0, 72);
     for (int yes = 0; yes < 2; yes++) {
-        lv_obj_t *b = th_button(c, yes ? "Да" : "Нет", yes, card_tap);
+        lv_obj_t *b = th_button(c, tr(yes ? TX_YES : TX_NO), yes, card_tap);
         lv_obj_set_user_data(b, yes ? &game : NULL);
         lv_obj_set_size(b, 130, 64);
         lv_obj_align(b, LV_ALIGN_TOP_MID, yes ? 74 : -74, 154);
@@ -366,8 +363,8 @@ static void game_heard(const uint8_t *p)
         if (game.state == FRIEND_GAME_INVITING) game_begin(num, 0);
         if (game.state == FRIEND_GAME_PLAYING) game.heard = now, game_theirs(count, value);
     } else if (phase == GP_OFF && num == game.num) {
-        if (game.state == FRIEND_GAME_PLAYING) game_theirs(count, value), game_gone("вышел из игры");
-        else if (game.state == FRIEND_GAME_INVITING) game_gone("не хочет");
+        if (game.state == FRIEND_GAME_PLAYING) game_theirs(count, value), game_gone(TX_LEFT_GAME);
+        else if (game.state == FRIEND_GAME_INVITING) game_gone(TX_DECLINED);
         else if (game.state == FRIEND_GAME_ASKED) card_close(), game.state = FRIEND_GAME_NONE, game.done = num;
     }
 }
@@ -388,10 +385,10 @@ static void game_tick(uint32_t now)
 {
     if (game.off && now - game.off_at > 5000) game.off = false;
     if (!bib_feature_on(BIB_F_FRIEND) && game.state != FRIEND_GAME_NONE) friend_game_leave();
-    if (game.state == FRIEND_GAME_INVITING && now - game.since > GAME_ASK_MS) game_off(game.num), game_gone("не отвечает");
+    if (game.state == FRIEND_GAME_INVITING && now - game.since > GAME_ASK_MS) game_off(game.num), game_gone(TX_NOT_ANSWERING);
     if (game.state == FRIEND_GAME_ASKED && now - game.heard > (game.far ? GAME_LOST_MS : 25000)) card_close(), game.state = FRIEND_GAME_NONE;
     if (game.state == FRIEND_GAME_PLAYING && now - game.heard > (game.far ? GAME_FAR_MS : GAME_LOST_MS))
-        game_off(game.num), game_gone(game.far ? "пропал из сети" : "далеко");
+        game_off(game.num), game_gone(game.far ? TX_WENT_OFFLINE : TX_TOO_FAR);
 }
 
 static void said(const uint8_t *m);
@@ -443,7 +440,7 @@ void friend_heard(const uint8_t *m, int len, int rssi, const char *name)
             bool news = !same;
             memcpy(fr.cand, m + 1, 3), fr.cand_rssi = rssi, fr.cand_ok = true;
             if (news) fr.cand_at = lv_tick_get();
-            cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Биб");
+            cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : tr(TX_BIB));
             if (news && fr.scr) paint();
         }
     }
@@ -697,13 +694,13 @@ void friend_restore(const void *data, size_t size)
 const char *friend_name(void) { return fr.paired ? fr.k.name : ""; }
 const char *friend_off(void)
 {
-    return !phone_bt_on() ? "Bluetooth выключен" : !bib_feature_on(BIB_F_FRIEND) ? "«Друг рядом» выключен" : NULL;
+    return !phone_bt_on() ? tr(TX_BT_IS_OFF) : !bib_feature_on(BIB_F_FRIEND) ? tr(TX_FRIEND_FEATURE_OFF) : NULL;
 }
 bool friend_line(char *t, size_t size)
 {
-    if (!fr.paired) { snprintf(t, size, "не познакомлен"); return false; }
+    if (!fr.paired) { snprintf(t, size, "%s", tr(TX_NOT_MET)); return false; }
     bool on = bib_feature_on(BIB_F_FRIEND), radio = on && phone_bt_on(), near = radio && fr.near, far = on && far_online();
-    snprintf(t, size, "%s · %s", fr.k.name, !on ? "выключен" : near ? "рядом" : far ? "в сети" : radio ? "не рядом" : "не слышно");
+    snprintf(t, size, "%s · %s", fr.k.name, tr(!on ? TX_ST_OFF : near ? TX_ST_NEAR : far ? TX_ST_ONLINE : radio ? TX_ST_NOT_NEAR : TX_ST_UNHEARD));
     return near || far;
 }
 
@@ -727,7 +724,7 @@ void friend_send(int f)
     if (f < 1 || f > FRIEND_FEELINGS || !fr.paired) return;
     fr.k.sent_seq = (uint8_t)(fr.k.sent_seq % 15 + 1), keep();
     fr.out = fr.last_sent = f, fr.out_at = lv_tick_get(), fr.delivered = false;
-    bib_react(feelings[f].mood, 2.0f, "sent");
+    bib_react(feelings[f], 2.0f, "sent");
     if (fr.scr) paint();
 }
 
@@ -754,7 +751,7 @@ static void introduce(bool show)
     fr.meet_at = lv_tick_get() - MEET_MS + 15000; /* still looking for 15 s, so the other one can say yes too */
     if (!show) return;
     char t[64];
-    snprintf(t, sizeof t, "%s теперь друг", fr.k.name);
+    snprintf(t, sizeof t, tr(TX_IS_FRIEND_NOW), fr.k.name);
     toast(t);
     bib_react(BIB_LOVE, 3.0f, "friend");
 }
@@ -762,7 +759,7 @@ static void introduce(bool show)
 void friend_pair(const uint8_t id[3], const char *name)
 {
     memcpy(fr.cand, id, 3);
-    cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : "Биб");
+    cut(fr.cand_name, sizeof fr.cand_name, name && *name ? name : tr(TX_BIB));
     introduce(false);
     fr.meet_at = lv_tick_get() - MEET_MS; /* and not looking any more */
 }
@@ -823,10 +820,10 @@ static void cancel_tap(lv_event_t *e)
 
 static void status_text(char *t, size_t size)
 {
-    if (!bib_feature_on(BIB_F_FRIEND)) snprintf(t, size, "выключено");
-    else if (fr.out) snprintf(t, size, fr.near || far_online() ? "летит…" : "ждёт встречи");
-    else if (fr.delivered) snprintf(t, size, "доставлено");
-    else snprintf(t, size, fr.near >= PET_NEAR_ROOM ? "рядом" : fr.near ? "где-то рядом" : far_online() ? "в сети" : "нет рядом");
+    if (!bib_feature_on(BIB_F_FRIEND)) snprintf(t, size, "%s", tr(TX_FEATURE_OFF));
+    else if (fr.out) snprintf(t, size, "%s", tr(fr.near || far_online() ? TX_FLYING : TX_WAITS_TO_MEET));
+    else if (fr.delivered) snprintf(t, size, "%s", tr(TX_DELIVERED));
+    else snprintf(t, size, "%s", tr(fr.near >= PET_NEAR_ROOM ? TX_ST_NEAR : fr.near ? TX_SOMEWHERE_NEAR : far_online() ? TX_ST_ONLINE : TX_NOT_NEARBY));
 }
 
 static void paint(void)
@@ -834,13 +831,13 @@ static void paint(void)
     if (!fr.scr) return;
     char t[80];
     if (fr.view == 2) {
-        if (fr.big_mood != feelings[fr.pick].mood) {
+        if (fr.big_mood != feelings[fr.pick]) {
             lv_draw_buf_t *old = fr.big_pic;
-            fr.big_pic = portrait(fr.big_mood = feelings[fr.pick].mood, BIG);
+            fr.big_pic = portrait(fr.big_mood = feelings[fr.pick], BIG);
             lv_image_set_src(fr.big, fr.big_pic);
             if (old) lv_draw_buf_destroy(old);
         }
-        lv_label_set_text(fr.word, th_label(feelings[fr.pick].word));
+        lv_label_set_text(fr.word, th_label(word_of(fr.pick)));
         float a = (fr.pick - 1) * 3.14159265f / 4;
         lv_obj_set_pos(fr.ring, (int)lroundf(SCR / 2 + RING_R * sinf(a)) - SLOT / 2 - 8, (int)lroundf(SCR / 2 - RING_R * cosf(a)) - SLOT / 2 - 8);
         status_text(t, sizeof t);
@@ -848,12 +845,12 @@ static void paint(void)
     } else if (fr.view == 1) {
         bool off = !bib_feature_on(BIB_F_FRIEND), ready = fr.ready_shown = !off && cand_ready();
         lv_obj_set_flag(fr.btn, LV_OBJ_FLAG_HIDDEN, off);
-        const char *hint = off ? "«Друг рядом» выключен. Включи его в панели брелока."
-                           : !fr.meeting ? "Открой это и на втором Бибе, сложи их и нажми"
-                           : !ready ? "Ищу второго Биба…" : NULL;
-        if (!hint) snprintf(t, sizeof t, "Это %s?", fr.cand_name);
+        const char *hint = off ? tr(TX_FRIEND_OFF_HINT)
+                           : !fr.meeting ? tr(TX_MEET_HINT)
+                           : !ready ? tr(TX_SEARCHING) : NULL;
+        if (!hint) snprintf(t, sizeof t, tr(TX_IS_IT), fr.cand_name);
         lv_label_set_text(fr.hint, hint ? hint : t);
-        lv_label_set_text(lv_obj_get_child(fr.btn, 0), th_label(!fr.meeting ? "Познакомить" : ready ? "Да" : "Отмена"));
+        lv_label_set_text(lv_obj_get_child(fr.btn, 0), th_label(tr(!fr.meeting ? TX_INTRODUCE : ready ? TX_YES : TX_CANCEL)));
     }
 }
 
@@ -873,7 +870,7 @@ static void build(int view)
         lv_obj_set_style_border_width(fr.ring, 3, 0);
         lv_obj_set_style_border_color(fr.ring, lv_color_hex(th->accent), 0);
         for (int i = 0; i < FRIEND_FEELINGS; i++) {
-            if (!fr.pic[i]) fr.pic[i] = portrait(feelings[i + 1].mood, SLOT);
+            if (!fr.pic[i]) fr.pic[i] = portrait(feelings[i + 1], SLOT);
             float a = i * 3.14159265f / 4;
             lv_obj_t *img = lv_image_create(scr);
             lv_image_set_src(img, fr.pic[i]);
@@ -889,7 +886,7 @@ static void build(int view)
         lv_obj_add_event_cb(fr.big, big_tap, LV_EVENT_CLICKED, NULL);
         lv_obj_t *chip = th_box(scr, 0, 0, LV_SIZE_CONTENT, 30, 15, th->panel);
         lv_obj_set_style_pad_hor(chip, 12, 0);
-        lv_obj_center(th_text(chip, th->tiny ? th->tiny : th->small, th->dim, "забыть"));
+        lv_obj_center(th_text(chip, th->tiny ? th->tiny : th->small, th->dim, tr(TX_FORGET_CHIP)));
         lv_obj_align(chip, LV_ALIGN_TOP_MID, 0, CHIP_Y);
         lv_obj_add_flag(chip, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(chip, 6);
@@ -906,16 +903,16 @@ static void build(int view)
         lv_image_set_src(fr.big, fr.big_pic);
         lv_obj_set_pos(fr.big, SCR / 2 - BIG / 2, 150 - BIG / 2);
         char t[64];
-        snprintf(t, sizeof t, "Забыть %s?", fr.k.name);
-        lv_obj_t *title = th_text(scr, th->body, th->text, view == 3 ? t : "Друг");
+        snprintf(t, sizeof t, tr(TX_FORGET_Q), fr.k.name);
+        lv_obj_t *title = th_text(scr, th->body, th->text, view == 3 ? t : tr(TX_FRIEND));
         lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 36);
-        fr.hint = th_text(scr, th->small, th->dim, view == 3 ? "Забудь и на втором, если нужен новый друг" : "");
+        fr.hint = th_text(scr, th->small, th->dim, view == 3 ? tr(TX_FORGET_BOTH) : "");
         lv_obj_set_width(fr.hint, 330);
         lv_label_set_long_mode(fr.hint, LV_LABEL_LONG_WRAP);
         lv_obj_align(fr.hint, LV_ALIGN_TOP_MID, 0, 236);
-        fr.btn = th_button(scr, view == 3 ? "Забыть" : "Познакомить", true, meet_tap);
+        fr.btn = th_button(scr, tr(view == 3 ? TX_FORGET : TX_INTRODUCE), true, meet_tap);
         lv_obj_align(fr.btn, LV_ALIGN_TOP_MID, 0, view == 3 ? 304 : 326);
-        if (view == 3) lv_obj_align(th_button(scr, "Отмена", false, cancel_tap), LV_ALIGN_TOP_MID, 0, 372);
+        if (view == 3) lv_obj_align(th_button(scr, tr(TX_CANCEL), false, cancel_tap), LV_ALIGN_TOP_MID, 0, 372);
     }
     paint();
 }

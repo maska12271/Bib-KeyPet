@@ -7,9 +7,16 @@ const MAX_ANSWER = 400;
 const MAX_HISTORY = 3;
 const MIN_PASSWORD = 16;
 
-const SYSTEM = `Ты — Биб, маленький живой брелок: на круглом экране у тебя два белых глаза и настроение. \
+/* the language chosen in the app ("lang"); an app that does not say is an older one, which speaks Russian */
+const LANGS = {
+  ru: { say: 'по-русски', refusal: 'Про это я говорить не буду. Спроси что-нибудь другое.' },
+  en: { say: 'по-английски (in English)', refusal: 'I won’t talk about that. Ask me something else.' },
+  et: { say: 'по-эстонски (eesti keeles)', refusal: 'Sellest ma ei räägi. Küsi midagi muud.' },
+};
+
+const system = (say) => `Ты — Биб, маленький живой брелок: на круглом экране у тебя два белых глаза и настроение. \
 С тобой говорит твой человек. Вопрос пришёл голосом и распознан телефоном, так что в нём возможны ошибки.
-Отвечай по-русски и коротко: одно–три предложения, не длиннее 300 знаков. Ты тёплый, любопытный и немного озорной, \
+Отвечай ${say} и коротко: одно–три предложения, не длиннее 300 знаков. Ты тёплый, любопытный и немного озорной, \
 о себе говоришь в мужском роде. Сначала ответь по делу, потом, если к месту, добавь что-нибудь своё.
 Только обычный текст: без эмодзи и смайликов, без разметки, списков и звёздочек.
 Интернета у тебя нет: погоду, новости, свежие события и то, что происходит в телефоне, ты не знаешь — так и скажи, \
@@ -17,7 +24,7 @@ const SYSTEM = `Ты — Биб, маленький живой брелок: н�
 ответь, что она тебе не по силам.`;
 
 /* what Bib's fonts have (tools/fonts.sh); everything else (emoji, arrows, stress marks) would be a gap on the screen */
-const NOT_DRAWABLE = /[^\x20-\x7E -ÿ‐-‧‰-›€™↑↓−Ѐ-џҐґ№]/gu;
+const NOT_DRAWABLE = /[^\x20-\x7EŠšŽž -ÿ‐-‧‰-›€™↑↓−Ѐ-џҐґ№]/gu;
 
 export function clean(text) {
   let s = text
@@ -149,6 +156,8 @@ export async function handle(request, env, { create, counter, today }) {
   if (!slot.ok) return reply(429, { error: slot.why });
 
   const time = str(body.time, 80);
+  const lang = Object.hasOwn(LANGS, body.lang) ? LANGS[body.lang] : LANGS.ru;
+  const SYSTEM = system(lang.say);
   try {
     const r = await create({
       model: MODEL,
@@ -157,7 +166,7 @@ export async function handle(request, env, { create, counter, today }) {
       system: time ? `${SYSTEM}\nСейчас у твоего человека: ${time}.` : SYSTEM,
       messages: messages(body, question),
     });
-    if (r.stop_reason === 'refusal') return reply(200, { answer: 'Про это я говорить не буду. Спроси что-нибудь другое.', left: slot.left });
+    if (r.stop_reason === 'refusal') return reply(200, { answer: lang.refusal, left: slot.left });
     const answer = clean(r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' '));
     if (!answer) throw new Error(`no text, stop_reason ${r.stop_reason}`);
     return reply(200, { answer, left: slot.left });

@@ -25,7 +25,7 @@ static void who_build(lv_obj_t *scr, lv_obj_t **chips, int y, lv_event_cb_t cb)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
-    const char *names[2] = {"с бибом", friend_name()};
+    const char *names[2] = {tr(TX_WITH_BIB), friend_name()};
     for (int i = 0; i < 2; i++) {
         lv_obj_t *c = chips[i] = lv_obj_create(row);
         lv_obj_remove_style_all(c);
@@ -59,9 +59,9 @@ static void who_paint(lv_obj_t **chips, int mode)
 static void duo_waiting(char *s, size_t n, int kind)
 {
     int state = friend_game_kind() == kind ? friend_game() : FRIEND_GAME_NONE;
-    if (state == FRIEND_GAME_INVITING) snprintf(s, n, "ждём %s…", friend_name());
+    if (state == FRIEND_GAME_INVITING) snprintf(s, n, tr(TX_WAITING_DOTS), friend_name());
     else if (state == FRIEND_GAME_GONE) snprintf(s, n, "%s %s", friend_name(), friend_game_why());
-    else snprintf(s, n, "%s", friend_off() ? friend_off() : "нажми: позвать");
+    else snprintf(s, n, "%s", friend_off() ? friend_off() : tr(TX_INVITE));
 }
 
 static void duo_leave(int kind) /* leaving the app: the game with the friend ends (another kind is not ours) */
@@ -71,7 +71,7 @@ static void duo_leave(int kind) /* leaving the app: the game with the friend end
 
 /* ================= rock paper scissors ================= */
 enum { R_NONE, R_ROCK, R_SCISSORS, R_PAPER };
-static const char *const rps_word[4] = {"", "камень", "ножницы", "бумага"};
+static const char *rps_word(int pick) { return pick ? tr((tx_t)(TX_ROCK + pick - 1)) : ""; }
 static bool rps_beats(int a, int b) { return (a == R_ROCK && b == R_SCISSORS) || (a == R_SCISSORS && b == R_PAPER) || (a == R_PAPER && b == R_ROCK); }
 
 #define RPS_BIG 104
@@ -137,13 +137,13 @@ static void rps_paint(void)
     hand(rps.big[0], 0, rps.mine ? rps.mine : -1, RPS_BIG, th->text);
     int shown = rps.theirs ? rps.theirs : rps.waiting || (duo && on && rps.my_n > rps.their_n) ? -2 : -1;
     hand(rps.big[1], 1, shown, RPS_BIG, th->accent);
-    lv_label_set_text(rps.names[1], th_label(duo ? friend_name() : "биб"));
+    lv_label_set_text(rps.names[1], th_label(duo ? friend_name() : tr(TX_BIB_LC)));
     if (duo && !on) duo_waiting(s, sizeof s, FRIEND_KIND_RPS);
     else if (rps.result && !rps.waiting && (!duo || rps.shown_n == rps.my_n)) snprintf(s, sizeof s, "%s", rps.result);
-    else if (rps.waiting) snprintf(s, sizeof s, "раз, два, три…");
-    else if (duo && rps.my_n > rps.their_n) snprintf(s, sizeof s, "ждём %s", friend_name());
-    else if (duo && rps.their_n > rps.my_n) snprintf(s, sizeof s, "%s: готово", friend_name());
-    else snprintf(s, sizeof s, "выбери");
+    else if (rps.waiting) snprintf(s, sizeof s, "%s", tr(TX_ONE_TWO_THREE));
+    else if (duo && rps.my_n > rps.their_n) snprintf(s, sizeof s, tr(TX_WAITING), friend_name());
+    else if (duo && rps.their_n > rps.my_n) snprintf(s, sizeof s, tr(TX_IS_READY), friend_name());
+    else snprintf(s, sizeof s, "%s", tr(TX_CHOOSE));
     lv_label_set_text(rps.status, th_label(s));
     snprintf(s, sizeof s, "%d : %d", rps.wins[rps.mode][0], rps.wins[rps.mode][1]);
     lv_label_set_text(rps.score, s);
@@ -156,7 +156,7 @@ static void rps_reveal(void)
     int me = rps.mine, him = rps.theirs;
     bool won = rps_beats(me, him), lost = rps_beats(him, me);
     rps.wins[rps.mode][0] += won, rps.wins[rps.mode][1] += lost;
-    rps.result = won ? "ты выиграл" : lost ? (rps.mode ? "проигрыш" : "биб выиграл") : "ничья";
+    rps.result = tr(won ? TX_YOU_WIN : lost ? (rps.mode ? TX_LOSS : TX_BIB_WINS) : TX_DRAW);
     if (rps.mode) {
         rps.shown_n = rps.my_n;
         if (won || lost) bib_react(won ? BIB_HAPPY : BIB_SAD, 2.0f, won ? "won" : "lost");
@@ -250,7 +250,7 @@ void rps_open(lv_obj_t *scr)
     rps.status = th_text_at(scr, th->small, th->dim, "", -1, 40);
     for (int i = 0; i < 2; i++) {
         rps.big[i] = hand_box(scr, SCR / 2 + (i ? 22 : -22 - RPS_BIG), 84, RPS_BIG);
-        rps.names[i] = th_text(scr, th->tiny, th->dim, i ? "биб" : "ты");
+        rps.names[i] = th_text(scr, th->tiny, th->dim, tr(i ? TX_BIB_LC : TX_YOU));
         lv_obj_set_width(rps.names[i], RPS_BIG + 20);
         lv_label_set_long_mode(rps.names[i], LV_LABEL_LONG_DOT);
         lv_obj_set_pos(rps.names[i], SCR / 2 + (i ? 12 : -32 - RPS_BIG), 194);
@@ -262,7 +262,8 @@ void rps_open(lv_obj_t *scr)
         lv_obj_add_event_cb(b, rps_pick, LV_EVENT_CLICKED, (void *)(intptr_t)(k + 1));
         lv_obj_t *box = hand_box(b, (RPS_BTN - 54) / 2, 4, 54);
         hand(box, 2 + k, k + 1, 54, th->text);
-        lv_obj_t *w = th_text(b, th->tiny, th->dim, rps_word[k + 1]);
+        lv_obj_t *w = th_text(b, th->tiny, th->dim, rps_word(k + 1));
+        lv_obj_set_style_text_letter_space(w, 0, 0); /* «scissors» only just fits */
         lv_obj_align(w, LV_ALIGN_BOTTOM_MID, 0, -4);
     }
     who_build(scr, rps.chips, 376, rps_mode);
@@ -411,16 +412,19 @@ static void sea_paint(void)
     }
     char s[64];
     bool duo = sea.mode == 1, on = duo && friend_game_on(FRIEND_KIND_SEA);
-    const char *them = duo ? friend_name() : "биб";
+    const char *them = duo ? friend_name() : tr(TX_BIB_LC);
     if (duo && !on && sea.over < 0) duo_waiting(s, sizeof s, FRIEND_KIND_SEA);
     else if (sea.over >= 0)
-        snprintf(s, sizeof s, "%s   %d:%d", sea.over == 0 ? "ты победил" : duo ? "проигрыш" : "биб победил", sea.wins[sea.mode][0], sea.wins[sea.mode][1]);
+        snprintf(s, sizeof s, "%s   %d:%d", tr(sea.over == 0 ? TX_YOU_WON : duo ? TX_LOSS : TX_BIB_WON), sea.wins[sea.mode][0], sea.wins[sea.mode][1]);
     else if (sea.flash && lv_tick_get() < sea.hold_until) snprintf(s, sizeof s, "%s", sea.flash);
     else if (sea.pending >= 0) snprintf(s, sizeof s, "…");
-    else if (sea_my_turn()) snprintf(s, sizeof s, "твой выстрел");
-    else snprintf(s, sizeof s, duo ? "стреляет %s" : "биб целится", them);
+    else if (sea_my_turn()) snprintf(s, sizeof s, "%s", tr(TX_YOUR_SHOT));
+    else {
+        if (duo) snprintf(s, sizeof s, tr(TX_SHOOTS), them);
+        else snprintf(s, sizeof s, "%s", tr(TX_BIB_AIMS));
+    }
     lv_label_set_text(sea.status, th_label(s));
-    lv_label_set_text(sea.view, th_label(theirs ? "их поле" : "твоё поле"));
+    lv_label_set_text(sea.view, th_label(tr(theirs ? TX_THEIR_SEA : TX_YOUR_SEA)));
     who_paint(sea.chips, sea.mode);
 }
 
@@ -435,7 +439,7 @@ static void sea_new(void)
     if (sea.bib_t) lv_timer_delete(sea.bib_t), sea.bib_t = NULL;
 }
 
-static const char *sea_said(int r) { return r == SH_MISS ? "мимо" : r == SH_HIT ? "ранил!" : "потопил!"; }
+static const char *sea_said(int r) { return tr(r == SH_MISS ? TX_MISS : r == SH_HIT ? TX_HIT : TX_SUNK); }
 
 static void sea_hold(const char *what, bool theirs, uint32_t ms)
 {
@@ -636,7 +640,7 @@ static void tw_text(void)
     char s[32];
     snprintf(s, sizeof s, "%d", tw.level);
     lv_label_set_text(tw.score, s);
-    snprintf(s, sizeof s, "лучший %d", tw.best);
+    snprintf(s, sizeof s, tr(TX_BEST), tw.best);
     lv_label_set_text(tw.best_l, th_label(s));
 }
 
@@ -651,7 +655,7 @@ static void tw_new(void)
     lv_obj_remove_flag(tw.moving, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(tw.moving, tw_color(1), 0);
     lv_obj_add_flag(tw.piece, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text(tw.hint, th_label("нажми, когда блок\nнад башней"));
+    lv_label_set_text(tw.hint, th_label(tr(TX_TOWER_HELP)));
     tw_layout();
     tw_text();
 }
@@ -688,7 +692,7 @@ static void tw_drop(void)
         if (tw.level > tw.best) tw.best = tw.level;
         if (record) bib_game(BIB_GAME_RECORD);
         else voice_say(VOICE_SAD);
-        lv_label_set_text(tw.hint, th_label("упала! нажми — заново"));
+        lv_label_set_text(tw.hint, th_label(tr(TX_TOWER_FELL)));
         tw_text();
         return;
     }
@@ -708,7 +712,7 @@ static void tw_drop(void)
     tw.speed = fminf(2.0f + tw.level * 0.09f, 4.6f);
     lv_obj_set_style_bg_color(tw.moving, tw_color(tw.level + 1), 0);
     voice_say(perfect ? VOICE_HAPPY : VOICE_TICK);
-    if (perfect) lv_label_set_text(tw.hint, th_label("идеально!"));
+    if (perfect) lv_label_set_text(tw.hint, th_label(tr(TX_PERFECT)));
     tw_layout();
     tw_text();
     if (perfect) { /* a ring of light round the block, and sparks off its ends */
@@ -860,7 +864,7 @@ static void rr_text(void)
     char s[32];
     snprintf(s, sizeof s, "%d", rr.score);
     lv_label_set_text(rr.score_l, s);
-    snprintf(s, sizeof s, "лучший %d", rr.best);
+    snprintf(s, sizeof s, tr(TX_BEST), rr.best);
     lv_label_set_text(rr.best_l, th_label(s));
 }
 
@@ -919,7 +923,7 @@ static void rr_new(void)
     rr_eyes(false);
     lv_obj_set_style_translate_x(rr.bib, 0, 0);
     rr_at(rr.bib, PI_F, RR_R - RR_BIB / 2.0f, RR_BIB);
-    lv_label_set_text(rr.hint, th_label("нажми — прыжок"));
+    lv_label_set_text(rr.hint, th_label(tr(TX_JUMP)));
     rr_text();
 }
 
@@ -955,7 +959,7 @@ static void rr_over(void)
     lv_anim_set_reverse_duration(&s, 60);
     lv_anim_set_repeat_count(&s, 3);
     lv_anim_start(&s);
-    lv_label_set_text(rr.hint, th_label("бум! нажми — заново"));
+    lv_label_set_text(rr.hint, th_label(tr(TX_BOOM)));
     rr_text();
 }
 

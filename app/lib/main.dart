@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import 'lang.dart';
+
 const _link = MethodChannel('bib/link');
 const _events = EventChannel('bib/events');
 
@@ -30,11 +32,15 @@ class _BibAppState extends State<BibApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     appTheme.addListener(_restyle);
+    appLang.addListener(_restyle);
   }
+
+  String _lang = appLang.value;
 
   @override
   void dispose() {
     appTheme.removeListener(_restyle);
+    appLang.removeListener(_restyle);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -48,9 +54,10 @@ class _BibAppState extends State<BibApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final system = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
     final pal = appTheme.value == 'dark' || (appTheme.value == 'system' && system) ? _darkPal : _lightPal;
-    if (!identical(pal, P)) {
+    if (!identical(pal, P) || _lang != appLang.value) {
       P = pal;
-      // the palette is read while building: every widget is built again with it
+      _lang = appLang.value;
+      // the palette and the words are read while building: every widget is built again with them
       WidgetsBinding.instance.addPostFrameCallback((_) {
         void walk(Element e) {
           e.markNeedsBuild();
@@ -60,7 +67,7 @@ class _BibAppState extends State<BibApp> with WidgetsBindingObserver {
         if (mounted) (context as Element).visitChildren(walk);
       });
     }
-    return MaterialApp(title: 'Биб', debugShowCheckedModeBanner: false, theme: _theme(pal), home: const HomePage());
+    return MaterialApp(title: tr('Bib', 'Bib', 'Биб'), debugShowCheckedModeBanner: false, theme: _theme(pal), home: const HomePage());
   }
 }
 
@@ -107,6 +114,8 @@ class _HomePageState extends State<HomePage> {
     setState(() => st = Map<String, dynamic>.from(s));
     final theme = st['theme'];
     if (theme is String && theme != appTheme.value) appTheme.value = theme;
+    final lang = st['lang'];
+    if (lang is String) appLang.value = lang;
     final p = st['bib'];
     bib.value = p is Map ? Map<String, dynamic>.from(p) : null;
   }
@@ -115,6 +124,14 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     sub?.cancel();
     super.dispose();
+  }
+
+  /// The app speaks it from now on, and Bib is told (now, and every time it connects).
+  void _setLang(String lang) {
+    appLang.value = lang;
+    setState(() => st['lang'] = lang);
+    _call('setLang', {'lang': lang});
+    _offerLater(); // a new version waited behind the first question
   }
 
   Future<dynamic> _call(String m, [Map<String, dynamic>? args]) async {
@@ -170,28 +187,28 @@ class _HomePageState extends State<HomePage> {
     final error = rel['error'] as String? ?? '';
     final waits = _appBusy; // installing the app closes it: Bib's update would break half-way
     return [
-      Text('Сейчас на брелоке: ${up['bib'] ?? '—'}', style: TextStyle(color: P.sub)),
+      Text(tr('On the keychain now: ${up['bib'] ?? '—'}', 'Võtmehoidjal praegu: ${up['bib'] ?? '—'}', 'Сейчас на брелоке: ${up['bib'] ?? '—'}'), style: TextStyle(color: P.sub)),
       if (newest != null)
-        Text(onBib != null && !offer ? 'Это последняя версия' : 'Последняя версия: $newest',
+        Text(onBib != null && !offer ? tr('This is the latest version', 'See on uusim versioon', 'Это последняя версия') : tr('Latest version: $newest', 'Uusim versioon: $newest', 'Последняя версия: $newest'),
             style: TextStyle(color: offer ? _accent : P.sub)),
       if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onBib)),
-      if (loading) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Скачиваю прошивку…')),
+      if (loading) Padding(padding: EdgeInsets.only(top: 8), child: Text(tr('Downloading the firmware…', 'Laadin püsivara alla…', 'Скачиваю прошивку…'))),
       if (error.isNotEmpty) Text(error, style: TextStyle(color: P.accentText)),
-      if (waits && !busy) Text('Сначала обновится приложение.', style: TextStyle(color: P.sub)),
+      if (waits && !busy) Text(tr('The app updates first.', 'Enne uuendatakse äppi.', 'Сначала обновится приложение.'), style: TextStyle(color: P.sub)),
       if (offer && !busy && !loading)
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: FilledButton(
-              onPressed: state == 'on' && !waits ? () => _call('updateBib') : null, child: Text('Обновить Биба до $newest')),
+              onPressed: state == 'on' && !waits ? () => _call('updateBib') : null, child: Text(tr('Update Bib to $newest', 'Uuenda Bib versioonile $newest', 'Обновить Биба до $newest'))),
         ),
-      if (file != null && (busy || note.isNotEmpty)) Text('Ставится версия: $file', style: TextStyle(color: P.faint)),
+      if (file != null && (busy || note.isNotEmpty)) Text(tr('Installing version: $file', 'Paigaldan versiooni: $file', 'Ставится версия: $file'), style: TextStyle(color: P.faint)),
       if (busy || stage == 'done') ...[
         const SizedBox(height: 10),
         // Bib writes it to flash as it arrives: after the last byte there is only a second of checking
-        _step(stage == 'installing' ? 'Проверка на брелоке…' : 'Передача и запись на брелок',
+        _step(stage == 'installing' ? tr('Checking on the keychain…', 'Kontrollin võtmehoidjal…', 'Проверка на брелоке…') : tr('Sending and writing to the keychain', 'Saadan ja kirjutan võtmehoidjale', 'Передача и запись на брелок'),
             stage == 'starting' ? null : stage == 'installing' || stage == 'done' ? 100 : pct),
         const SizedBox(height: 6),
-        if (busy) Text('Держи брелок рядом и не закрывай приложение.', style: TextStyle(color: P.faint, fontSize: 12)),
+        if (busy) Text(tr('Keep the keychain close and don’t close the app.', 'Hoia võtmehoidja lähedal ja ära sulge äppi.', 'Держи брелок рядом и не закрывай приложение.'), style: TextStyle(color: P.faint, fontSize: 12)),
       ],
       if (note.isNotEmpty)
         Padding(
@@ -199,12 +216,12 @@ class _HomePageState extends State<HomePage> {
           child: Text(note, style: TextStyle(color: stage == 'done' ? _good : _accent)),
         ),
       Row(children: [
-        TextButton(onPressed: busy ? null : () => _call('pickFirmware'), child: const Text('Из файла')),
-        TextButton(onPressed: rel['checking'] == true ? null : () => _call('checkReleases'), child: const Text('Проверить')),
+        TextButton(onPressed: busy ? null : () => _call('pickFirmware'), child: Text(tr('From a file', 'Failist', 'Из файла'))),
+        TextButton(onPressed: rel['checking'] == true ? null : () => _call('checkReleases'), child: Text(tr('Check', 'Kontrolli', 'Проверить'))),
         const Spacer(),
-        if (busy && stage != 'installing') TextButton(onPressed: () => _call('cancelUpdate'), child: const Text('Отменить')),
+        if (busy && stage != 'installing') TextButton(onPressed: () => _call('cancelUpdate'), child: Text(tr('Cancel', 'Katkesta', 'Отменить'))),
         if (!busy && file != null && stage != 'done')
-          FilledButton(onPressed: state == 'on' && !waits ? () => _call('startUpdate') : null, child: const Text('Обновить')),
+          FilledButton(onPressed: state == 'on' && !waits ? () => _call('startUpdate') : null, child: Text(tr('Update', 'Uuenda', 'Обновить'))),
       ]),
     ];
   }
@@ -212,29 +229,29 @@ class _HomePageState extends State<HomePage> {
   // the friend far away (BibFar): nothing to type, the two Bibs swap a secret when introduced
   List<Widget> _farRows(String state) {
     final dim = TextStyle(color: P.sub);
-    const how = 'на обоих Бибах открой «Друг», сложи их вместе и нажми «Познакомить».';
+    final how = tr('open “Friend” on both Bibs, put them together and tap “Introduce”.', 'ava mõlemal Bibil „Sõber“, pane nad kokku ja vajuta „Tutvusta“.', 'на обоих Бибах открой «Друг», сложи их вместе и нажми «Познакомить».');
     if (st['farReady'] != true) {
-      if (state != 'on') return [Text('Появится, когда Биб на связи.', style: dim)];
-      if (st['farCapable'] == false) return [Text('Нужна новая прошивка Биба.', style: dim)];
+      if (state != 'on') return [Text(tr('Appears when Bib is connected.', 'Ilmub, kui Bib on ühendatud.', 'Появится, когда Биб на связи.'), style: dim)];
+      if (st['farCapable'] == false) return [Text(tr('Bib needs newer firmware.', 'Bib vajab uuemat püsivara.', 'Нужна новая прошивка Биба.'), style: dim)];
       return [
         Text(
           st['farFriend'] == true
-              ? 'Чтобы играть и издалека, познакомьте Бибов заново: сначала «забыть» на обоих, потом $how'
-              : 'Чтобы обмениваться чувствами и играть, даже когда друга нет рядом, один раз познакомь Бибов: $how',
+              ? tr('To play from afar too, introduce the Bibs again: first “forget” on both, then $how', 'Et mängida ka kaugelt, tutvusta Bibid uuesti: enne „unusta“ mõlemal, siis $how', 'Чтобы играть и издалека, познакомьте Бибов заново: сначала «забыть» на обоих, потом $how')
+              : tr('To share feelings and play even when your friend is not near, introduce the Bibs once: $how', 'Et jagada tundeid ja mängida ka siis, kui sõpra pole lähedal, tutvusta Bibid korra: $how', 'Чтобы обмениваться чувствами и играть, даже когда друга нет рядом, один раз познакомь Бибов: $how'),
           style: TextStyle(color: P.sub, height: 1.4),
         ),
       ];
     }
     final (text, color) = switch (st['farState'] as String? ?? 'off') {
-      'peer' => ('друг в сети', _good),
-      'on' => ('на связи с сервером, друга пока нет', P.sub),
-      'connecting' => ('подключаюсь к серверу…', _accent),
-      _ => (state == 'on' ? 'не подключено' : 'заработает, когда брелок на связи', P.sub),
+      'peer' => (tr('friend is online', 'sõber on võrgus', 'друг в сети'), _good),
+      'on' => (tr('connected to the server, no friend yet', 'serveriga ühendatud, sõpra veel pole', 'на связи с сервером, друга пока нет'), P.sub),
+      'connecting' => (tr('connecting to the server…', 'ühendan serveriga…', 'подключаюсь к серверу…'), _accent),
+      _ => (state == 'on' ? tr('not connected', 'pole ühendatud', 'не подключено') : tr('starts when the keychain is connected', 'käivitub, kui võtmehoidja on ühendatud', 'заработает, когда брелок на связи'), P.sub),
     };
     return [
       Text(text, style: TextStyle(color: color, fontSize: 16)),
       const SizedBox(height: 6),
-      Text('Когда друга нет рядом, чувства и игры идут через интернет.', style: dim),
+      Text(tr('When your friend is not near, feelings and games go over the internet.', 'Kui sõpra pole lähedal, liiguvad tunded ja mängud interneti kaudu.', 'Когда друга нет рядом, чувства и игры идут через интернет.'), style: dim),
     ];
   }
 
@@ -247,8 +264,8 @@ class _HomePageState extends State<HomePage> {
         _Row(
             icon: 'moon',
             tint: _nightTint,
-            title: 'Ночной режим',
-            sub: state == 'on' ? 'Читаю настройку с Биба…' : 'Настраивается, когда Биб на связи'),
+            title: tr('Night mode', 'Öörežiim', 'Ночной режим'),
+            sub: state == 'on' ? tr('Reading the setting from Bib…', 'Loen seadet Bibilt…', 'Читаю настройку с Биба…') : tr('Set it when Bib is connected', 'Saab seada, kui Bib on ühendatud', 'Настраивается, когда Биб на связи')),
       ];
     }
     final sched = n[0] != 0, from = n[1], to = n[2];
@@ -282,18 +299,18 @@ class _HomePageState extends State<HomePage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           const SizedBox(width: 50),
-          Text('с', style: TextStyle(fontSize: 16, color: P.sub)),
+          Text(tr('from', 'alates', 'с'), style: TextStyle(fontSize: 16, color: P.sub)),
           const SizedBox(width: 10),
           hour(from, (h) => set(sched, h, to)),
           const SizedBox(width: 18),
-          Text('до', style: TextStyle(fontSize: 16, color: P.sub)),
+          Text(tr('to', 'kuni', 'до'), style: TextStyle(fontSize: 16, color: P.sub)),
           const SizedBox(width: 10),
           hour(to, (h) => set(sched, from, h)),
         ]),
         if (from == to)
           Padding(
             padding: const EdgeInsets.only(left: 50, bottom: 4),
-            child: Text('Начало и конец совпадают: по расписанию не включится.', style: TextStyle(color: P.accentText, fontSize: 12)),
+            child: Text(tr('Start and end are the same: the schedule won’t switch it on.', 'Algus ja lõpp langevad kokku: ajakava järgi see sisse ei lülitu.', 'Начало и конец совпадают: по расписанию не включится.'), style: TextStyle(color: P.accentText, fontSize: 12)),
           ),
       ]),
     );
@@ -303,8 +320,8 @@ class _HomePageState extends State<HomePage> {
         _Row(
           icon: 'moon',
           tint: _nightTint,
-          title: 'Ночной режим',
-          sub: 'Экран тусклый, без звуков; уведомления ждут утра. Обнови Биба: появятся включение вручную и яркость',
+          title: tr('Night mode', 'Öörežiim', 'Ночной режим'),
+          sub: tr('Dim screen, no sounds; notifications wait till morning. Update Bib to switch it on by hand and set the brightness', 'Hämar ekraan, helideta; teavitused ootavad hommikut. Uuenda Bibi, et lülitada seda käsitsi ja seada heledust', 'Экран тусклый, без звуков; уведомления ждут утра. Обнови Биба: появятся включение вручную и яркость'),
           onTap: () => set(!sched, from, to),
           trailing: _toggle(sched, (v) => set(v, from, to)),
         ),
@@ -317,12 +334,12 @@ class _HomePageState extends State<HomePage> {
       _Row(
         icon: 'moon',
         tint: _nightTint,
-        title: 'Ночной режим',
+        title: tr('Night mode', 'Öörežiim', 'Ночной режим'),
         sub: switch ((now, sched && from != to)) {
-          (true, true) => 'Включён до ${hh(to)}',
-          (true, false) => 'Включён, пока не выключишь',
-          (false, true) => 'Включится в ${hh(from)}',
-          (false, false) => 'Экран тусклый, без звуков; уведомления ждут утра',
+          (true, true) => tr('On until ${hh(to)}', 'Sees kuni ${hh(to)}', 'Включён до ${hh(to)}'),
+          (true, false) => tr('On until you switch it off', 'Sees, kuni lülitad välja', 'Включён, пока не выключишь'),
+          (false, true) => tr('Switches on at ${hh(from)}', 'Lülitub sisse kell ${hh(from)}', 'Включится в ${hh(from)}'),
+          (false, false) => tr('Dim screen, no sounds; notifications wait till morning', 'Hämar ekraan, helideta; teavitused ootavad hommikut', 'Экран тусклый, без звуков; уведомления ждут утра'),
         },
         onTap: () => switchNow(!now),
         trailing: _toggle(now, switchNow),
@@ -330,8 +347,8 @@ class _HomePageState extends State<HomePage> {
       _Row(
         icon: 'clock',
         tint: _nightTint,
-        title: 'По расписанию',
-        sub: sched ? 'Каждый день сам включится и выключится' : 'Выключено: только вручную',
+        title: tr('On a schedule', 'Ajakava järgi', 'По расписанию'),
+        sub: sched ? tr('Switches on and off by itself every day', 'Lülitub iga päev ise sisse ja välja', 'Каждый день сам включится и выключится') : tr('Off: by hand only', 'Väljas: ainult käsitsi', 'Выключено: только вручную'),
         onTap: () => set(!sched, from, to),
         trailing: _toggle(sched, (v) => set(v, from, to)),
       ),
@@ -340,8 +357,8 @@ class _HomePageState extends State<HomePage> {
         _Row(
           icon: 'sun',
           tint: _nightTint,
-          title: 'Яркость ночью',
-          sub: 'Экран не ярче этого, пока ночь',
+          title: tr('Brightness at night', 'Heledus öösel', 'Яркость ночью'),
+          sub: tr('The screen is no brighter than this at night', 'Öösel pole ekraan sellest heledam', 'Экран не ярче этого, пока ночь'),
           trailing: Text('${shown.round()}%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: P.sub)),
         ),
         Padding(
@@ -384,14 +401,14 @@ class _HomePageState extends State<HomePage> {
   /// A new version of the app, or of Bib's firmware: a window as soon as it is known, once; "Позже" skips it. With
   /// both, the app goes first and Bib follows by itself when the new app is open.
   Future<void> _offer() async {
-    if (asking || !mounted) return;
+    if (asking || !mounted || st['lang'] == null) return; // not over the choice of language
     final app = rel['appNew'] as String?;
     if (app != null && offeredApp != app && !_appBusy && !_bibBusy) {
       offeredApp = app;
       final then = _bibHasNew;
-      final go = await _ask('Новая версия приложения $app', [
+      final go = await _ask(tr('New app version $app', 'Äpi uus versioon $app', 'Новая версия приложения $app'), [
         ..._newerNotes(rel['appNotes'], rel['appVersion'] as String?),
-        if (then) 'Потом обновится и ${st['name'] ?? 'Биб'}: открой приложение снова, дальше само.',
+        if (then) tr('Then ${st['name'] ?? 'Bib'} updates too: open the app again, the rest is automatic.', 'Seejärel uueneb ka ${st['name'] ?? 'Bib'}: ava äpp uuesti, edasi läheb ise.', 'Потом обновится и ${st['name'] ?? 'Биб'}: открой приложение снова, дальше само.'),
       ]);
       if (go) {
         _call('updateApp', {'thenBib': then}); // the app restarts: nothing else to offer now
@@ -403,16 +420,16 @@ class _HomePageState extends State<HomePage> {
     if (_appBusy) return; // Bib waits for the app
     if (rel['bibNow'] == true && st['state'] == 'on' && _bibHasNew && !_bibBusy) {
       rel['bibNow'] = false;
-      offeredBib = '${st['name'] ?? 'Биба'} ${rel['firmwareNew']}';
+      offeredBib = '${st['name'] ?? tr('Bib', 'Bib', 'Биба')} ${rel['firmwareNew']}';
       _call('updateBib'); // agreed to before the app was updated
       return;
     }
     final newest = rel['firmwareNew'] as String?;
     final have = _onBib;
-    final name = st['name'] as String? ?? 'Биба';
+    final name = st['name'] as String? ?? tr('Bib', 'Bib', 'Биба');
     if (st['state'] == 'on' && newest != null && have != null && !_bibBusy && _newer(newest, have) && offeredBib != '$name $newest') {
       offeredBib = '$name $newest';
-      final go = await _ask('Новая прошивка для $name: $newest', _newerNotes(rel['firmwareNotes'], have));
+      final go = await _ask(tr('New firmware for $name: $newest', 'Uus püsivara ($name): $newest', 'Новая прошивка для $name: $newest'), _newerNotes(rel['firmwareNotes'], have));
       if (go) _call('updateBib');
     }
   }
@@ -425,8 +442,8 @@ class _HomePageState extends State<HomePage> {
         title: Text(title, style: const TextStyle(fontSize: 20)),
         content: SingleChildScrollView(child: _Notes(notes)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Позже')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Обновить')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Later', 'Hiljem', 'Позже'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Update', 'Uuenda', 'Обновить'))),
         ],
       ),
     );
@@ -447,19 +464,19 @@ class _HomePageState extends State<HomePage> {
   Widget _appUpdate() {
     final stage = rel['appStage'] as String? ?? 'none';
     final note = rel['appNote'] as String? ?? '';
-    return _Section(title: 'Новая версия приложения', children: [
-      Text('Доступна ${rel['appNew']}, у тебя ${rel['appVersion']}.'),
+    return _Section(title: tr('New app version', 'Äpi uus versioon', 'Новая версия приложения'), children: [
+      Text(tr('${rel['appNew']} is out, you have ${rel['appVersion']}.', 'Saadaval on ${rel['appNew']}, sinul on ${rel['appVersion']}.', 'Доступна ${rel['appNew']}, у тебя ${rel['appVersion']}.')),
       _Notes(_newerNotes(rel['appNotes'], rel['appVersion'] as String?)),
       const SizedBox(height: 8),
-      if (stage == 'loading') _step('Скачиваю', (rel['appPercent'] as num?)?.toInt() ?? 0),
-      if (stage == 'installing') Text('Подтверди установку в окне Android.', style: TextStyle(color: P.sub)),
+      if (stage == 'loading') _step(tr('Downloading', 'Laadin alla', 'Скачиваю'), (rel['appPercent'] as num?)?.toInt() ?? 0),
+      if (stage == 'installing') Text(tr('Confirm the install in Android’s window.', 'Kinnita paigaldus Androidi aknas.', 'Подтверди установку в окне Android.'), style: TextStyle(color: P.sub)),
       if (note.isNotEmpty) Text(note, style: TextStyle(color: P.accentText)),
       if (stage != 'loading')
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton(
               onPressed: _bibBusy ? null : () => _call('updateApp', {'thenBib': _bibHasNew}),
-              child: Text(_bibBusy ? 'Сначала закончится обновление Биба' : 'Обновить приложение')),
+              child: Text(_bibBusy ? tr('Bib’s update finishes first', 'Enne lõpeb Bibi uuendus', 'Сначала закончится обновление Биба') : tr('Update the app', 'Uuenda äppi', 'Обновить приложение'))),
         ),
     ]);
   }
@@ -477,7 +494,7 @@ class _HomePageState extends State<HomePage> {
   String _townLine(Map<String, dynamic> c) {
     final at = (c['at'] as num?)?.toInt() ?? 0;
     final text = c['text'] as String? ?? '';
-    if (at == 0 || text.isEmpty) return 'загружается…';
+    if (at == 0 || text.isEmpty) return tr('loading…', 'laadin…', 'загружается…');
     final d = DateTime.fromMillisecondsSinceEpoch(at);
     String two(int v) => v.toString().padLeft(2, '0');
     return '$text  ·  ${two(d.hour)}:${two(d.minute)}';
@@ -498,7 +515,7 @@ class _HomePageState extends State<HomePage> {
     final cities = [for (final c in (st['cities'] as List?) ?? const []) Map<String, dynamic>.from(c as Map)];
     final error = st['weatherError'] as String?;
     return [
-      if (cities.isEmpty) Text('Выбери город, и Биб покажет погоду.', style: TextStyle(color: P.sub)),
+      if (cities.isEmpty) Text(tr('Pick a town and Bib will show the weather.', 'Vali linn ja Bib näitab ilma.', 'Выбери город, и Биб покажет погоду.'), style: TextStyle(color: P.sub)),
       for (final (i, c) in cities.indexed)
         Row(children: [
           Expanded(
@@ -510,15 +527,15 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
           ),
-          IconButton(tooltip: 'Убрать', icon: Ico('close', size: 20, color: P.sub), onPressed: () => _weather('removeCity', {'index': i})),
+          IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('close', size: 20, color: P.sub), onPressed: () => _weather('removeCity', {'index': i})),
         ]),
       if (error != null) Text(error, style: TextStyle(color: P.accentText, fontSize: 13)),
       Row(children: [
-        if (cities.length < 3) TextButton(onPressed: _pickCity, child: const Text('Добавить город')),
+        if (cities.length < 3) TextButton(onPressed: _pickCity, child: Text(tr('Add a town', 'Lisa linn', 'Добавить город'))),
         const Spacer(),
-        if (cities.isNotEmpty) IconButton(tooltip: 'Обновить', icon: Ico('refresh', color: P.sub), onPressed: () => _weather('weatherRefresh')),
+        if (cities.isNotEmpty) IconButton(tooltip: tr('Refresh', 'Värskenda', 'Обновить'), icon: Ico('refresh', color: P.sub), onPressed: () => _weather('weatherRefresh')),
       ]),
-      Text('Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранных городов.',
+      Text(tr('Forecast: Open-Meteo.com (CC BY 4.0). Only the coordinates of the chosen towns are sent.', 'Prognoos: Open-Meteo.com (CC BY 4.0). Saadetakse ainult valitud linnade koordinaadid.', 'Прогноз: Open-Meteo.com (CC BY 4.0). Отправляются только координаты выбранных городов.'),
           style: TextStyle(color: P.faint, fontSize: 11)),
     ];
   }
@@ -543,15 +560,15 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Text('Брелоки рядом', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                Text(tr('Keychains nearby', 'Läheduses olevad võtmehoidjad', 'Брелоки рядом'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 if (scanning) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
               ]),
               const SizedBox(height: 6),
-              Text('Биб называется так, как его назвали (Boba, Biba…) или «Bib».',
+              Text(tr('Bib goes by the name it was given (Boba, Biba…) or “Bib”.', 'Bib kannab talle antud nime (Boba, Biba…) või „Bib“.', 'Биб называется так, как его назвали (Boba, Biba…) или «Bib».'),
                   style: TextStyle(color: P.sub)),
               const SizedBox(height: 12),
-              if (list.isEmpty && !scanning) const Text('Никого не нашлось. Брелок рядом, не спит, и Bluetooth на нём включён?'),
+              if (list.isEmpty && !scanning) Text(tr('Nobody found. Is the keychain close, awake, and its Bluetooth on?', 'Kedagi ei leitud. Kas võtmehoidja on lähedal, ärkvel ja selle Bluetooth sees?', 'Никого не нашлось. Брелок рядом, не спит, и Bluetooth на нём включён?')),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 360),
                 child: ListView(shrinkWrap: true, children: [
@@ -560,7 +577,7 @@ class _HomePageState extends State<HomePage> {
                       contentPadding: EdgeInsets.zero,
                       leading: const _MiniFace(36),
                       title: Text(d['name'] as String),
-                      subtitle: Text('${d['address']} · ${d['rssi']} дБм', style: TextStyle(color: P.faint)),
+                      subtitle: Text(tr('${d['address']} · ${d['rssi']} dBm', '${d['address']} · ${d['rssi']} dBm', '${d['address']} · ${d['rssi']} дБм'), style: TextStyle(color: P.faint)),
                       onTap: () async {
                         Navigator.pop(ctx);
                         final s = await _call('choose', {'address': d['address'], 'name': d['name']});
@@ -575,7 +592,7 @@ class _HomePageState extends State<HomePage> {
                     Navigator.pop(ctx);
                     _forget();
                   },
-                  child: Text('Забыть ${st['name']}'),
+                  child: Text(tr('Forget ${st['name']}', 'Unusta ${st['name']}', 'Забыть ${st['name']}')),
                 ),
             ]),
           ),
@@ -591,12 +608,12 @@ class _HomePageState extends State<HomePage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Забыть $name?'),
-        content: const Text('Приложение перестанет с ним связываться. Чтобы убрать и пару, забудь брелок ещё и в настройках '
-            'Bluetooth телефона.'),
+        title: Text(tr('Forget $name?', 'Unustada $name?', 'Забыть $name?')),
+        content: Text(tr('The app will stop talking to it. To remove the pairing too, also forget the keychain in the phone’s Bluetooth settings.', 'Äpp ei võta temaga enam ühendust. Sidumise eemaldamiseks unusta võtmehoidja ka telefoni Bluetoothi seadetes.', 'Приложение перестанет с ним связываться. Чтобы убрать и пару, забудь брелок ещё и в настройках '
+            'Bluetooth телефона.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Забыть')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel', 'Loobu', 'Отмена'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Forget', 'Unusta', 'Забыть'))),
         ],
       ),
     );
@@ -617,28 +634,28 @@ class _HomePageState extends State<HomePage> {
 
   /// What Bib says about himself, by how things stand.
   String _says(String state) {
-    if (st['name'] == null) return 'Привет! Давай найдём твоего Биба.';
+    if (st['name'] == null) return tr('Hi! Let’s find your Bib.', 'Tere! Otsime su Bibi üles.', 'Привет! Давай найдём твоего Биба.');
     return switch (state) {
       'on' => st['bibCharging'] == true
-          ? 'Ммм, зарядка!'
+          ? tr('Mmm, charging!', 'Mmm, laadimine!', 'Ммм, зарядка!')
           : (_pct >= 0 && _pct <= 20)
-              ? 'Мне бы подзарядиться…'
-              : 'Я на связи!',
-      'connecting' => 'Ищу тебя…',
-      'pairing' => 'Сверь код, и подружимся.',
-      'pairfail' => 'Подружиться не вышло.',
-      'old' => 'Мне нужна новая прошивка.',
-      _ => 'Не вижу тебя. Я рядом?',
+              ? tr('I could use a charge…', 'Võiksin laadida…', 'Мне бы подзарядиться…')
+              : tr('I’m connected!', 'Olen ühenduses!', 'Я на связи!'),
+      'connecting' => tr('Looking for you…', 'Otsin sind…', 'Ищу тебя…'),
+      'pairing' => tr('Check the code and we’re friends.', 'Võrdle koodi ja saame sõpradeks.', 'Сверь код, и подружимся.'),
+      'pairfail' => tr('We couldn’t pair.', 'Sõbraks saamine ei õnnestunud.', 'Подружиться не вышло.'),
+      'old' => tr('I need new firmware.', 'Mul on uut püsivara vaja.', 'Мне нужна новая прошивка.'),
+      _ => tr('I can’t see you. Am I close?', 'Ma ei näe sind. Kas olen lähedal?', 'Не вижу тебя. Я рядом?'),
     };
   }
 
   /// The permissions and switches: all of them for the settings, or only what is still missing.
   List<Widget> _needs({bool all = false}) => [
         for (final (done, title, note, action, tap) in [
-          (st['bluetooth'] == true && st['notify'] == true, 'Bluetooth', 'Найти Биба и держать связь', 'Разрешить', () => _call('permissions')),
-          (st['access'] == true, 'Доступ к уведомлениям', 'Показывать уведомления телефона на Бибе', 'Открыть', () => _call('notificationAccess')),
-          (st['mic'] == true, 'Распознавание речи', 'Понимать, что ты говоришь Бибу', 'Разрешить', () => _call('micPermission')),
-          (st['battery'] == true, 'Работа в фоне', 'Чтобы связь не рвалась, когда приложение закрыто', 'Разрешить', () => _call('battery')),
+          (st['bluetooth'] == true && st['notify'] == true, 'Bluetooth', tr('Find Bib and stay connected', 'Bibi leidmiseks ja ühenduses püsimiseks', 'Найти Биба и держать связь'), tr('Allow', 'Luba', 'Разрешить'), () => _call('permissions')),
+          (st['access'] == true, tr('Notification access', 'Juurdepääs teavitustele', 'Доступ к уведомлениям'), tr('Show the phone’s notifications on Bib', 'Näita telefoni teavitusi Bibil', 'Показывать уведомления телефона на Бибе'), tr('Open', 'Ava', 'Открыть'), () => _call('notificationAccess')),
+          (st['mic'] == true, tr('Speech recognition', 'Kõnetuvastus', 'Распознавание речи'), tr('Understand what you say to Bib', 'Et aru saada, mida Bibile ütled', 'Понимать, что ты говоришь Бибу'), tr('Allow', 'Luba', 'Разрешить'), () => _call('micPermission')),
+          (st['battery'] == true, tr('Work in the background', 'Töötamine taustal', 'Работа в фоне'), tr('So the link holds while the app is closed', 'Et ühendus püsiks ka suletud äpiga', 'Чтобы связь не рвалась, когда приложение закрыто'), tr('Allow', 'Luba', 'Разрешить'), () => _call('battery')),
         ])
           if (all || !done) _Need(done: done, title: title, note: note, action: action, onTap: tap),
       ];
@@ -660,7 +677,7 @@ class _HomePageState extends State<HomePage> {
         child: _Eyes(on: state == 'on', size: 168),
       ),
       const SizedBox(height: 14),
-      Text(name ?? 'Биб', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: P.text)),
+      Text(name ?? tr('Bib', 'Bib', 'Биб'), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: P.text)),
       const SizedBox(height: 8),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -682,19 +699,19 @@ class _HomePageState extends State<HomePage> {
               _Chip(onTap: _openFriend, children: [
                 Container(width: 7, height: 7, decoration: BoxDecoration(color: P.good, shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                Text('$friend в сети', style: TextStyle(fontSize: 13, color: P.sub)),
+                Text(tr('$friend is online', '$friend on võrgus', '$friend в сети'), style: TextStyle(fontSize: 13, color: P.sub)),
               ]),
           ]),
         ),
       const SizedBox(height: 16),
       if (name == null)
-        _Pill(label: 'Найти Биба', icon: 'search', onTap: _pick)
+        _Pill(label: tr('Find Bib', 'Leia Bib', 'Найти Биба'), icon: 'search', onTap: _pick)
       else
         Row(children: [
           Expanded(
             flex: 3,
             child: _Pill(
-              label: finding ? 'Хватит звенеть' : 'Где ты, $name?',
+              label: finding ? tr('Stop ringing', 'Lõpeta helisemine', 'Хватит звенеть') : tr('Where are you, $name?', 'Kus sa oled, $name?', 'Где ты, $name?'),
               icon: finding ? 'stop' : 'sound',
               onTap: state == 'on'
                   ? () async {
@@ -708,7 +725,7 @@ class _HomePageState extends State<HomePage> {
           Expanded(
             flex: 2,
             child: _GhostPill(
-              label: fed ? 'Ням!' : 'Покормить',
+              label: fed ? tr('Yum!', 'Nämm!', 'Ням!') : tr('Feed', 'Sööda', 'Покормить'),
               onTap: state == 'on'
                   ? () {
                       _call('send', {'line': 'feed'});
@@ -757,8 +774,8 @@ class _HomePageState extends State<HomePage> {
         child: Row(children: [
           _WxIcon(2, size: 44, color: P.wxSub),
           const SizedBox(width: 14),
-          Expanded(child: Text('Выбери город, и Биб покажет погоду', style: TextStyle(fontSize: 15, color: P.wxText))),
-          TextButton(onPressed: _pickCity, child: const Text('Выбрать')),
+          Expanded(child: Text(tr('Pick a town and Bib will show the weather', 'Vali linn ja Bib näitab ilma', 'Выбери город, и Биб покажет погоду'), style: TextStyle(fontSize: 15, color: P.wxText))),
+          TextButton(onPressed: _pickCity, child: Text(tr('Choose', 'Vali', 'Выбрать'))),
         ]),
       );
     }
@@ -817,7 +834,7 @@ class _HomePageState extends State<HomePage> {
           ]),
           const SizedBox(height: 14),
           if (!ready)
-            Text('Загружаю прогноз…', style: TextStyle(fontSize: 15, color: P.wxSub))
+            Text(tr('Loading the forecast…', 'Laadin prognoosi…', 'Загружаю прогноз…'), style: TextStyle(fontSize: 15, color: P.wxSub))
           else ...[
             Row(children: [
               Expanded(
@@ -832,11 +849,11 @@ class _HomePageState extends State<HomePage> {
             ]),
             const SizedBox(height: 14),
             Row(children: [
-              cell('Через 3 ч', later),
+              cell(tr('In 3 h', '3 t pärast', 'Через 3 ч'), later),
               const SizedBox(width: 8),
-              cell('Сегодня', '${_deg(n(3))}…${_deg(n(4))}°'),
+              cell(tr('Today', 'Täna', 'Сегодня'), '${_deg(n(3))}…${_deg(n(4))}°'),
               const SizedBox(width: 8),
-              cell('Завтра', '${_deg(n(7))}…${_deg(n(8))}°'),
+              cell(tr('Tomorrow', 'Homme', 'Завтра'), '${_deg(n(7))}…${_deg(n(8))}°'),
             ]),
           ],
         ]),
@@ -879,7 +896,7 @@ class _HomePageState extends State<HomePage> {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                if (lists.isEmpty) Text('Списки', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+                if (lists.isEmpty) Text(tr('Lists', 'Nimekirjad', 'Списки'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
                 for (final (i, l) in lists.indexed)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
@@ -906,7 +923,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
           ),
-          TextButton(onPressed: all, child: Text(lists.isEmpty ? 'Создать' : 'Все')),
+          TextButton(onPressed: all, child: Text(lists.isEmpty ? tr('Create', 'Loo', 'Создать') : tr('All', 'Kõik', 'Все'))),
         ]),
         Padding(
           padding: const EdgeInsets.only(right: 8),
@@ -914,11 +931,11 @@ class _HomePageState extends State<HomePage> {
             if (lists.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text('Дела и покупки: пиши здесь, отмечай на Бибе.', style: TextStyle(fontSize: 15, color: P.sub)),
+                child: Text(tr('To-dos and shopping: write here, tick on Bib.', 'Tegemised ja ostud: kirjuta siia, märgi Bibil.', 'Дела и покупки: пиши здесь, отмечай на Бибе.'), style: TextStyle(fontSize: 15, color: P.sub)),
               )
             else ...[
               if (shown.isEmpty)
-                Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('Пока пусто.', style: TextStyle(color: P.sub))),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(tr('Nothing yet.', 'Veel tühi.', 'Пока пусто.'), style: TextStyle(color: P.sub))),
               for (final (i, it) in shown.indexed)
                 InkWell(
                   onTap: () => _listDo('listToggle', {'id': it['id']}),
@@ -941,7 +958,7 @@ class _HomePageState extends State<HomePage> {
               if (items.length > shown.length)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text('и ещё ${items.length - shown.length}', style: TextStyle(fontSize: 13, color: P.sub)),
+                  child: Text(tr('and ${items.length - shown.length} more', 'ja veel ${items.length - shown.length}', 'и ещё ${items.length - shown.length}'), style: TextStyle(fontSize: 13, color: P.sub)),
                 ),
               const SizedBox(height: 10),
               Container(
@@ -955,7 +972,7 @@ class _HomePageState extends State<HomePage> {
                       textCapitalization: TextCapitalization.sentences,
                       onSubmitted: (_) => _listAdd(),
                       style: TextStyle(fontSize: 15, color: P.text),
-                      decoration: InputDecoration.collapsed(hintText: 'Добавить…', hintStyle: TextStyle(color: P.faint)),
+                      decoration: InputDecoration.collapsed(hintText: tr('Add…', 'Lisa…', 'Добавить…'), hintStyle: TextStyle(color: P.faint)),
                     ),
                   ),
                   Material(
@@ -998,18 +1015,18 @@ class _HomePageState extends State<HomePage> {
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Будильники', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+              Text(tr('Alarms', 'Äratused', 'Будильники'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
               const SizedBox(height: 2),
               Text(
                   next != null
-                      ? 'Следующий ${_inText(next)}'
+                      ? tr('Next ${_inText(next)}', 'Järgmine ${_inText(next)}', 'Следующий ${_inText(next)}')
                       : list.isEmpty
-                          ? 'Биб разбудит и просто так не отстанет'
-                          : 'Все выключены',
+                          ? tr('Bib wakes you and won’t just give up', 'Bib äratab ega jäta niisama järele', 'Биб разбудит и просто так не отстанет')
+                          : tr('All off', 'Kõik väljas', 'Все выключены'),
                   style: TextStyle(fontSize: 13, color: P.sub)),
             ]),
           ),
-          if (list.length < _alarmMax) TextButton(onPressed: () => edit(-1), child: const Text('Добавить')),
+          if (list.length < _alarmMax) TextButton(onPressed: () => edit(-1), child: Text(tr('Add', 'Lisa', 'Добавить'))),
         ]),
         const SizedBox(height: 6),
         for (final (i, a) in list.indexed)
@@ -1054,31 +1071,31 @@ class _HomePageState extends State<HomePage> {
 
   void _bibSet(String line) => _call('bibSetting', {'line': line});
 
-  void _openAsk() => _open('Спросить', (ctx) => [
+  void _openAsk() => _open(tr('Ask', 'Küsi', 'Спросить'), (ctx) => [
         const _Big('mic'),
-        Text('Зажми палец на Бибе в «Спросить» и говори: он ответит прямо на экране.',
+        Text(tr('Hold a finger on Bib in “Ask” and talk: it answers right on the screen.', 'Hoia sõrme Bibil rakenduses „Küsi“ ja räägi: ta vastab otse ekraanil.', 'Зажми палец на Бибе в «Спросить» и говори: он ответит прямо на экране.'),
             style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
         const SizedBox(height: 16),
-        _Status(done: st['askReady'] == true, good: 'Всё готово', bad: _linked ? 'У этого Биба нет ключа для ответов' : 'Проверю, когда Биб на связи'),
+        _Status(done: st['askReady'] == true, good: tr('All set', 'Kõik valmis', 'Всё готово'), bad: _linked ? tr('This Bib has no key for answers', 'Sellel Bibil pole vastuste võtit', 'У этого Биба нет ключа для ответов') : tr('I’ll check when Bib is connected', 'Kontrollin, kui Bib on ühendatud', 'Проверю, когда Биб на связи')),
         const SizedBox(height: 8),
         if (st['mic'] != true)
-          _Need(done: false, title: 'Распознавание речи', note: 'Телефон превращает твой голос в текст', action: 'Разрешить', onTap: () => _call('micPermission')),
+          _Need(done: false, title: tr('Speech recognition', 'Kõnetuvastus', 'Распознавание речи'), note: tr('The phone turns your voice into text', 'Telefon muudab sinu hääle tekstiks', 'Телефон превращает твой голос в текст'), action: tr('Allow', 'Luba', 'Разрешить'), onTap: () => _call('micPermission')),
         Theme(
           data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             tilePadding: EdgeInsets.zero,
             iconColor: P.faint,
             collapsedIconColor: P.faint,
-            title: Text('Не отвечает?', style: TextStyle(color: P.text)),
+            title: Text(tr('Not answering?', 'Ei vasta?', 'Не отвечает?'), style: TextStyle(color: P.text)),
             children: [
               Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
-                      '• После перезагрузки телефона открой это приложение один раз.\n'
-                      '• На телефоне нужен интернет.\n'
-                      '• Вопрос текстом уходит в Claude (Anthropic); в день можно до 20 вопросов.',
+                      tr('• After restarting the phone, open this app once.\n• The phone needs internet.\n• Your question goes to Claude (Anthropic) as text; up to 20 questions a day.', '• Pärast telefoni taaskäivitamist ava see äpp korra.\n• Telefonis peab olema internet.\n• Küsimus läheb tekstina Claude’ile (Anthropic); päevas kuni 20 küsimust.', '• После перезагрузки телефона открой это приложение один раз.\n'
+            '• На телефоне нужен интернет.\n'
+            '• Вопрос текстом уходит в Claude (Anthropic); в день можно до 20 вопросов.'),
                       style: TextStyle(color: P.sub, height: 1.5)),
                 ),
               ),
@@ -1087,40 +1104,40 @@ class _HomePageState extends State<HomePage> {
         ),
       ]);
 
-  void _openCamera() => _open('Камера', (ctx) {
+  void _openCamera() => _open(tr('Camera', 'Kaamera', 'Камера'), (ctx) {
         final input = st['input'] as num?;
         return [
           const _Big('camera', Color(0xFF6F96F2)),
-          Text('Нажми кнопку на Бибе, и телефон сделает снимок: он видит Биба как маленькую клавиатуру.',
+          Text(tr('Press the button on Bib and the phone takes a photo: it sees Bib as a tiny keyboard.', 'Vajuta Bibil nuppu ja telefon teeb pildi: ta näeb Bibi väikese klaviatuurina.', 'Нажми кнопку на Бибе, и телефон сделает снимок: он видит Биба как маленькую клавиатуру.'),
               style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
           const SizedBox(height: 16),
           _Status(
               done: input == 1,
-              good: 'Затвор работает',
-              bad: input == 0 ? 'Телефон пока не слушает Биба' : (_linked ? 'Проверю, когда телефон ответит' : 'Проверю, когда Биб на связи')),
+              good: tr('The shutter works', 'Päästik töötab', 'Затвор работает'),
+              bad: input == 0 ? tr('The phone is not listening to Bib yet', 'Telefon ei kuula Bibi veel', 'Телефон пока не слушает Биба') : (_linked ? tr('I’ll check when the phone answers', 'Kontrollin, kui telefon vastab', 'Проверю, когда телефон ответит') : tr('I’ll check when Bib is connected', 'Kontrollin, kui Bib on ühendatud', 'Проверю, когда Биб на связи'))),
           const SizedBox(height: 16),
           if (input != 1)
-            _Section(title: 'Как включить', children: [
-              Text('1. Открой настройки Bluetooth\n2. Нажми значок настроек рядом с Бибом\n3. Включи «Ввод» (на Samsung — «Устройство ввода»)',
+            _Section(title: tr('How to turn it on', 'Kuidas sisse lülitada', 'Как включить'), children: [
+              Text(tr('1. Open the Bluetooth settings\n2. Tap the settings icon next to Bib\n3. Turn on “Input” (on Samsung: “Input device”)', '1. Ava Bluetoothi seaded\n2. Vajuta Bibi kõrval seadete ikooni\n3. Lülita sisse „Sisend“ (Samsungil „Sisendseade“)', '1. Открой настройки Bluetooth\n2. Нажми значок настроек рядом с Бибом\n3. Включи «Ввод» (на Samsung — «Устройство ввода»)'),
                   style: TextStyle(height: 1.6, color: P.text)),
               const SizedBox(height: 12),
-              _Pill(label: 'Открыть настройки Bluetooth', onTap: () => _call('bluetoothSettings')),
+              _Pill(label: tr('Open Bluetooth settings', 'Ava Bluetoothi seaded', 'Открыть настройки Bluetooth'), onTap: () => _call('bluetoothSettings')),
               const SizedBox(height: 6),
             ])
           else
-            Text('Открой камеру на телефоне и «Камеру» на Бибе.', style: TextStyle(color: P.sub)),
+            Text(tr('Open the camera on the phone and “Camera” on Bib.', 'Ava telefonis kaamera ja Bibil „Kaamera“.', 'Открой камеру на телефоне и «Камеру» на Бибе.'), style: TextStyle(color: P.sub)),
         ];
       });
 
-  void _openWeather() => _open('Погода', (_) => [_Section(title: 'Города', children: _weatherRows())]);
+  void _openWeather() => _open(tr('Weather', 'Ilm', 'Погода'), (_) => [_Section(title: tr('Towns', 'Linnad', 'Города'), children: _weatherRows())]);
 
-  void _openFriend() => _open('Друг', (_) => [const _Big('friend', Color(0xFFB27FE8)), ..._farRows(_state())]);
+  void _openFriend() => _open(tr('Friend', 'Sõber', 'Друг'), (_) => [const _Big('friend', Color(0xFFB27FE8)), ..._farRows(_state())]);
 
-  void _openNotes() => _open('Уведомления', (ctx) => [
+  void _openNotes() => _open(tr('Notifications', 'Teavitused', 'Уведомления'), (ctx) => [
         const _Big('note', Color(0xFFE0A630)),
         if (st['access'] != true)
-          _Need(done: false, title: 'Доступ к уведомлениям', note: 'Без него Биб не видит уведомления', action: 'Открыть', onTap: () => _call('notificationAccess')),
-        _Section(title: 'Показывать на Бибе', children: [
+          _Need(done: false, title: tr('Notification access', 'Juurdepääs teavitustele', 'Доступ к уведомлениям'), note: tr('Without it Bib can’t see notifications', 'Ilma selleta Bib teavitusi ei näe', 'Без него Биб не видит уведомления'), action: tr('Open', 'Ava', 'Открыть'), onTap: () => _call('notificationAccess')),
+        _Section(title: tr('Show on Bib', 'Näita Bibil', 'Показывать на Бибе'), children: [
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: st['forward'] != false,
@@ -1128,14 +1145,14 @@ class _HomePageState extends State<HomePage> {
               final s = await _call('forward', {'on': v});
               if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
             },
-            title: Text('Присылать на Биба', style: TextStyle(color: P.text)),
-            subtitle: Text('Прочитанное на Бибе пропадает и с телефона', style: TextStyle(color: P.sub)),
+            title: Text(tr('Send to Bib', 'Saada Bibile', 'Присылать на Биба'), style: TextStyle(color: P.text)),
+            subtitle: Text(tr('What you read on Bib disappears from the phone too', 'Bibil loetu kaob ka telefonist', 'Прочитанное на Бибе пропадает и с телефона'), style: TextStyle(color: P.sub)),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             enabled: st['forward'] != false,
-            title: Text('Какие приложения', style: TextStyle(color: P.text)),
-            subtitle: Text(((st['muted'] as num?)?.toInt() ?? 0) == 0 ? 'Все' : 'Выключено: ${st['muted']}', style: TextStyle(color: P.sub)),
+            title: Text(tr('Which apps', 'Millised äpid', 'Какие приложения'), style: TextStyle(color: P.text)),
+            subtitle: Text(((st['muted'] as num?)?.toInt() ?? 0) == 0 ? tr('All', 'Kõik', 'Все') : tr('Switched off: ${st['muted']}', 'Välja lülitatud: ${st['muted']}', 'Выключено: ${st['muted']}'), style: TextStyle(color: P.sub)),
             trailing: Ico('next', size: 20, color: P.faint),
             onTap: () => _push(_AppsPage(call: _call)),
           ),
@@ -1144,19 +1161,20 @@ class _HomePageState extends State<HomePage> {
           valueListenable: bib,
           builder: (_, p, __) => p == null
               ? const SizedBox.shrink()
-              : _Section(title: 'Что видно на экране Биба', children: [
-                  _choice('Уведомления', (p['privacy'] as num).toInt(), const {
-                    1: 'Скрыто: текст — когда откроешь',
-                    0: 'Открыто: всё сразу',
-                    2: 'Выключены: не отправлять на Биба',
+              : _Section(title: tr('What Bib’s screen shows', 'Mida Bibi ekraan näitab', 'Что видно на экране Биба'), children: [
+                  _choice(tr('Notifications', 'Teavitused', 'Уведомления'), (p['privacy'] as num).toInt(), {
+                    1: tr('Hidden: the text only when you open it', 'Peidetud: tekst alles avamisel', 'Скрыто: текст — когда откроешь'),
+                    0: tr('Open: everything at once', 'Avatud: kõik kohe', 'Открыто: всё сразу'),
+                    2: tr('Off: don’t send to Bib', 'Väljas: ära saada Bibile', 'Выключены: не отправлять на Биба'),
                   }, (v) => _bibSet('privacy $v')),
-                  Text('Коды, пароли и банки Биб не сохраняет ни в каком режиме.', style: TextStyle(color: P.faint, fontSize: 12)),
+                  Text(tr('Bib never keeps codes, passwords or bank messages.', 'Koode, paroole ja pangateateid Bib ei salvesta kunagi.', 'Коды, пароли и банки Биб не сохраняет ни в каком режиме.'), style: TextStyle(color: P.faint, fontSize: 12)),
                 ]),
         ),
       ]);
 
   @override
   Widget build(BuildContext context) {
+    if (st.isNotEmpty && st['lang'] == null) return _FirstLanguage(onPick: _setLang);
     final name = st['name'] as String?;
     final state = _state();
     final missing = _missing;
@@ -1170,18 +1188,18 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               height: 64,
               child: Row(children: [
-                Text('Биб', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: P.text)),
+                Text(tr('Bib', 'Bib', 'Биб'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: P.text)),
                 const Spacer(),
-                _RoundIcon('book', label: 'Инструкция', onTap: () => _push(const _ManualPage())),
+                _RoundIcon('book', label: tr('Guide', 'Juhend', 'Инструкция'), onTap: () => _push(const _ManualPage())),
                 const SizedBox(width: 6),
-                _RoundIcon('sliders', label: 'Настройки', dot: missing > 0, onTap: () => _push(_AppSettingsPage(host: this))),
+                _RoundIcon('sliders', label: tr('Settings', 'Seaded', 'Настройки'), dot: missing > 0, onTap: () => _push(_AppSettingsPage(host: this))),
               ]),
             ),
             if (!supported)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(18),
-                  child: Text('На этом телефоне приложение пока не умеет связываться с Бибом: сейчас это только Android.',
+                  child: Text(tr('On this phone the app can’t talk to Bib yet: Android only for now.', 'Selles telefonis ei oska äpp veel Bibiga suhelda: praegu ainult Android.', 'На этом телефоне приложение пока не умеет связываться с Бибом: сейчас это только Android.'),
                       style: TextStyle(color: P.text)),
                 ),
               ),
@@ -1189,7 +1207,7 @@ class _HomePageState extends State<HomePage> {
             _hero(name, state),
             const SizedBox(height: 22),
             if (_bibUpdateOnTop)
-              _Section(title: 'Обновление Биба', children: _updateRows(state))
+              _Section(title: tr('Bib update', 'Bibi uuendus', 'Обновление Биба'), children: _updateRows(state))
             else if (_bibHasNew && !_appBusy)
               Card(
                 child: Padding(
@@ -1197,8 +1215,8 @@ class _HomePageState extends State<HomePage> {
                   child: Row(children: [
                     Ico('update', color: P.accentText),
                     const SizedBox(width: 12),
-                    Expanded(child: Text('Для ${name ?? 'Биба'} есть новая прошивка ${rel['firmwareNew']}', style: TextStyle(color: P.text))),
-                    _SmallPill('Обновить', state == 'on' ? () => _call('updateBib') : null),
+                    Expanded(child: Text(tr('New firmware ${rel['firmwareNew']} for ${name ?? 'Bib'}', 'Uus püsivara ${rel['firmwareNew']} (${name ?? 'Bib'})', 'Для ${name ?? 'Биба'} есть новая прошивка ${rel['firmwareNew']}'), style: TextStyle(color: P.text))),
+                    _SmallPill(tr('Update', 'Uuenda', 'Обновить'), state == 'on' ? () => _call('updateBib') : null),
                   ]),
                 ),
               ),
@@ -1208,10 +1226,10 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.all(18),
                   child: Text(
                       state == 'pairing'
-                          ? 'Сверь 6 цифр: на Бибе и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
-                              'Биба и «Создать пару» здесь.'
-                          : 'Забудь Биба в настройках Bluetooth телефона. На Бибе: свайп вниз, подержи кнопку Bluetooth '
-                              'и нажми «забыть всё». Потом выбери его здесь снова.',
+                          ? tr('Check the 6 digits: they must match on Bib and in Android’s window. Then press Bib’s top button and “Pair” here.', 'Võrdle 6 numbrit: Bibil ja Androidi aknas peavad need kattuma. Siis vajuta Bibi ülemist nuppu ja siin „Seo“.', 'Сверь 6 цифр: на Бибе и в окне Android они должны совпадать. Потом нажми верхнюю кнопку '
+            'Биба и «Создать пару» здесь.')
+                          : tr('Forget Bib in the phone’s Bluetooth settings. On Bib: swipe down, hold the Bluetooth button and tap “forget all”. Then pick it here again.', 'Unusta Bib telefoni Bluetoothi seadetes. Bibil: tõmba alla, hoia Bluetoothi nuppu ja vajuta „unusta kõik“. Siis vali ta siin uuesti.', 'Забудь Биба в настройках Bluetooth телефона. На Бибе: свайп вниз, подержи кнопку Bluetooth '
+            'и нажми «забыть всё». Потом выбери его здесь снова.'),
                       style: TextStyle(color: P.text)),
                 ),
               ),
@@ -1225,7 +1243,7 @@ class _HomePageState extends State<HomePage> {
                     child: Row(children: [
                       const CircleAvatar(radius: 5, backgroundColor: _accent),
                       const SizedBox(width: 12),
-                      Expanded(child: Text('Осталось настроить: $missing', style: TextStyle(fontSize: 15, color: P.text))),
+                      Expanded(child: Text(tr('Still to set up: $missing', 'Veel seadistada: $missing', 'Осталось настроить: $missing'), style: TextStyle(fontSize: 15, color: P.text))),
                       Ico('next', size: 18, color: P.faint),
                     ]),
                   ),
@@ -1271,14 +1289,14 @@ Widget _choice(String label, int value, Map<int, String> choices, void Function(
     );
 
 /// What Bib notices, as the web panel lists it: the feature's number (ui/bib.h BIB_F_*), its name, what it does, its icon.
-const _features = [
-  (0, 'Тряска', 'Встряхнёшь — закружится голова', 'shake', Color(0xFFE0A630)),
-  (1, 'Подуть', 'Подуешь в микрофон — зажмурится', 'wind', Color(0xFF4FB8D8)),
-  (2, 'Сон экраном вниз', 'Положишь экраном вниз — уснёт и погасит экран', 'facedown', Color(0xFF6F96F2)),
-  (3, 'Звук', 'Пищит, мурчит и ворчит', 'sound', _accent),
-  (4, 'Зарядка', 'На зарядке радуется (но не наедается)', 'bolt', Color(0xFF3FBF7F)),
-  (6, 'Громкие звуки', 'Хлопок рядом его пугает', 'bang', Color(0xFFE5607A)),
-  (7, 'Друг рядом', 'Замечает второго Биба и получает его чувства', 'friend', Color(0xFFB27FE8)),
+List<(int, String, String, String, Color)> get _features => [
+  (0, tr('Shake', 'Raputamine', 'Тряска'), tr('Shake it and it gets dizzy', 'Raputad, ja pea hakkab ringi käima', 'Встряхнёшь — закружится голова'), 'shake', Color(0xFFE0A630)),
+  (1, tr('Blowing', 'Puhumine', 'Подуть'), tr('Blow into the mic and it squints', 'Puhud mikrofoni, ja ta kissitab', 'Подуешь в микрофон — зажмурится'), 'wind', Color(0xFF4FB8D8)),
+  (2, tr('Sleep face down', 'Uni, ekraan allpool', 'Сон экраном вниз'), tr('Lay it face down: it sleeps and the screen goes dark', 'Paned ekraaniga alla, ja ta uinub ning ekraan kustub', 'Положишь экраном вниз — уснёт и погасит экран'), 'facedown', Color(0xFF6F96F2)),
+  (3, tr('Sound', 'Heli', 'Звук'), tr('Beeps, purrs and grumbles', 'Piiksub, nurrub ja toriseb', 'Пищит, мурчит и ворчит'), 'sound', _accent),
+  (4, tr('Charging', 'Laadimine', 'Зарядка'), tr('Happy on the charger (but not fed by it)', 'Laadijal rõõmus (aga kõht täis ei saa)', 'На зарядке радуется (но не наедается)'), 'bolt', Color(0xFF3FBF7F)),
+  (6, tr('Loud noises', 'Valjud helid', 'Громкие звуки'), tr('A bang nearby startles it', 'Pauk läheduses ehmatab teda', 'Хлопок рядом его пугает'), 'bang', Color(0xFFE5607A)),
+  (7, tr('Friend nearby', 'Sõber lähedal', 'Друг рядом'), tr('Notices the other Bib and gets its feelings', 'Märkab teist Bibi ja saab tema tundeid', 'Замечает второго Биба и получает его чувства'), 'friend', Color(0xFFB27FE8)),
 ];
 
 const _nightTint = Color(0xFF8A7FF0);
@@ -1334,13 +1352,13 @@ class _SettingsPageState extends State<_SettingsPage> {
     h._bibSet('btname $name');
   }
 
-  static const _sleeps = {
-    15: 'Через 15 секунд',
-    30: 'Через 30 секунд',
-    60: 'Через 1 минуту',
-    120: 'Через 2 минуты',
-    300: 'Через 5 минут',
-    0: 'Никогда (батарея сядет быстро)',
+  static Map<int, String> get _sleeps => {
+    15: tr('After 15 seconds', '15 sekundi pärast', 'Через 15 секунд'),
+    30: tr('After 30 seconds', '30 sekundi pärast', 'Через 30 секунд'),
+    60: tr('After 1 minute', '1 minuti pärast', 'Через 1 минуту'),
+    120: tr('After 2 minutes', '2 minuti pärast', 'Через 2 минуты'),
+    300: tr('After 5 minutes', '5 minuti pärast', 'Через 5 минут'),
+    0: tr('Never (the battery drains fast)', 'Mitte kunagi (aku saab kiiresti tühjaks)', 'Никогда (батарея сядет быстро)'),
   };
 
   /// One of a few, from a sheet that slides up.
@@ -1379,12 +1397,12 @@ class _SettingsPageState extends State<_SettingsPage> {
     final power = (p['power'] as num).toInt();
     final eco = p['eco'] == true;
     return [
-      _Group('Экран и сон', [
+      _Group(tr('Screen and sleep', 'Ekraan ja uni', 'Экран и сон'), [
         Column(children: [
           _Row(
             icon: 'sun',
             tint: const Color(0xFFE0A630),
-            title: 'Яркость',
+            title: tr('Brightness', 'Heledus', 'Яркость'),
             trailing: Text('${bright.round()}%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: P.sub)),
           ),
           Padding(
@@ -1405,21 +1423,21 @@ class _SettingsPageState extends State<_SettingsPage> {
         _Row(
           icon: 'clock',
           tint: const Color(0xFF6F96F2),
-          title: 'Засыпать, если не трогать',
-          sub: _sleeps[power] ?? '$power с',
-          onTap: () => _choose('Засыпать, если Биба не трогать', power, _sleeps, (v) => h._bibSet('power $v')),
+          title: tr('Sleep when left alone', 'Uinub, kui ei puututa', 'Засыпать, если не трогать'),
+          sub: _sleeps[power] ?? tr('$power s', '$power s', '$power с'),
+          onTap: () => _choose(tr('Fall asleep when Bib is left alone', 'Uinub, kui Bibi ei puututa', 'Засыпать, если Биба не трогать'), power, _sleeps, (v) => h._bibSet('power $v')),
         ),
         _Row(
           icon: 'leaf',
           tint: const Color(0xFF3FBF7F),
-          title: 'Энергосбережение',
-          sub: 'Меньше плавности, без микрофона, во сне без Bluetooth',
+          title: tr('Power saving', 'Energiasääst', 'Энергосбережение'),
+          sub: tr('Less smooth, no microphone, no Bluetooth while asleep', 'Vähem sujuvust, mikrofonita, une ajal Bluetoothita', 'Меньше плавности, без микрофона, во сне без Bluetooth'),
           onTap: () => h._bibSet('eco ${eco ? 0 : 1}'),
           trailing: _toggle(eco, (v) => h._bibSet('eco ${v ? 1 : 0}')),
         ),
       ]),
-      _Group('Ночью', h._nightRows(h._state())),
-      _Group('Что Биб замечает', [
+      _Group(tr('At night', 'Öösel', 'Ночью'), h._nightRows(h._state())),
+      _Group(tr('What Bib notices', 'Mida Bib märkab', 'Что Биб замечает'), [
         for (final (i, title, note, icon, tint) in _features)
           if (i < feat.length)
             _Row(
@@ -1431,7 +1449,7 @@ class _SettingsPageState extends State<_SettingsPage> {
               trailing: _toggle(feat[i] == true, (v) => h._bibSet('feat $i ${v ? 1 : 0}')),
             ),
       ]),
-      _Group('Имя в Bluetooth', [
+      _Group(tr('Bluetooth name', 'Bluetoothi nimi', 'Имя в Bluetooth'), [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1452,10 +1470,10 @@ class _SettingsPageState extends State<_SettingsPage> {
                   decoration: InputDecoration.collapsed(hintText: 'Bib', hintStyle: TextStyle(color: P.faint)),
                 ),
               ),
-              _SmallPill('Сохранить', _rename),
+              _SmallPill(tr('Save', 'Salvesta', 'Сохранить'), _rename),
             ]),
             const SizedBox(height: 10),
-            Text('Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Так Биба видят телефон и компьютер.',
+            Text(tr('Latin letters, digits, space and . _ -, up to 18 characters. This is how the phone and computer see Bib.', 'Ladina tähed, numbrid, tühik ja . _ -, kuni 18 märki. Nii näevad Bibi telefon ja arvuti.', 'Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Так Биба видят телефон и компьютер.'),
                 style: TextStyle(fontSize: 12, height: 1.4, color: P.faint)),
           ]),
         ),
@@ -1465,7 +1483,7 @@ class _SettingsPageState extends State<_SettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(leading: const _Back(), title: Text('Настройки ${h.st['name'] ?? ''}'.trim())),
+        appBar: AppBar(leading: const _Back(), title: Text(tr('${h.st['name'] ?? ''} settings', 'Seaded ${h.st['name'] ?? ''}', 'Настройки ${h.st['name'] ?? ''}').trim())),
         body: ListenableBuilder(
           listenable: Listenable.merge([h.changes, h.bib]),
           builder: (_, __) {
@@ -1476,9 +1494,9 @@ class _SettingsPageState extends State<_SettingsPage> {
               else ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-                  child: Text('Яркость, сон и имя настраиваются, когда Биб на связи.', style: TextStyle(color: P.sub)),
+                  child: Text(tr('Brightness, sleep and name can be set when Bib is connected.', 'Heledust, und ja nime saab seada, kui Bib on ühendatud.', 'Яркость, сон и имя настраиваются, когда Биб на связи.'), style: TextStyle(color: P.sub)),
                 ),
-                _Group('Ночью', h._nightRows(h._state())),
+                _Group(tr('At night', 'Öösel', 'Ночью'), h._nightRows(h._state())),
               ],
             ]);
           },
@@ -1534,13 +1552,13 @@ class _CityDialogState extends State<_CityDialog> {
     setState(() {
       busy = false;
       found = r is List ? r.map((e) => Map<String, dynamic>.from(e as Map)).toList() : null;
-      note = r == null ? 'Не получилось: проверь интернет' : (found!.isEmpty ? 'Ничего не нашлось' : '');
+      note = r == null ? tr('That didn’t work: check the internet', 'Ei õnnestunud: kontrolli internetti', 'Не получилось: проверь интернет') : (found!.isEmpty ? tr('Nothing found', 'Midagi ei leitud', 'Ничего не нашлось') : '');
     });
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Город для погоды'),
+        title: Text(tr('Town for the weather', 'Ilma linn', 'Город для погоды')),
         content: SizedBox(
           width: 340,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1551,7 +1569,7 @@ class _CityDialogState extends State<_CityDialog> {
               onChanged: _typed,
               onSubmitted: (_) => _go(),
               decoration: InputDecoration(
-                hintText: 'Например, Тарту',
+                hintText: tr('For example, Tartu', 'Näiteks Tartu', 'Например, Тарту'),
                 suffixIcon: IconButton(icon: Ico('search', color: P.sub), onPressed: _go),
               ),
             ),
@@ -1571,7 +1589,7 @@ class _CityDialogState extends State<_CityDialog> {
             ),
           ]),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel', 'Loobu', 'Отмена')))],
       );
 }
 
@@ -1665,14 +1683,14 @@ class _ListPageState extends State<_ListPage> {
       showDialog<String>(context: context, builder: (_) => _NameDialog(title: title, name: name));
 
   Future<void> _new() async {
-    final name = await _askName('Новый список');
+    final name = await _askName(tr('New list', 'Uus nimekiri', 'Новый список'));
     if (name == null) return;
     await _do('listNew', {'name': name});
     if (mounted) setState(() => shown = widget.items.value.length - 1);
   }
 
   Future<void> _rename() async {
-    final name = await _askName('Название списка', widget.items.value[shown]['name'] as String);
+    final name = await _askName(tr('List name', 'Nimekirja nimi', 'Название списка'), widget.items.value[shown]['name'] as String);
     if (name != null) await _do('listRename', {'list': shown, 'name': name});
   }
 
@@ -1681,11 +1699,11 @@ class _ListPageState extends State<_ListPage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Удалить «$name»?'),
-        content: const Text('Список и все его строки пропадут и здесь, и на брелоке.'),
+        title: Text(tr('Delete “$name”?', 'Kustutada „$name“?', 'Удалить «$name»?')),
+        content: Text(tr('The list and all its lines will be gone here and on the keychain.', 'Nimekiri ja kõik selle read kaovad siit ja võtmehoidjalt.', 'Список и все его строки пропадут и здесь, и на брелоке.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel', 'Loobu', 'Отмена'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete', 'Kustuta', 'Удалить'))),
         ],
       ),
     );
@@ -1702,9 +1720,9 @@ class _ListPageState extends State<_ListPage> {
           if (shown >= lists.length) shown = 0;
           final items = lists.isEmpty ? const <Map<String, dynamic>>[] : lists[shown]['items'] as List<Map<String, dynamic>>;
           return Scaffold(
-            appBar: AppBar(leading: const _Back(), title: const Text('Списки'), actions: [
-              if (lists.isNotEmpty) IconButton(tooltip: 'Переименовать', icon: const Ico('edit'), onPressed: _rename),
-              if (lists.length > 1) IconButton(tooltip: 'Удалить список', icon: const Ico('trash'), onPressed: _delete),
+            appBar: AppBar(leading: const _Back(), title: Text(tr('Lists', 'Nimekirjad', 'Списки')), actions: [
+              if (lists.isNotEmpty) IconButton(tooltip: tr('Rename', 'Nimeta ümber', 'Переименовать'), icon: const Ico('edit'), onPressed: _rename),
+              if (lists.length > 1) IconButton(tooltip: tr('Delete list', 'Kustuta nimekiri', 'Удалить список'), icon: const Ico('trash'), onPressed: _delete),
             ]),
             body: Column(children: [
               Padding(
@@ -1714,7 +1732,7 @@ class _ListPageState extends State<_ListPage> {
                   child: Wrap(spacing: 8, children: [
                     for (final (i, l) in lists.indexed)
                       ChoiceChip(label: Text(l['name'] as String), selected: i == shown, onSelected: (_) => setState(() => shown = i)),
-                    if (lists.length < 3) ActionChip(avatar: const Ico('plus', size: 18), label: const Text('Список'), onPressed: _new),
+                    if (lists.length < 3) ActionChip(avatar: const Ico('plus', size: 18), label: Text(tr('List', 'Nimekiri', 'Список')), onPressed: _new),
                   ]),
                 ),
               ),
@@ -1727,7 +1745,7 @@ class _ListPageState extends State<_ListPage> {
                   textCapitalization: TextCapitalization.sentences,
                   onSubmitted: (_) => _add(),
                   decoration: InputDecoration(
-                    hintText: 'Купить, сделать…',
+                    hintText: tr('Buy, do…', 'Osta, tee…', 'Купить, сделать…'),
                     suffixIcon: IconButton(icon: const Ico('plus'), onPressed: _add),
                   ),
                 ),
@@ -1735,7 +1753,7 @@ class _ListPageState extends State<_ListPage> {
               Expanded(
                 child: ListView(children: [
                   if (items.isEmpty)
-                    Padding(padding: EdgeInsets.all(18), child: Text('Пока пусто.', style: TextStyle(color: P.sub))),
+                    Padding(padding: EdgeInsets.all(18), child: Text(tr('Nothing yet.', 'Veel tühi.', 'Пока пусто.'), style: TextStyle(color: P.sub))),
                   for (final i in items)
                     ListTile(
                       leading: Checkbox(value: i['done'] == true, onChanged: (_) => _do('listToggle', {'id': i['id']})),
@@ -1749,11 +1767,11 @@ class _ListPageState extends State<_ListPage> {
                   if (items.any((i) => i['done'] == true))
                     Padding(
                       padding: const EdgeInsets.all(8),
-                      child: TextButton(onPressed: () => _do('listClear', {'list': shown}), child: const Text('Убрать отмеченные')),
+                      child: TextButton(onPressed: () => _do('listClear', {'list': shown}), child: Text(tr('Remove ticked', 'Eemalda märgitud', 'Убрать отмеченные'))),
                     ),
                   Padding(
                     padding: EdgeInsets.fromLTRB(18, 8, 18, 18),
-                    child: Text('На Бибе списки листаются свайпом в сторону. Всего помещается 60 строк.',
+                    child: Text(tr('On Bib, swipe sideways between lists. 60 lines fit in all.', 'Bibil saab nimekirju vahetada küljele tõmmates. Kokku mahub 60 rida.', 'На Бибе списки листаются свайпом в сторону. Всего помещается 60 строк.'),
                         style: TextStyle(color: P.faint, fontSize: 12)),
                   ),
                 ]),
@@ -1821,17 +1839,17 @@ class _Pick extends StatelessWidget {
 List<Map<String, dynamic>> _alarmList(dynamic r) => [if (r is List) for (final a in r) Map<String, dynamic>.from(a as Map)];
 
 const _alarmMax = 8;
-const _tunes = ['Биб', 'Звонок', 'Пик-пик', 'Телефон', 'Маримба', 'Тревога'];
-const _days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const _howShort = ['кнопкой', 'лабиринт', 'примеры'];
+List<String> get _tunes => [tr('Bib', 'Bib', 'Биб'), tr('Bell', 'Kell', 'Звонок'), tr('Beeps', 'Piiksud', 'Пик-пик'), tr('Phone', 'Telefon', 'Телефон'), tr('Marimba', 'Marimba', 'Маримба'), tr('Siren', 'Sireen', 'Тревога')];
+List<String> get _days => [tr('Mon', 'E', 'Пн'), tr('Tue', 'T', 'Вт'), tr('Wed', 'K', 'Ср'), tr('Thu', 'N', 'Чт'), tr('Fri', 'R', 'Пт'), tr('Sat', 'L', 'Сб'), tr('Sun', 'P', 'Вс')];
+List<String> get _howShort => [tr('button', 'nupp', 'кнопкой'), tr('maze', 'labürint', 'лабиринт'), tr('sums', 'arvutused', 'примеры')];
 
 String _hm(Map a) => '${a['hour'].toString().padLeft(2, '0')}:${a['min'].toString().padLeft(2, '0')}';
 
 String _daysText(int days) => switch (days) {
-      0 => 'один раз',
-      0x7F => 'каждый день',
-      0x1F => 'по будням',
-      0x60 => 'по выходным',
+      0 => tr('once', 'üks kord', 'один раз'),
+      0x7F => tr('every day', 'iga päev', 'каждый день'),
+      0x1F => tr('weekdays', 'tööpäeviti', 'по будням'),
+      0x60 => tr('weekends', 'nädalavahetusel', 'по выходным'),
       _ => [for (var i = 0; i < 7; i++) if ((days >> i) & 1 == 1) _days[i].toLowerCase()].join(', '),
     };
 
@@ -1854,7 +1872,7 @@ DateTime? _nextRing(List<Map<String, dynamic>> all) {
 
 String _inText(DateTime t) {
   final m = (t.difference(DateTime.now()).inSeconds + 59) ~/ 60;
-  return m >= 60 ? 'через ${m ~/ 60} ч ${m % 60} мин' : 'через $m мин';
+  return m >= 60 ? tr('in ${m ~/ 60} h ${m % 60} min', '${m ~/ 60} t ${m % 60} min pärast', 'через ${m ~/ 60} ч ${m % 60} мин') : tr('in $m min', '$m min pärast', 'через $m мин');
 }
 
 /// One alarm: the time, the days, the tune and how loud, how it is switched off. The whole set goes to Bib on «Сохранить».
@@ -1892,13 +1910,13 @@ class _AlarmPageState extends State<_AlarmPage> {
     final save = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Изменения не сохранены'),
-        content: const Text('Сохранить будильник?'),
+        title: Text(tr('Changes not saved', 'Muudatused on salvestamata', 'Изменения не сохранены')),
+        content: Text(tr('Save the alarm?', 'Salvestada äratus?', 'Сохранить будильник?')),
         actions: [
           Row(children: [
-            Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Не сохранять', maxLines: 1))),
+            Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Don’t save', 'Ära salvesta', 'Не сохранять'), maxLines: 1))),
             const SizedBox(width: 10),
-            Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Сохранить', maxLines: 1))),
+            Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Save', 'Salvesta', 'Сохранить'), maxLines: 1))),
           ]),
         ],
       ),
@@ -1958,23 +1976,23 @@ class _AlarmPageState extends State<_AlarmPage> {
   Widget build(BuildContext context) {
     final days = a['days'] as int, how = a['how'] as int, level = a['level'] as int;
     final next = _nextRing([{...a, 'on': true}]);
-    const howNote = [
-      'Верхняя кнопка выключает, нижняя откладывает на 5 минут, не больше трёх раз',
-      'Наклоняй Биба, пока шарик не докатится до точки. Кнопки не помогут',
-      'Верный ответ из четырёх. Ошибка — новый пример, и счёт сначала',
+    final howNote = [
+      tr('Top button switches off, bottom snoozes 5 minutes, three times at most', 'Ülemine nupp lülitab välja, alumine lükkab 5 minutit edasi, kuni kolm korda', 'Верхняя кнопка выключает, нижняя откладывает на 5 минут, не больше трёх раз'),
+      tr('Tilt Bib until the ball rolls to the dot. Buttons won’t help', 'Kalluta Bibi, kuni pall veereb täpini. Nupud ei aita', 'Наклоняй Биба, пока шарик не докатится до точки. Кнопки не помогут'),
+      tr('Pick the right answer of four. A mistake brings a new sum and the count starts over', 'Vali neljast õige vastus. Vea korral tuleb uus tehe ja lugemine algab otsast', 'Верный ответ из четырёх. Ошибка — новый пример, и счёт сначала'),
     ];
-    const shortcuts = [('Один раз', 0), ('Будни', 0x1F), ('Выходные', 0x60), ('Каждый день', 0x7F)];
+    final shortcuts = [(tr('Once', 'Üks kord', 'Один раз'), 0), (tr('Weekdays', 'Tööpäevad', 'Будни'), 0x1F), (tr('Weekend', 'Nädalavahetus', 'Выходные'), 0x60), (tr('Every day', 'Iga päev', 'Каждый день'), 0x7F)];
     final levelNote = how == 1
-        ? ['Лабиринт 5 × 5', 'Лабиринт 7 × 7', 'Лабиринт 9 × 9'][level]
-        : ['Сложение, один пример', 'Умножение, два подряд', 'Умножение и сложение, три подряд'][level];
+        ? [tr('Maze 5 × 5', 'Labürint 5 × 5', 'Лабиринт 5 × 5'), tr('Maze 7 × 7', 'Labürint 7 × 7', 'Лабиринт 7 × 7'), tr('Maze 9 × 9', 'Labürint 9 × 9', 'Лабиринт 9 × 9')][level]
+        : [tr('Addition, one sum', 'Liitmine, üks tehe', 'Сложение, один пример'), tr('Multiplication, two in a row', 'Korrutamine, kaks järjest', 'Умножение, два подряд'), tr('Multiplication and addition, three in a row', 'Korrutamine ja liitmine, kolm järjest', 'Умножение и сложение, три подряд')][level];
     return PopScope(
       canPop: !_edited,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _leaving();
       },
       child: Scaffold(
-        appBar: AppBar(leading: const _Back(), title: Text(_old ? 'Будильник' : 'Новый будильник'), actions: [
-          if (_old) IconButton(tooltip: 'Удалить', icon: const Ico('trash'), onPressed: _delete),
+        appBar: AppBar(leading: const _Back(), title: Text(_old ? tr('Alarm', 'Äratus', 'Будильник') : tr('New alarm', 'Uus äratus', 'Новый будильник')), actions: [
+          if (_old) IconButton(tooltip: tr('Delete', 'Kustuta', 'Удалить'), icon: const Ico('trash'), onPressed: _delete),
         ]),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 28), children: [
           TextField(
@@ -1984,7 +2002,7 @@ class _AlarmPageState extends State<_AlarmPage> {
             onChanged: (_) => setState(() {}),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text),
             decoration: InputDecoration(
-              hintText: 'Название будильника',
+              hintText: tr('Alarm name', 'Äratuse nimi', 'Название будильника'),
               counterText: '',
               prefixIcon: Padding(padding: const EdgeInsets.all(12), child: Ico('edit', size: 20, color: P.sub)),
             ),
@@ -2000,9 +2018,9 @@ class _AlarmPageState extends State<_AlarmPage> {
               ),
             ),
           ),
-          if (next != null) Center(child: Text('Зазвонит ${_inText(next)}', style: TextStyle(fontSize: 14, color: P.sub))),
+          if (next != null) Center(child: Text(tr('Rings ${_inText(next)}', 'Heliseb ${_inText(next)}', 'Зазвонит ${_inText(next)}'), style: TextStyle(fontSize: 14, color: P.sub))),
           const SizedBox(height: 20),
-          _Group('Дни', [
+          _Group(tr('Days', 'Päevad', 'Дни'), [
             _box([
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 for (var i = 0; i < 7; i++)
@@ -2031,7 +2049,7 @@ class _AlarmPageState extends State<_AlarmPage> {
                   onPick: (i) => setState(() => a['days'] = shortcuts[i].$2)),
             ]),
           ]),
-          _Group('Мелодия', [
+          _Group(tr('Sound', 'Helin', 'Мелодия'), [
             _box([
               _Pick(labels: _tunes, value: a['tune'] as int, onPick: (i) => setState(() => a['tune'] = i)),
               const SizedBox(height: 6),
@@ -2046,7 +2064,7 @@ class _AlarmPageState extends State<_AlarmPage> {
                       onChanged: (v) => setState(() => a['vol'] = v.round())),
                 ),
                 IconButton(
-                  tooltip: 'Послушать на Бибе',
+                  tooltip: tr('Listen on Bib', 'Kuula Bibil', 'Послушать на Бибе'),
                   icon: Ico('play', color: widget.linked ? P.text : P.faint),
                   onPressed: widget.linked ? () => widget.call('alarmTest', {'tune': a['tune'], 'vol': a['vol']}) : null,
                 ),
@@ -2054,45 +2072,45 @@ class _AlarmPageState extends State<_AlarmPage> {
               Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Плавно', style: TextStyle(fontSize: 16, color: P.text)),
-                    Text('Тихо в начале, в полную силу за 30 секунд', style: TextStyle(fontSize: 13, color: P.sub)),
+                    Text(tr('Gently', 'Sujuvalt', 'Плавно'), style: TextStyle(fontSize: 16, color: P.text)),
+                    Text(tr('Quiet at first, full strength in 30 seconds', 'Alguses vaikselt, täisvõimsus 30 sekundiga', 'Тихо в начале, в полную силу за 30 секунд'), style: TextStyle(fontSize: 13, color: P.sub)),
                   ]),
                 ),
                 Switch(value: a['ramp'] == true, onChanged: (v) => setState(() => a['ramp'] = v)),
               ]),
             ]),
           ]),
-          _Group('Как выключить', [
+          _Group(tr('How to switch off', 'Kuidas välja lülitada', 'Как выключить'), [
             _box([
               _Pick(
-                  labels: const ['Кнопкой', 'Лабиринт', 'Примеры'],
+                  labels: [tr('Button', 'Nupp', 'Кнопкой'), tr('Maze', 'Labürint', 'Лабиринт'), tr('Sums', 'Arvutused', 'Примеры')],
                   notes: howNote,
                   cols: 1,
                   value: how,
                   onPick: (i) => setState(() => a['how'] = i)),
               if (how != 0) ...[
                 const SizedBox(height: 14),
-                _Pick(labels: const ['Легко', 'Средне', 'Сложно'], cols: 3, value: level, onPick: (i) => setState(() => a['level'] = i)),
+                _Pick(labels: [tr('Easy', 'Lihtne', 'Легко'), tr('Medium', 'Keskmine', 'Средне'), tr('Hard', 'Raske', 'Сложно')], cols: 3, value: level, onPick: (i) => setState(() => a['level'] = i)),
                 const SizedBox(height: 6),
                 Text(levelNote, style: TextStyle(fontSize: 13, color: P.sub)),
               ],
               const SizedBox(height: 14),
-              Text('Сдастся через ${a['limit']} мин', style: TextStyle(fontSize: 16, color: P.text)),
+              Text(tr('Gives up after ${a['limit']} min', 'Annab alla ${a['limit']} min pärast', 'Сдастся через ${a['limit']} мин'), style: TextStyle(fontSize: 16, color: P.text)),
               Slider(
                   value: (a['limit'] as int).toDouble(),
                   min: 1,
                   max: 30,
                   divisions: 29,
                   onChanged: (v) => setState(() => a['limit'] = v.round())),
-              Text('Пока не выключишь, звенит всё громче. Нижняя кнопка, зажатая 10 секунд, выключает любой будильник.',
+              Text(tr('It gets louder until you switch it off. Holding the bottom button for 10 seconds stops any alarm.', 'Kuni välja lülitad, heliseb aina valjemini. Alumise nupu 10 sekundit all hoidmine peatab iga äratuse.', 'Пока не выключишь, звенит всё громче. Нижняя кнопка, зажатая 10 секунд, выключает любой будильник.'),
                   style: TextStyle(fontSize: 12, height: 1.35, color: P.faint)),
             ]),
           ]),
-          FilledButton(onPressed: _save, child: const Text('Сохранить')),
+          FilledButton(onPressed: _save, child: Text(tr('Save', 'Salvesta', 'Сохранить'))),
           if (!widget.linked)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text('Биб сейчас не на связи: будильник уйдёт к нему, как только он появится.',
+              child: Text(tr('Bib is not connected: the alarm goes to it as soon as it shows up.', 'Bib pole praegu ühendatud: äratus jõuab temani kohe, kui ta ilmub.', 'Биб сейчас не на связи: будильник уйдёт к нему, как только он появится.'),
                   textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: P.sub)),
             ),
         ]),
@@ -2131,12 +2149,12 @@ class _NameDialogState extends State<_NameDialog> {
           autofocus: true,
           maxLength: 19,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(hintText: 'Покупки, дела…'),
+          decoration: InputDecoration(hintText: tr('Shopping, to-dos…', 'Ostud, tegemised…', 'Покупки, дела…')),
           onSubmitted: (_) => _done(),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
-          FilledButton(onPressed: _done, child: const Text('Готово')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel', 'Loobu', 'Отмена'))),
+          FilledButton(onPressed: _done, child: Text(tr('Done', 'Valmis', 'Готово'))),
         ],
       );
 }
@@ -2146,6 +2164,18 @@ class _NameDialogState extends State<_NameDialog> {
 const _categories = [
   'Общение', 'Соцсети', 'Деньги', 'Покупки и доставка', 'Музыка и видео', 'Карты и поездки', 'Работа и учёба', 'Игры', 'Другое'
 ];
+
+String _categoryName(String id) => switch (id) {
+      'Общение' => tr('Chat', 'Suhtlus', id),
+      'Соцсети' => tr('Social', 'Sotsiaalmeedia', id),
+      'Деньги' => tr('Money', 'Raha', id),
+      'Покупки и доставка' => tr('Shopping and delivery', 'Ostud ja kohaletoimetus', id),
+      'Музыка и видео' => tr('Music and video', 'Muusika ja video', id),
+      'Карты и поездки' => tr('Maps and travel', 'Kaardid ja reisid', id),
+      'Работа и учёба' => tr('Work and study', 'Töö ja õpingud', id),
+      'Игры' => tr('Games', 'Mängud', id),
+      _ => tr('Other', 'Muu', id),
+    };
 
 class _AppsPage extends StatefulWidget {
   const _AppsPage({required this.call});
@@ -2174,7 +2204,7 @@ class _AppsPageState extends State<_AppsPage> {
             : Ico('apps', size: 40, color: P.faint),
         title: Text(a['name'] as String),
         subtitle: a['seen'] == true
-            ? Text('присылало уведомления', style: TextStyle(color: P.faint, fontSize: 12))
+            ? Text(tr('has sent notifications', 'on saatnud teavitusi', 'присылало уведомления'), style: TextStyle(color: P.faint, fontSize: 12))
             : null,
         onChanged: (v) {
           setState(() => a['on'] = v);
@@ -2196,22 +2226,22 @@ class _AppsPageState extends State<_AppsPage> {
           child: Text(t.toUpperCase(), style: TextStyle(color: P.sub, fontSize: 12, letterSpacing: 1.2)),
         );
     return Scaffold(
-      appBar: AppBar(leading: const _Back(), title: const Text('Какие приложения')),
+      appBar: AppBar(leading: const _Back(), title: Text(tr('Which apps', 'Millised äpid', 'Какие приложения'))),
       body: all == null
           ? const Center(child: CircularProgressIndicator())
           : Column(children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: TextField(
-                  decoration: InputDecoration(hintText: 'Поиск', prefixIcon: Padding(padding: const EdgeInsets.all(12), child: Ico('search', size: 20, color: P.sub))),
+                  decoration: InputDecoration(hintText: tr('Search', 'Otsi', 'Поиск'), prefixIcon: Padding(padding: const EdgeInsets.all(12), child: Ico('search', size: 20, color: P.sub))),
                   onChanged: (v) => setState(() => filter = v),
                 ),
               ),
               Expanded(
                 child: ListView(children: [
                   for (final g in groups.entries)
-                    if (g.value.isNotEmpty) ...[head('${g.key} · ${g.value.length}'), ...g.value.map(_row)],
-                  if (shown.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Ничего не нашлось')),
+                    if (g.value.isNotEmpty) ...[head('${_categoryName(g.key)} · ${g.value.length}'), ...g.value.map(_row)],
+                  if (shown.isEmpty) Padding(padding: EdgeInsets.all(16), child: Text(tr('Nothing found', 'Midagi ei leitud', 'Ничего не нашлось'))),
                 ]),
               ),
             ]),
@@ -2261,10 +2291,10 @@ List<_Start> _starts(List<List<int>> rows) {
   return out;
 }
 
-String _duration(int minutes) => minutes >= 60 ? '${minutes ~/ 60} ч ${minutes % 60} мин' : '$minutes мин';
+String _duration(int minutes) => minutes >= 60 ? tr('${minutes ~/ 60} h ${minutes % 60} min', '${minutes ~/ 60} t ${minutes % 60} min', '${minutes ~/ 60} ч ${minutes % 60} мин') : tr('$minutes min', '$minutes min', '$minutes мин');
 
 /// "≈ 14 ч", or in days from two days up.
-String _span(double hours) => hours >= 48 ? '≈ ${(hours / 24).round()} дн.' : '≈ ${max(1, hours.round())} ч';
+String _span(double hours) => hours >= 48 ? tr('≈ ${(hours / 24).round()} d', '≈ ${(hours / 24).round()} päeva', '≈ ${(hours / 24).round()} дн.') : tr('≈ ${max(1, hours.round())} h', '≈ ${max(1, hours.round())} t', '≈ ${max(1, hours.round())} ч');
 
 /// The keychain's battery: how much is left, how long a charge lasts, a chart; the log's details are folded away.
 class _BatteryPage extends StatefulWidget {
@@ -2305,8 +2335,8 @@ class _BatteryPageState extends State<_BatteryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(leading: const _Back(), title: const Text('Батарея'), actions: [
-          IconButton(tooltip: 'Обновить', icon: const Ico('refresh'), onPressed: rows == null && !failed ? null : _load),
+        appBar: AppBar(leading: const _Back(), title: Text(tr('Battery', 'Aku', 'Батарея')), actions: [
+          IconButton(tooltip: tr('Refresh', 'Värskenda', 'Обновить'), icon: const Ico('refresh'), onPressed: rows == null && !failed ? null : _load),
         ]),
         body: ListenableBuilder(listenable: h.changes, builder: (_, __) => _body()),
       );
@@ -2325,44 +2355,44 @@ class _BatteryPageState extends State<_BatteryPage> {
             Text(pct >= 0 ? '$pct%' : '—', style: const TextStyle(fontSize: 56, fontWeight: FontWeight.w700)),
             const SizedBox(width: 16),
             Expanded(
-              child: Text(!h._linked ? 'Покажу, когда Биб на связи' : (charging ? 'Заряжается' : 'Работает от батареи'),
+              child: Text(!h._linked ? tr('Shown when Bib is connected', 'Näitan, kui Bib on ühendatud', 'Покажу, когда Биб на связи') : (charging ? tr('Charging', 'Laeb', 'Заряжается') : tr('Running on battery', 'Töötab akul', 'Работает от батареи')),
                   style: TextStyle(fontSize: 16, color: P.sub)),
             ),
           ]),
         ),
       ),
       if (failed)
-        const Padding(padding: EdgeInsets.all(18), child: Text('Не получилось прочитать записи: Биб на связи?'))
+        Padding(padding: EdgeInsets.all(18), child: Text(tr('Couldn’t read the log: is Bib connected?', 'Andmeid ei õnnestunud lugeda: kas Bib on ühendatud?', 'Не получилось прочитать записи: Биб на связи?')))
       else if (all == null)
         Padding(
           padding: EdgeInsets.all(24),
-          child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Читаю записи с Биба…', style: TextStyle(color: P.sub))]),
+          child: Column(children: [CircularProgressIndicator(), SizedBox(height: 12), Text(tr('Reading the log from Bib…', 'Loen andmeid Bibilt…', 'Читаю записи с Биба…'), style: TextStyle(color: P.sub))]),
         )
       else if (all.isEmpty)
-        const Padding(padding: EdgeInsets.all(18), child: Text('Записей пока нет: Биб пишет по одной в минуту.'))
+        Padding(padding: EdgeInsets.all(18), child: Text(tr('No records yet: Bib writes one a minute.', 'Andmeid veel pole: Bib kirjutab ühe minutis.', 'Записей пока нет: Биб пишет по одной в минуту.')))
       else ...[
-        _Section(title: 'Заряда хватает на', children: [
+        _Section(title: tr('A charge lasts', 'Laeng kestab', 'Заряда хватает на'), children: [
           if (rate == null)
-            Text('Пока мало данных: поноси Биба несколько часов без зарядки.', style: TextStyle(color: P.sub))
+            Text(tr('Not enough data yet: carry Bib for a few hours off the charger.', 'Andmeid on veel vähe: kanna Bibi paar tundi ilma laadijata.', 'Пока мало данных: поноси Биба несколько часов без зарядки.'), style: TextStyle(color: P.sub))
           else ...[
             Text(_span(100 / rate), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
-            if (!charging && pct >= 0) Text('Сейчас осталось ${_span(pct / rate)}', style: TextStyle(color: P.sub)),
+            if (!charging && pct >= 0) Text(tr('${_span(pct / rate)} left now', 'Praegu on jäänud ${_span(pct / rate)}', 'Сейчас осталось ${_span(pct / rate)}'), style: TextStyle(color: P.sub)),
             const SizedBox(height: 4),
-            Text('Считаю по тому, как Биб разряжался в последние часы.', style: TextStyle(color: P.faint, fontSize: 12)),
+            Text(tr('Estimated from how Bib drained in the last hours.', 'Arvutan selle järgi, kuidas Bib viimastel tundidel tühjenes.', 'Считаю по тому, как Биб разряжался в последние часы.'), style: TextStyle(color: P.faint, fontSize: 12)),
           ],
         ]),
-        _Section(title: 'Заряд', children: [
+        _Section(title: tr('Charge', 'Laetus', 'Заряд'), children: [
           SizedBox(height: 150, child: CustomPaint(painter: _ChargePainter(all), size: Size.infinite)),
           Padding(
             padding: EdgeInsets.only(top: 6),
-            child: Text('Оранжевая линия — Биб работает, зелёная — на зарядке.', style: TextStyle(color: P.faint, fontSize: 12)),
+            child: Text(tr('Orange line: Bib running, green: on the charger.', 'Oranž joon: Bib töötab, roheline: laadimisel.', 'Оранжевая линия — Биб работает, зелёная — на зарядке.'), style: TextStyle(color: P.faint, fontSize: 12)),
           ),
         ]),
         Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: Text('Подробнее', style: TextStyle(color: P.sub)),
+            title: Text(tr('Details', 'Lähemalt', 'Подробнее'), style: TextStyle(color: P.sub)),
             children: [
               // the latest, and the others long enough off the cable to say something (restarts leave short ones)
               for (final (i, s) in starts.indexed.toList().reversed)
@@ -2378,15 +2408,15 @@ class _BatteryPageState extends State<_BatteryPage> {
     final rate = s.rate;
     final litPct = s.onBattery == 0 ? 0 : s.lit ~/ s.onBattery;
     final eco = s.onBattery == 0 ? 0 : s.eco * 100 ~/ s.onBattery;
-    return _Section(title: latest ? 'С последнего включения' : 'Раньше', children: [
+    return _Section(title: latest ? tr('Since the last power-on', 'Alates viimasest sisselülitamisest', 'С последнего включения') : tr('Earlier', 'Varem', 'Раньше'), children: [
       if (s.onBattery == 0)
-        Text('Всё время на зарядке.', style: TextStyle(color: P.sub))
+        Text(tr('On the charger all the time.', 'Kogu aeg laadijal.', 'Всё время на зарядке.'), style: TextStyle(color: P.sub))
       else ...[
-        Text(rate == null ? '${_duration(s.onBattery)} без зарядки: мало, чтобы судить' : '≈ ${rate.toStringAsFixed(1)} % в час',
+        Text(rate == null ? tr('${_duration(s.onBattery)} off the charger: too little to judge', '${_duration(s.onBattery)} ilma laadijata: hinnanguks vähe', '${_duration(s.onBattery)} без зарядки: мало, чтобы судить') : tr('≈ ${rate.toStringAsFixed(1)} % an hour', '≈ ${rate.toStringAsFixed(1)} % tunnis', '≈ ${rate.toStringAsFixed(1)} % в час'),
             style: const TextStyle(fontSize: 16)),
         const SizedBox(height: 4),
-        Text('${_duration(s.onBattery)} без зарядки, ${s.from} → ${s.to} %. Экран горел $litPct % времени; '
-            'энергосбережение ${eco >= 50 ? 'вкл' : 'выкл'}.', style: TextStyle(color: P.sub, fontSize: 13)),
+        Text(tr('${_duration(s.onBattery)} off the charger, ${s.from} → ${s.to} %. The screen was lit $litPct % of the time; power saving ${eco >= 50 ? 'on' : 'off'}.', '${_duration(s.onBattery)} ilma laadijata, ${s.from} → ${s.to} %. Ekraan põles $litPct % ajast; energiasääst ${eco >= 50 ? 'sees' : 'väljas'}.', '${_duration(s.onBattery)} без зарядки, ${s.from} → ${s.to} %. Экран горел $litPct % времени; '
+            'энергосбережение ${eco >= 50 ? 'вкл' : 'выкл'}.'), style: TextStyle(color: P.sub, fontSize: 13)),
       ],
     ]);
   }
@@ -2439,7 +2469,7 @@ class _Notes extends StatelessWidget {
       : Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('Что нового:', style: TextStyle(color: P.sub, fontSize: 13)),
+            Text(tr('What’s new:', 'Mis on uut:', 'Что нового:'), style: TextStyle(color: P.sub, fontSize: 13)),
             for (final line in lines)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -3054,17 +3084,17 @@ class _WxPainter extends CustomPainter {
 /// The WMO weather codes, in words.
 String _wxWord(int code) {
   final w = code % 100;
-  if (w == 0) return code >= 100 ? 'Ясная ночь' : 'Ясно';
-  if (w == 1) return 'Почти ясно';
-  if (w == 2) return 'Переменная облачность';
-  if (w == 3) return 'Пасмурно';
-  if (w == 45 || w == 48) return 'Туман';
-  if (w >= 51 && w <= 57) return 'Морось';
-  if (w >= 61 && w <= 67) return 'Дождь';
-  if (w >= 71 && w <= 77) return 'Снег';
-  if (w >= 80 && w <= 82) return 'Ливень';
-  if (w == 85 || w == 86) return 'Снегопад';
-  if (w >= 95) return 'Гроза';
+  if (w == 0) return code >= 100 ? tr('Clear night', 'Selge öö', 'Ясная ночь') : tr('Clear', 'Selge', 'Ясно');
+  if (w == 1) return tr('Mostly clear', 'Peamiselt selge', 'Почти ясно');
+  if (w == 2) return tr('Partly cloudy', 'Vahelduv pilvisus', 'Переменная облачность');
+  if (w == 3) return tr('Overcast', 'Pilves', 'Пасмурно');
+  if (w == 45 || w == 48) return tr('Fog', 'Udu', 'Туман');
+  if (w >= 51 && w <= 57) return tr('Drizzle', 'Uduvihm', 'Морось');
+  if (w >= 61 && w <= 67) return tr('Rain', 'Vihm', 'Дождь');
+  if (w >= 71 && w <= 77) return tr('Snow', 'Lumi', 'Снег');
+  if (w >= 80 && w <= 82) return tr('Showers', 'Hoovihm', 'Ливень');
+  if (w == 85 || w == 86) return tr('Snowfall', 'Lumesadu', 'Снегопад');
+  if (w >= 95) return tr('Thunderstorm', 'Äike', 'Гроза');
   return '';
 }
 
@@ -3099,10 +3129,11 @@ class _Pill extends StatelessWidget {
             child: InkWell(
               borderRadius: BorderRadius.circular(26),
               onTap: onTap,
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 if (icon != null) ...[Ico(icon!, color: _onAccent), const SizedBox(width: 10)],
-                Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _onAccent)),
-              ]),
+                // a long name or a wordy language: smaller, not cut
+                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _onAccent)))),
+              ])),
             ),
           ),
         ),
@@ -3181,7 +3212,7 @@ class _Back extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      IconButton(tooltip: 'Назад', onPressed: () => Navigator.maybePop(context), icon: const Ico('back', size: 24));
+      IconButton(tooltip: tr('Back', 'Tagasi', 'Назад'), onPressed: () => Navigator.maybePop(context), icon: const Ico('back', size: 24));
 }
 
 /// A rounded chip with a few words, maybe tappable.
@@ -3411,13 +3442,44 @@ class _Status extends StatelessWidget {
 
 // ---------- the app's own settings ----------
 
+/// The first start: which language, before anything else is shown.
+class _FirstLanguage extends StatelessWidget {
+  const _FirstLanguage({required this.onPick});
+  final void Function(String) onPick;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(28), children: [
+              const Center(child: _MiniFace(96)),
+              const SizedBox(height: 22),
+              Text('Language · Keel · Язык', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text)),
+              const SizedBox(height: 22),
+              for (final l in languages.entries)
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onPick(l.key),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Text(l.value, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, color: P.text)),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      );
+}
+
 class _AppSettingsPage extends StatelessWidget {
   const _AppSettingsPage({required this.host});
   final _HomePageState host;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(leading: const _Back(), title: const Text('Настройки')),
+        appBar: AppBar(leading: const _Back(), title: Text(tr('Settings', 'Seaded', 'Настройки'))),
         body: ListenableBuilder(listenable: Listenable.merge([host.changes, appTheme]), builder: (ctx, _) => _body()),
       );
 
@@ -3427,7 +3489,7 @@ class _AppSettingsPage extends StatelessWidget {
     final input = st['input'] as num?;
     final ask = st['askReady'] == true;
     final peer = st['farState'] == 'peer';
-    final friend = (st['friendName'] as String?)?.isNotEmpty == true ? st['friendName'] as String : 'Друг';
+    final friend = (st['friendName'] as String?)?.isNotEmpty == true ? st['friendName'] as String : tr('Friend', 'Sõber', 'Друг');
     final muted = (st['muted'] as num?)?.toInt() ?? 0;
     final newApp = h.rel['appNew'] as String?;
     final onBib = h._onBib, newBib = h.rel['firmwareNew'] as String?;
@@ -3457,9 +3519,9 @@ class _AppSettingsPage extends StatelessWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name ?? 'Биб не выбран', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text)),
+                    Text(name ?? tr('No Bib chosen', 'Bibi pole valitud', 'Биб не выбран'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: P.text)),
                     const SizedBox(height: 2),
-                    Text(name == null ? 'Нажми, чтобы найти его' : 'Яркость, сон, ночь, имя, что он замечает',
+                    Text(name == null ? tr('Tap to find it', 'Vajuta, et ta üles leida', 'Нажми, чтобы найти его') : tr('Brightness, sleep, night, name, what it notices', 'Heledus, uni, öö, nimi, mida ta märkab', 'Яркость, сон, ночь, имя, что он замечает'),
                         style: TextStyle(fontSize: 13, color: P.sub)),
                   ]),
                 ),
@@ -3469,14 +3531,14 @@ class _AppSettingsPage extends StatelessWidget {
           ),
         ),
       ),
-      _Group('Вид', [
+      _Group(tr('Look', 'Välimus', 'Вид'), [
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Тема', style: TextStyle(fontSize: 15, color: P.text)),
+            Text(tr('Theme', 'Teema', 'Тема'), style: TextStyle(fontSize: 15, color: P.text)),
             const SizedBox(height: 10),
             _Seg(
-              options: const [('system', 'Авто'), ('light', 'Светлая'), ('dark', 'Тёмная')],
+              options: [('system', tr('Auto', 'Auto', 'Авто')), ('light', tr('Light', 'Hele', 'Светлая')), ('dark', tr('Dark', 'Tume', 'Тёмная'))],
               icons: const ['auto', 'sun', 'moon'],
               value: appTheme.value,
               onPick: (v) {
@@ -3485,103 +3547,111 @@ class _AppSettingsPage extends StatelessWidget {
               },
             ),
             const SizedBox(height: 8),
-            Text('«Авто» — как в настройках телефона', style: TextStyle(fontSize: 12, color: P.faint)),
+            Text(tr('“Auto” follows the phone’s settings', '„Auto“ järgib telefoni seadeid', '«Авто» — как в настройках телефона'), style: TextStyle(fontSize: 12, color: P.faint)),
+            const SizedBox(height: 18),
+            Text(tr('Language', 'Keel', 'Язык'), style: TextStyle(fontSize: 15, color: P.text)),
+            const SizedBox(height: 10),
+            _Seg(options: [for (final l in languages.entries) (l.key, l.value)], value: appLang.value, onPick: h._setLang),
+            const SizedBox(height: 8),
+            // chosen while he is away, it reaches him on the next connection: say so, or he looks broken
+            Text(h._linked ? tr('For the app and Bib', 'Äpile ja Bibile', 'Для приложения и Биба') : tr('Bib isn’t connected: it switches once it is', 'Bib pole ühendatud: ta vahetab keele, kui ühendub', 'Биб не на связи: переключится, когда подключится'),
+                style: TextStyle(fontSize: 12, color: h._linked ? P.faint : P.accentText)),
           ]),
         ),
       ]),
-      _Group('Возможности', [
+      _Group(tr('Features', 'Võimalused', 'Возможности'), [
         _Row(
             icon: 'mic',
-            title: 'Спросить',
-            sub: ask ? 'Готов слушать' : (h._linked ? 'Нет ключа для ответов' : 'Проверю, когда Биб на связи'),
+            title: tr('Ask', 'Küsi', 'Спросить'),
+            sub: ask ? tr('Ready to listen', 'Valmis kuulama', 'Готов слушать') : (h._linked ? tr('No key for answers', 'Vastuste võti puudub', 'Нет ключа для ответов') : tr('I’ll check when Bib is connected', 'Kontrollin, kui Bib on ühendatud', 'Проверю, когда Биб на связи')),
             good: ask,
             onTap: h._openAsk),
         _Row(
             icon: 'camera',
             tint: const Color(0xFF6F96F2),
-            title: 'Камера',
-            sub: input == 1 ? 'Затвор работает' : (input == 0 ? 'Нужно включить ввод' : 'Проверю, когда Биб на связи'),
+            title: tr('Camera', 'Kaamera', 'Камера'),
+            sub: input == 1 ? tr('The shutter works', 'Päästik töötab', 'Затвор работает') : (input == 0 ? tr('Input needs turning on', 'Sisend tuleb sisse lülitada', 'Нужно включить ввод') : tr('I’ll check when Bib is connected', 'Kontrollin, kui Bib on ühendatud', 'Проверю, когда Биб на связи')),
             good: input == 1,
             bad: input == 0,
             onTap: h._openCamera),
         _Row(
             icon: 'note',
             tint: const Color(0xFFE0A630),
-            title: 'Уведомления',
-            sub: st['forward'] == false ? 'Не присылать' : (muted == 0 ? 'Все приложения' : 'Выбранные приложения'),
+            title: tr('Notifications', 'Teavitused', 'Уведомления'),
+            sub: st['forward'] == false ? tr('Don’t send', 'Ära saada', 'Не присылать') : (muted == 0 ? tr('All apps', 'Kõik äpid', 'Все приложения') : tr('Chosen apps', 'Valitud äpid', 'Выбранные приложения')),
             onTap: h._openNotes),
         _Row(
             icon: 'friend',
             tint: const Color(0xFFB27FE8),
-            title: 'Друг далеко',
-            sub: st['farReady'] == true ? (peer ? '$friend в сети' : 'Ждём друга') : 'Бибы ещё не знакомы',
+            title: tr('Friend far away', 'Sõber kaugel', 'Друг далеко'),
+            sub: st['farReady'] == true ? (peer ? tr('$friend is online', '$friend on võrgus', '$friend в сети') : tr('Waiting for the friend', 'Ootame sõpra', 'Ждём друга')) : tr('The Bibs haven’t met yet', 'Bibid pole veel tutvunud', 'Бибы ещё не знакомы'),
             good: peer,
             onTap: h._openFriend),
         _Row(
             icon: 'battery',
             tint: const Color(0xFF3FBF7F),
-            title: 'Батарея',
-            sub: pct >= 0 ? '$pct%${st['bibCharging'] == true ? ', заряжается' : ''}' : 'Покажу, когда Биб на связи',
+            title: tr('Battery', 'Aku', 'Батарея'),
+            sub: pct >= 0 ? tr('$pct%${st['bibCharging'] == true ? ', charging' : ''}', '$pct%${st['bibCharging'] == true ? ', laeb' : ''}', '$pct%${st['bibCharging'] == true ? ', заряжается' : ''}') : tr('Shown when Bib is connected', 'Näitan, kui Bib on ühendatud', 'Покажу, когда Биб на связи'),
             onTap: () => h._push(_BatteryPage(host: h))),
       ]),
-      _Group('Разрешения', [
+      _Group(tr('Permissions', 'Load', 'Разрешения'), [
         for (final n in h._needs(all: true)) Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: n),
       ]),
-      _Group('Обновления', [
+      _Group(tr('Updates', 'Uuendused', 'Обновления'), [
         _Row(
           icon: 'update',
           tint: P.sub,
-          title: 'Приложение',
-          sub: newApp != null ? '${h.rel['appVersion']} → есть $newApp' : '${h.rel['appVersion'] ?? '—'} — последняя версия',
-          trailing: newApp != null ? _SmallPill('Обновить', h._bibBusy ? null : () => h._call('updateApp', {'thenBib': h._bibHasNew})) : null,
+          title: tr('App', 'Äpp', 'Приложение'),
+          sub: newApp != null ? tr('${h.rel['appVersion']} → $newApp is out', '${h.rel['appVersion']} → saadaval $newApp', '${h.rel['appVersion']} → есть $newApp') : tr('${h.rel['appVersion'] ?? '—'}, the latest version', '${h.rel['appVersion'] ?? '—'}, uusim versioon', '${h.rel['appVersion'] ?? '—'} — последняя версия'),
+          trailing: newApp != null ? _SmallPill(tr('Update', 'Uuenda', 'Обновить'), h._bibBusy ? null : () => h._call('updateApp', {'thenBib': h._bibHasNew})) : null,
         ),
         _Row(
           icon: 'update',
           tint: P.sub,
-          title: 'Прошивка ${name ?? 'Биба'}',
+          title: tr('${name ?? 'Bib'} firmware', 'Püsivara (${name ?? 'Bib'})', 'Прошивка ${name ?? 'Биба'}'),
           sub: onBib == null
-              ? 'Узнаю, когда Биб на связи'
-              : (newBib != null && _HomePageState._newer(newBib, onBib) ? '$onBib → есть $newBib' : '$onBib — последняя версия'),
-          onTap: () => h._open('Обновление Биба', (_) => [_Section(title: 'Прошивка', children: h._updateRows(h._state()))]),
+              ? tr('Known when Bib is connected', 'Selgub, kui Bib on ühendatud', 'Узнаю, когда Биб на связи')
+              : (newBib != null && _HomePageState._newer(newBib, onBib) ? tr('$onBib → $newBib is out', '$onBib → saadaval $newBib', '$onBib → есть $newBib') : tr('$onBib, the latest version', '$onBib, uusim versioon', '$onBib — последняя версия')),
+          onTap: () => h._open(tr('Bib update', 'Bibi uuendus', 'Обновление Биба'), (_) => [_Section(title: tr('Firmware', 'Püsivara', 'Прошивка'), children: h._updateRows(h._state()))]),
         ),
       ]),
       if (name != null)
         Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
-          TextButton(onPressed: h._pick, child: const Text('Другой Биб')),
-          TextButton(onPressed: h._forget, child: Text('Забыть $name', style: TextStyle(color: P.bad))),
+          TextButton(onPressed: h._pick, child: Text(tr('Another Bib', 'Teine Bib', 'Другой Биб'))),
+          TextButton(onPressed: h._forget, child: Text(tr('Forget $name', 'Unusta $name', 'Забыть $name'), style: TextStyle(color: P.bad))),
         ]),
       const SizedBox(height: 8),
-      Center(child: Text('Биб для Android · версия ${h.rel['appVersion'] ?? ''}', style: TextStyle(fontSize: 12, color: P.faint))),
+      Center(child: Text(tr('Bib for Android · version ${h.rel['appVersion'] ?? ''}', 'Bib Androidile · versioon ${h.rel['appVersion'] ?? ''}', 'Биб для Android · версия ${h.rel['appVersion'] ?? ''}'), style: TextStyle(fontSize: 12, color: P.faint))),
     ]);
   }
 }
 
 // ---------- the manual: the common questions, then how Bib works ----------
 
-const _faq = [
-  ('Экран погас — Биб сломался?',
-      'Нет, он уснул: если Биба не трогать полминуты, экран гаснет. Нажми любую кнопку или переверни его экраном вверх. '
-          'Сколько ждать до сна — в настройках Биба.'),
-  ('Как подключить Биба к телефону?',
-      'На главной нажми «Найти Биба» и выбери его в списке. На Бибе и в окне Android появятся 6 цифр: проверь, что они '
-          'совпадают, нажми верхнюю кнопку Биба и «Создать пару» на телефоне.'),
-  ('Почему камера не снимает?',
-      'Телефон должен видеть Биба как маленькую клавиатуру. Открой настройки Bluetooth, нажми значок настроек рядом с Бибом '
-          'и включи «Ввод» (на Samsung — «Устройство ввода»). Потом открой камеру на телефоне и «Камеру» на Бибе.'),
-  ('Как познакомить двух Бибов?',
-      'На обоих Бибах открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз: потом они узнают друг друга '
-          'рядом, а через телефоны — и издалека.'),
-  ('«Спросить» не отвечает',
-      'После перезагрузки телефона открой это приложение один раз. На телефоне нужен интернет. В день можно задать до 20 вопросов.'),
-  ('На сколько хватает заряда?',
-      'Зависит от того, как часто горит экран. Сколько осталось, видно в «Батарее»: Биб считает по тому, как разряжался '
-          'последние часы. Энергосбережение в настройках Биба продлевает работу.'),
-  ('Как зарядить Биба?', 'Кабелем USB-C. На зарядке он радуется, но не наедается: кормить его нужно самому.'),
-  ('Как покормить Биба?', 'Нажми «Покормить» на главной в приложении или «Кормить» на его странице (свайп влево по лицу). '
-      'Если кормить слишком часто, ему станет плохо.'),
-  ('Как обновить Биба?',
-      'Когда выходит новая версия, приложение само предложит её. Держи Биба рядом и не закрывай приложение, пока идёт '
-          'передача: потом он перезапустится сам.'),
+List<(String, String)> get _faq => [
+  (tr('The screen went dark: is Bib broken?', 'Ekraan kustus: kas Bib on katki?', 'Экран погас — Биб сломался?'),
+      tr('No, it fell asleep: left alone for half a minute, the screen goes dark. Press any button or turn it face up. How long it waits is in Bib’s settings.', 'Ei, ta jäi magama: kui Bibi pool minutit ei puututa, ekraan kustub. Vajuta mõnda nuppu või keera ta ekraaniga üles. Ooteaja saab muuta Bibi seadetes.', 'Нет, он уснул: если Биба не трогать полминуты, экран гаснет. Нажми любую кнопку или переверни его экраном вверх. '
+            'Сколько ждать до сна — в настройках Биба.')),
+  (tr('How do I connect Bib to the phone?', 'Kuidas Bib telefoniga ühendada?', 'Как подключить Биба к телефону?'),
+      tr('On the home screen tap “Find Bib” and pick it from the list. 6 digits appear on Bib and in Android’s window: check that they match, press Bib’s top button and “Pair” on the phone.', 'Vajuta avalehel „Leia Bib“ ja vali ta loendist. Bibil ja Androidi aknas ilmub 6 numbrit: kontrolli, et need kattuvad, vajuta Bibi ülemist nuppu ja telefonis „Seo“.', 'На главной нажми «Найти Биба» и выбери его в списке. На Бибе и в окне Android появятся 6 цифр: проверь, что они '
+            'совпадают, нажми верхнюю кнопку Биба и «Создать пару» на телефоне.')),
+  (tr('Why doesn’t the camera take photos?', 'Miks kaamera pilti ei tee?', 'Почему камера не снимает?'),
+      tr('The phone has to see Bib as a tiny keyboard. Open the Bluetooth settings, tap the settings icon next to Bib and turn on “Input” (on Samsung: “Input device”). Then open the camera on the phone and “Camera” on Bib.', 'Telefon peab nägema Bibi väikese klaviatuurina. Ava Bluetoothi seaded, vajuta Bibi kõrval seadete ikooni ja lülita sisse „Sisend“ (Samsungil „Sisendseade“). Siis ava telefonis kaamera ja Bibil „Kaamera“.', 'Телефон должен видеть Биба как маленькую клавиатуру. Открой настройки Bluetooth, нажми значок настроек рядом с Бибом '
+            'и включи «Ввод» (на Samsung — «Устройство ввода»). Потом открой камеру на телефоне и «Камеру» на Бибе.')),
+  (tr('How do I introduce two Bibs?', 'Kuidas kaht Bibi tutvustada?', 'Как познакомить двух Бибов?'),
+      tr('Open “Friend” on both Bibs, put them together and tap “Introduce”. Once is enough: after that they know each other nearby, and through the phones from afar.', 'Ava mõlemal Bibil „Sõber“, pane nad kokku ja vajuta „Tutvusta“. Seda on vaja ainult korra: edaspidi tunnevad nad teineteist lähedalt ja telefonide kaudu ka kaugelt.', 'На обоих Бибах открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз: потом они узнают друг друга '
+            'рядом, а через телефоны — и издалека.')),
+  (tr('“Ask” doesn’t answer', '„Küsi“ ei vasta', '«Спросить» не отвечает'),
+      tr('After restarting the phone, open this app once. The phone needs internet. You can ask up to 20 questions a day.', 'Pärast telefoni taaskäivitamist ava see äpp korra. Telefonis peab olema internet. Päevas saab küsida kuni 20 küsimust.', 'После перезагрузки телефона открой это приложение один раз. На телефоне нужен интернет. В день можно задать до 20 вопросов.')),
+  (tr('How long does a charge last?', 'Kui kaua laeng kestab?', 'На сколько хватает заряда?'),
+      tr('It depends on how often the screen is lit. “Battery” shows what is left: Bib works it out from how it drained in the last hours. Power saving in Bib’s settings makes it last longer.', 'Oleneb sellest, kui tihti ekraan põleb. Järelejäänut näeb jaotises „Aku“: Bib arvutab selle viimaste tundide tühjenemise järgi. Energiasääst Bibi seadetes pikendab tööaega.', 'Зависит от того, как часто горит экран. Сколько осталось, видно в «Батарее»: Биб считает по тому, как разряжался '
+            'последние часы. Энергосбережение в настройках Биба продлевает работу.')),
+  (tr('How do I charge Bib?', 'Kuidas Bibi laadida?', 'Как зарядить Биба?'), tr('With a USB-C cable. It is happy on the charger but not fed by it: feeding is your job.', 'USB-C kaabliga. Laadijal on ta rõõmus, aga kõht täis ei saa: söötma pead ise.', 'Кабелем USB-C. На зарядке он радуется, но не наедается: кормить его нужно самому.')),
+  (tr('How do I feed Bib?', 'Kuidas Bibi sööta?', 'Как покормить Биба?'), tr('Tap “Feed” on the app’s home screen or “Feed” on its page (swipe left on its face). Feed too often and it feels sick.', 'Vajuta äpi avalehel „Sööda“ või tema lehel „Sööda“ (tõmba näol vasakule). Liiga sagedase söötmise peale hakkab tal paha.', 'Нажми «Покормить» на главной в приложении или «Кормить» на его странице (свайп влево по лицу). '
+            'Если кормить слишком часто, ему станет плохо.')),
+  (tr('How do I update Bib?', 'Kuidas Bibi uuendada?', 'Как обновить Биба?'),
+      tr('When a new version is out, the app offers it by itself. Keep Bib close and don’t close the app while it is sending: it restarts by itself afterwards.', 'Kui ilmub uus versioon, pakub äpp seda ise. Hoia Bib lähedal ja ära sulge äppi, kuni saatmine käib: pärast taaskäivitub ta ise.', 'Когда выходит новая версия, приложение само предложит её. Держи Биба рядом и не закрывай приложение, пока идёт '
+            'передача: потом он перезапустится сам.')),
 ];
 
 class _Guide {
@@ -3592,37 +3662,37 @@ class _Guide {
   final bool buttons; // with the drawing of the buttons and the swipes
 }
 
-const _guides = [
-  _Guide('Кнопки и жесты', 'keys', _accent, [
-    ('Верхняя кнопка — открыть, выбрать', 'С лица Биба открывает меню, в меню — приложение, в приложении делает главное: снимок, пауза, старт.'),
-    ('Нижняя кнопка — назад', 'Возвращает на шаг назад. На лице Биба — он здоровается.'),
-    ('Свайп по лицу Биба', 'Вверх — меню, вниз — настройки, вправо — уведомления, влево — его страница.'),
-    ('Экраном вниз', 'Положи Биба экраном вниз, и он уснёт. Переверни или нажми кнопку — проснётся.'),
-    ('Встряхни или подуй', 'От тряски у него кружится голова, а если подуть — он зажмурится.'),
+List<_Guide> get _guides => [
+  _Guide(tr('Buttons and gestures', 'Nupud ja žestid', 'Кнопки и жесты'), 'keys', _accent, [
+    (tr('Top button: open, choose', 'Ülemine nupp: ava, vali', 'Верхняя кнопка — открыть, выбрать'), tr('From Bib’s face it opens the menu, in the menu an app, in an app it does the main thing: a photo, pause, start.', 'Bibi näolt avab menüü, menüüs äpi, äpis teeb peamist: pilt, paus, start.', 'С лица Биба открывает меню, в меню — приложение, в приложении делает главное: снимок, пауза, старт.')),
+    (tr('Bottom button: back', 'Alumine nupp: tagasi', 'Нижняя кнопка — назад'), tr('Goes back one step. On Bib’s face, it says hello.', 'Viib sammu tagasi. Bibi näol ta tervitab.', 'Возвращает на шаг назад. На лице Биба — он здоровается.')),
+    (tr('Swipe on Bib’s face', 'Tõmme Bibi näol', 'Свайп по лицу Биба'), tr('Up for the menu, down for settings, right for notifications, left for its page.', 'Üles menüü, alla seaded, paremale teavitused, vasakule tema leht.', 'Вверх — меню, вниз — настройки, вправо — уведомления, влево — его страница.')),
+    (tr('Face down', 'Ekraaniga alla', 'Экраном вниз'), tr('Lay Bib face down and it sleeps. Turn it over or press a button to wake it.', 'Pane Bib ekraaniga alla ja ta uinub. Keera ümber või vajuta nuppu, et ta ärataks.', 'Положи Биба экраном вниз, и он уснёт. Переверни или нажми кнопку — проснётся.')),
+    (tr('Shake or blow', 'Raputa või puhu', 'Встряхни или подуй'), tr('Shaking makes it dizzy, and if you blow on it, it squints.', 'Raputamisest käib tal pea ringi, ja kui puhud, kissitab ta silmi.', 'От тряски у него кружится голова, а если подуть — он зажмурится.')),
   ], buttons: true),
-  _Guide('Настроение и забота', 'mood', Color(0xFF3FBF7F), [
-    ('Биб живой', 'У него есть голод, сон, веселье, ласка и прогулки. От них зависит, какое у него настроение.'),
-    ('Корми его', 'Нажми «Покормить» в приложении или «Кормить» на странице Биба. Зарядка — не еда: на ней он только радуется. Если его долго '
-        'не кормить, он голодает; если кормить без меры, ему станет плохо.'),
-    ('Играй и гладь', 'Игры веселят его, а если гладить экран пальцем, он радуется. Если его долго не трогать, он скучает.'),
-    ('Гуляй с ним', 'Биб считает шаги: прогулка с ним в кармане — тоже забота.'),
-    ('Его страница', 'Свайп влево по лицу Биба покажет, чего ему сейчас не хватает.'),
+  _Guide(tr('Mood and care', 'Tuju ja hoolitsus', 'Настроение и забота'), 'mood', Color(0xFF3FBF7F), [
+    (tr('Bib is alive', 'Bib on elus', 'Биб живой'), tr('It gets hungry and sleepy and needs fun, affection and walks. Its mood depends on these.', 'Tal on nälg, uni, lõbu, hellus ja jalutuskäigud. Nendest oleneb tema tuju.', 'У него есть голод, сон, веселье, ласка и прогулки. От них зависит, какое у него настроение.')),
+    (tr('Feed it', 'Sööda teda', 'Корми его'), tr('Tap “Feed” in the app or on Bib’s page. The charger is not food: it only makes Bib happy. Unfed for long, it starves; fed without measure, it feels sick.', 'Vajuta „Sööda“ äpis või Bibi lehel. Laadimine pole toit: see teeb ta ainult rõõmsaks. Kui teda kaua ei sööda, on tal nälg; kui söödad mõõdutundetult, hakkab paha.', 'Нажми «Покормить» в приложении или «Кормить» на странице Биба. Зарядка — не еда: на ней он только радуется. Если его долго '
+            'не кормить, он голодает; если кормить без меры, ему станет плохо.')),
+    (tr('Play and stroke', 'Mängi ja paita', 'Играй и гладь'), tr('Games cheer it up, and stroking the screen with a finger makes it happy. Left alone for long, it misses you.', 'Mängud teevad ta rõõmsaks, ja kui paitad sõrmega ekraani, on ta õnnelik. Kui teda kaua ei puututa, hakkab tal igav.', 'Игры веселят его, а если гладить экран пальцем, он радуется. Если его долго не трогать, он скучает.')),
+    (tr('Take it for walks', 'Käi temaga jalutamas', 'Гуляй с ним'), tr('Bib counts steps: a walk with it in your pocket is care too.', 'Bib loeb samme: jalutuskäik, kui ta on taskus, on samuti hoolitsus.', 'Биб считает шаги: прогулка с ним в кармане — тоже забота.')),
+    (tr('Its page', 'Tema leht', 'Его страница'), tr('Swipe left on Bib’s face to see what it is missing now.', 'Tõmba Bibi näol vasakule, et näha, millest tal praegu puudu on.', 'Свайп влево по лицу Биба покажет, чего ему сейчас не хватает.')),
   ]),
-  _Guide('Приложения на Бибе', 'apps', Color(0xFF6F96F2), [
-    ('Меню', 'Свайп вверх по лицу Биба или верхняя кнопка. Крути список пальцем, верхняя кнопка открывает.'),
-    ('Часы, погода, список', 'Погода и списки приходят из этого приложения.'),
-    ('Музыка и камера', 'Музыка управляет тем, что играет на телефоне, камера нажимает затвор телефона.'),
-    ('Спросить', 'Держи палец на экране и задай вопрос — Биб ответит.'),
-    ('Игры', 'Шарик, лабиринт, кости, крестики-нолики, морской бой и другие — одному или с другом.'),
-    ('Пульт', 'Тачпад для компьютера: подключи Биба к компьютеру по Bluetooth.'),
-    ('Настройки Биба', 'Свайп вниз: яркость, громкость, фонарик, «Где телефон», Bluetooth и блокировка в кармане.'),
+  _Guide(tr('Apps on Bib', 'Äpid Bibil', 'Приложения на Бибе'), 'apps', Color(0xFF6F96F2), [
+    (tr('Menu', 'Menüü', 'Меню'), tr('Swipe up on Bib’s face or press the top button. Spin the list with a finger; the top button opens.', 'Tõmba Bibi näol üles või vajuta ülemist nuppu. Keri loendit sõrmega, ülemine nupp avab.', 'Свайп вверх по лицу Биба или верхняя кнопка. Крути список пальцем, верхняя кнопка открывает.')),
+    (tr('Clock, weather, list', 'Kell, ilm, nimekiri', 'Часы, погода, список'), tr('Weather and lists come from this app.', 'Ilm ja nimekirjad tulevad sellest äpist.', 'Погода и списки приходят из этого приложения.')),
+    (tr('Music and camera', 'Muusika ja kaamera', 'Музыка и камера'), tr('Music controls what is playing on the phone; the camera presses the phone’s shutter.', 'Muusika juhib telefonis mängivat, kaamera vajutab telefoni päästikut.', 'Музыка управляет тем, что играет на телефоне, камера нажимает затвор телефона.')),
+    (tr('Ask', 'Küsi', 'Спросить'), tr('Hold a finger on the screen and ask a question: Bib answers.', 'Hoia sõrme ekraanil ja küsi: Bib vastab.', 'Держи палец на экране и задай вопрос — Биб ответит.')),
+    (tr('Games', 'Mängud', 'Игры'), tr('Ball, maze, dice, tic-tac-toe, sea battle and more, alone or with a friend.', 'Pall, labürint, täringud, trips-traps-trull, laevad ja muud, üksi või sõbraga.', 'Шарик, лабиринт, кости, крестики-нолики, морской бой и другие — одному или с другом.')),
+    (tr('Remote', 'Pult', 'Пульт'), tr('A touchpad for the computer: connect Bib to it over Bluetooth.', 'Arvuti puuteplaat: ühenda Bib arvutiga Bluetoothi kaudu.', 'Тачпад для компьютера: подключи Биба к компьютеру по Bluetooth.')),
+    (tr('Bib’s settings', 'Bibi seaded', 'Настройки Биба'), tr('Swipe down: brightness, volume, torch, “Find phone”, Bluetooth and the pocket lock.', 'Tõmba alla: heledus, helitugevus, taskulamp, „Leia telefon“, Bluetooth ja taskulukk.', 'Свайп вниз: яркость, громкость, фонарик, «Где телефон», Bluetooth и блокировка в кармане.')),
   ]),
-  _Guide('Друг рядом и далеко', 'friend', Color(0xFFB27FE8), [
-    ('Познакомь Бибов', 'На обоих открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз.'),
-    ('Рядом', 'Бибы замечают друг друга сами, радуются встрече и передают чувства.'),
-    ('Далеко', 'Чувства и игры идут через интернет, через телефоны. На Android работает это приложение, на iPhone — страница '
-        'Биба, пока она открыта.'),
-    ('Играть вместе', 'Крестики-нолики, камень-ножницы-бумага и морской бой — с другом, рядом или далеко.'),
+  _Guide(tr('A friend near and far', 'Sõber lähedal ja kaugel', 'Друг рядом и далеко'), 'friend', Color(0xFFB27FE8), [
+    (tr('Introduce the Bibs', 'Tutvusta Bibid', 'Познакомь Бибов'), tr('Open “Friend” on both, put them together and tap “Introduce”. Once is enough.', 'Ava mõlemal „Sõber“, pane nad kokku ja vajuta „Tutvusta“. Piisab ühest korrast.', 'На обоих открой «Друг», сложи их вместе и нажми «Познакомить». Это нужно один раз.')),
+    (tr('Near', 'Lähedal', 'Рядом'), tr('The Bibs notice each other by themselves, are glad to meet and pass feelings on.', 'Bibid märkavad teineteist ise, rõõmustavad kohtumise üle ja edastavad tundeid.', 'Бибы замечают друг друга сами, радуются встрече и передают чувства.')),
+    (tr('Far', 'Kaugel', 'Далеко'), tr('Feelings and games go over the internet, through the phones. On Android this app does it, on iPhone Bib’s web page while it is open.', 'Tunded ja mängud liiguvad interneti kaudu, telefonide abil. Androidis teeb seda see äpp, iPhone’is Bibi veebileht, kuni see on avatud.', 'Чувства и игры идут через интернет, через телефоны. На Android работает это приложение, на iPhone — страница '
+            'Биба, пока она открыта.')),
+    (tr('Play together', 'Mängige koos', 'Играть вместе'), tr('Tic-tac-toe, rock paper scissors and sea battle with a friend, near or far.', 'Trips-traps-trull, kivi-paber-käärid ja laevad sõbraga, lähedal või kaugel.', 'Крестики-нолики, камень-ножницы-бумага и морской бой — с другом, рядом или далеко.')),
   ]),
 ];
 
@@ -3644,7 +3714,7 @@ class _ManualPageState extends State<_ManualPage> {
     final faq = [for (final (i, f) in _faq.indexed) if (has('${f.$1} ${f.$2}')) (i, f)];
     final guides = [for (final g in _guides) if (has('${g.title} ${g.parts.map((p) => '${p.$1} ${p.$2}').join(' ')}')) g];
     return Scaffold(
-      appBar: AppBar(leading: const _Back(), title: const Text('Инструкция')),
+      appBar: AppBar(leading: const _Back(), title: Text(tr('Guide', 'Juhend', 'Инструкция'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
         Container(
           height: 48,
@@ -3657,21 +3727,21 @@ class _ManualPageState extends State<_ManualPage> {
               child: TextField(
                 onChanged: (v) => setState(() => q = v),
                 style: TextStyle(fontSize: 15, color: P.text),
-                decoration: InputDecoration.collapsed(hintText: 'Что случилось?', hintStyle: TextStyle(color: P.faint)),
+                decoration: InputDecoration.collapsed(hintText: tr('What happened?', 'Mis juhtus?', 'Что случилось?'), hintStyle: TextStyle(color: P.faint)),
               ),
             ),
           ]),
         ),
         const SizedBox(height: 22),
         if (faq.isNotEmpty)
-          _Group('Частые вопросы', [
+          _Group(tr('Common questions', 'Korduma kippuvad küsimused', 'Частые вопросы'), [
             for (final (i, f) in faq)
               _FaqItem(q: f.$1, a: f.$2, open: open == i || query.isNotEmpty, onTap: () => setState(() => open = open == i ? -1 : i)),
           ]),
         if (guides.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
-            child: Text('Как устроен Биб', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
+            child: Text(tr('How Bib works', 'Kuidas Bib töötab', 'Как устроен Биб'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
           ),
           GridView.count(
             crossAxisCount: 2,
@@ -3683,7 +3753,7 @@ class _ManualPageState extends State<_ManualPage> {
             children: [for (final g in guides) _GuideCard(g)],
           ),
         ],
-        if (faq.isEmpty && guides.isEmpty) Text('Ничего не нашлось. Попробуй другими словами.', style: TextStyle(color: P.sub)),
+        if (faq.isEmpty && guides.isEmpty) Text(tr('Nothing found. Try other words.', 'Midagi ei leitud. Proovi teisi sõnu.', 'Ничего не нашлось. Попробуй другими словами.'), style: TextStyle(color: P.sub)),
       ]),
     );
   }
@@ -3853,27 +3923,27 @@ class _Buttons extends StatelessWidget {
           gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [P.card, Color.alphaBlend(_accent.withAlpha(14), P.card)]),
         ),
         child: Column(children: [
-          Text('Проведи пальцем по лицу Биба', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+          Text(tr('Swipe on Bib’s face', 'Tõmba sõrmega üle Bibi näo', 'Проведи пальцем по лицу Биба'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
           const SizedBox(height: 12),
-          swipe('up', 'Меню'),
+          swipe('up', tr('Menu', 'Menüü', 'Меню')),
           const SizedBox(height: 8),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            SizedBox(width: 92, child: swipe('back', 'Его страница')),
+            SizedBox(width: 92, child: swipe('back', tr('Its page', 'Tema leht', 'Его страница'))),
             const _MiniFace(96),
-            SizedBox(width: 92, child: swipe('next', 'Уведомления')),
+            SizedBox(width: 92, child: swipe('next', tr('Notifications', 'Teavitused', 'Уведомления'))),
           ]),
           const SizedBox(height: 8),
-          swipe('down', 'Настройки'),
+          swipe('down', tr('Settings', 'Seaded', 'Настройки')),
         ]),
       ),
       Row(children: [
         badge('1', _accent, _onAccent),
         const SizedBox(width: 10),
-        Text('верхняя', style: TextStyle(color: P.sub)),
+        Text(tr('top', 'ülemine', 'верхняя'), style: TextStyle(color: P.sub)),
         const SizedBox(width: 22),
         badge('2', darkKey, Colors.white),
         const SizedBox(width: 10),
-        Text('нижняя', style: TextStyle(color: P.sub)),
+        Text(tr('bottom', 'alumine', 'нижняя'), style: TextStyle(color: P.sub)),
       ]),
       const SizedBox(height: 18),
     ]);

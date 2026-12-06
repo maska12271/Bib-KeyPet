@@ -193,7 +193,7 @@ static void counted(void)
     int done, all;
     tally(&done, &all);
     char t[48];
-    snprintf(t, sizeof t, "%d из %d", done, all);
+    snprintf(t, sizeof t, tr(TX_N_OF_N), done, all);
     lv_label_set_text(td.count, all ? th_label(t) : "");
 }
 
@@ -235,7 +235,7 @@ static void paint(void)
     lv_obj_add_flag(td.rows, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(td.rows, rows_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_event_cb(td.rows, tapped, LV_EVENT_SHORT_CLICKED, NULL);
-    const char *name = td.now && td.shown < td.now->lists && td.now->name[td.shown][0] ? td.now->name[td.shown] : "список";
+    const char *name = td.now && td.shown < td.now->lists && td.now->name[td.shown][0] ? td.now->name[td.shown] : tr(TX_LIST);
     lv_obj_t *head = th_text(td.rows, th->small, th->text, th_label(name));
     lv_obj_set_width(head, 240);
     lv_obj_set_style_text_align(head, LV_TEXT_ALIGN_CENTER, 0);
@@ -246,7 +246,7 @@ static void paint(void)
     lv_obj_align(td.count, LV_ALIGN_TOP_MID, 0, 74);
     counted();
     if (!all) {
-        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label("пусто\nдобавь в приложении\n«Биб» или в панели"));
+        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label(tr(TX_LIST_EMPTY)));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 180);
     }

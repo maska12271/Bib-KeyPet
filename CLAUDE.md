@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 KeyPet: firmware for a Waveshare ESP32-S3-Touch-AMOLED-1.75C keychain (466×466 round AMOLED, CO5300 over QSPI,
 CST9217 touch, QMI8658 accelerometer, AXP2101 power, ES8311 speaker, ES7210 mics, 8 MB PSRAM, 32 MB flash).
 The character is **Bib** (white eyes, moods driven by a tamagotchi model), plus a menu of apps and an iPhone link
-over BLE. The owner speaks Russian: UI text, commit messages and replies are in Russian.
+over BLE. The owner speaks Russian: commit messages and replies are in Russian; UI text is in English, Estonian and Russian (see Languages).
 
 **The project was called Pip until 2026-12-02**; everything (code, files, the repo `maska12271/Bib-KeyPet`, the Android id
 `com.maska12271.bib`, `bibsim`, `ui/bib.c`, Russian «Биб») is Bib now. Kept on purpose, because they are live services or other people's:
@@ -111,6 +111,17 @@ text live, it costs ~45 ms a frame on the board.
 **Pocket lock** (`shell_lock`, a panel button): a see-through layer on `lv_layer_sys` takes every touch; buttons only
 raise it; a press that starts on its circle and holds 1.5 s opens. `bib_lock`: no wake or keep-alive from motion or
 resting touches, the screen sleeps after 6 s. Not kept across a restart.
+
+**Languages** (English by default, Estonian, Russian): never write a user's text straight into a page. On Bib it is a row
+of `ui/words.h`, `X(TX_…, "en", "et", "ru")`, read by `tr(TX_…)` (some rows are consecutive and indexed: days, feelings,
+weather…); `lang_test` (run by check.py) wants the same %s/%d in all three and only letters the fonts have
+(`tools/fonts.sh`: Estonian needs the latin-ext files). In the app it is `tr('en', 'et', 'ru')` where it is used
+(`lib/lang.dart`; Kotlin's own is in `BibLang.kt`), in the panel `T(en, et, ru)` for innerHTML or three `span[lang]` in the
+page. The app asks once at its first start, the panel at its first opening; both send `lang en|et|ru` on every
+connection and on a change; Bib keeps it (NVS `lang`, `@C` `lang`; `shell_language` rebuilds the screens). Two friends'
+Bibs send feelings and games as numbers, so each reads them in its own language. «Спросить» sends `lang` to the Worker
+(none: Russian, an older app). bibsim event `=et`, status `lang=`. Release notes (tools/notes.json) and docs/guide are
+Russian only.
 
 **Look** (`ui/theme.c`): one, «Приборка»; `th->…` colours and fonts, `th_*` helpers for the pages (capitals by `th_label`,
 which stops at 92 bytes; `th_text` does not).

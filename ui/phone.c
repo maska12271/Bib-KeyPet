@@ -148,7 +148,7 @@ static void pair_show(void)
 {
     pair_hide();
     lv_obj_t *o = ph.pair_o = layer();
-    th_header(o, "связь", 40);
+    th_header(o, tr(TX_LINK), 40);
     /* the Bluetooth rune as one line */
     static const lv_point_precise_t pts[] = {{0, 18}, {34, 48}, {17, 64}, {17, 0}, {34, 16}, {0, 46}};
     lv_obj_t *ln = lv_line_create(o);
@@ -157,12 +157,12 @@ static void pair_show(void)
     lv_obj_set_style_line_color(ln, lv_color_hex(th->text), 0);
     lv_obj_set_style_line_rounded(ln, true, 0);
     lv_obj_set_pos(ln, SCR / 2 - 17, 92);
-    th_text_at(o, th->tiny, th->dim, ph.pair_host ? "сопряжение с компьютером" : "сопряжение по bluetooth", -1, 177);
+    th_text_at(o, th->tiny, th->dim, tr(ph.pair_host ? TX_PAIR_PC : TX_PAIR_BT), -1, 177);
     char code[16];
     snprintf(code, sizeof code, "%03u %03u", (unsigned)(ph.code / 1000 % 1000), (unsigned)(ph.code % 1000));
     th_plate(o, 118, 204, 230, 52, th->body, code, false, NULL);
-    th_text_at(o, th->tiny, th->dim, ph.pair_host ? "сверьте код на компьютере" : "коды должны совпадать", -1, 273);
-    th_button_at(o, 128, 306, 210, "подтвердить", true, pair_ok_cb);
+    th_text_at(o, th->tiny, th->dim, tr(ph.pair_host ? TX_CHECK_CODE_PC : TX_CODES_MATCH), -1, 273);
+    th_button_at(o, 128, 306, 210, tr(TX_CONFIRM), true, pair_ok_cb);
 }
 
 void phone_link(int state, uint32_t code)
@@ -247,6 +247,7 @@ static bool sensitive(const char *app, const char *title, const char *text)
         "халык", "jusan", "=freedom", "=forte", "=форте", "=bcc", "*центркредит", "bereke", "береке", "eurasian",
         "евразийск", "home credit", "хоум кредит", "egov", "revolut", "paypal", "=wise", "=lhv", "=seb", "smart-id",
         "списан", "зачислен", "перевод", "баланс", "покупка", "оплата", "*₸", "тенге", "=kzt",
+        "=kood", "=koodi", "koodid", "parool", "salasõna", "kinnitus", "*pank", "*panga", "ülekanne", "=swedbank",
     };
     char all[600], low[600];
     snprintf(all, sizeof all, "%s\n%s\n%s", app, title, text);
@@ -257,7 +258,7 @@ static bool sensitive(const char *app, const char *title, const char *text)
 }
 
 /* the sender and the line under it, as a glance may show them */
-static const char *glance_title(const note_t *n) { return privacy == PHONE_PRIV_OPEN && !n->secret ? n->title : "новое уведомление"; }
+static const char *glance_title(const note_t *n) { return privacy == PHONE_PRIV_OPEN && !n->secret ? n->title : tr(TX_NEW_NOTE); }
 static const char *glance_text(const note_t *n) { return privacy == PHONE_PRIV_OPEN && !n->secret ? n->text : ""; }
 
 static void banner_show(const note_t *n)
@@ -269,7 +270,7 @@ static void banner_show(const note_t *n)
     lv_obj_add_event_cb(b, banner_tap, LV_EVENT_CLICKED, NULL);
     th_box(b, 12, 12, 9, 9, LV_RADIUS_CIRCLE, th->accent); /* unread */
     char t[64];
-    snprintf(t, sizeof t, "%s // сейчас", n->app);
+    snprintf(t, sizeof t, tr(TX_NOTE_NOW), n->app);
     /* one line each, cut with "…": without a height a long one wraps onto the line below (a long app name did) */
     lv_obj_t *l = th_text_at(b, th->tiny_bold, th->dim, t, 29, 6);
     lv_obj_set_size(l, 240, lv_font_get_line_height(th->tiny_bold)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
@@ -327,11 +328,11 @@ static void call_show(void)
     banner_hide();
     lv_obj_t *o = ph.call_o = layer();
     lv_obj_set_y(ph.call_arc = ring_arc(o, 432, 6), 17);
-    th_header(o, "входящий вызов", 92);
+    th_header(o, tr(TX_INCOMING_CALL), 92);
     th_text_at(o, th->body, th->text, ph.call.name, -1, 160);
     lv_obj_set_style_text_letter_space(th_text_at(o, th->tiny, th->dim, ph.call.kind, -1, 203), 2, 0);
-    th_button_at(o, 153, 252, 160, "ответить", true, call_yes);
-    th_button_at(o, 153, 306, 160, "отклонить", false, call_no);
+    th_button_at(o, 153, 252, 160, tr(TX_ANSWER), true, call_yes);
+    th_button_at(o, 153, 306, 160, tr(TX_DECLINE), false, call_no);
     ph.call_t = lv_timer_create(call_spin, 40, NULL);
 }
 
@@ -436,7 +437,7 @@ static void nt_snap(float target, uint32_t ms)
 
 static void nt_build(void);
 
-static void nt_read(lv_event_t *e) /* "прочитано": gone here and on the phone */
+static void nt_read(lv_event_t *e) /* «read»: gone here and on the phone */
 {
     (void)e;
     int i = note_find(nt.detail_uid);
@@ -458,7 +459,7 @@ static void nt_build(void)
         char t[64];
         snprintf(t, sizeof t, "%s // %02d:%02d", n->app, n->hour, n->min);
         th_header(scr, t, 40);
-        lv_obj_t *l = th_text_at(scr, th->body, th->text, n->secret ? "скрыто" : n->title, 83, 86); /* one column of 300 px, centred */
+        lv_obj_t *l = th_text_at(scr, th->body, th->text, n->secret ? tr(TX_HIDDEN) : n->title, 83, 86); /* one column of 300 px, centred */
         lv_obj_set_width(l, 300), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_update_layout(l);
         int two = 2 * lv_font_get_line_height(th->body) + lv_obj_get_style_text_line_space(l, 0);
@@ -477,23 +478,23 @@ static void nt_build(void)
         lv_obj_set_style_bg_color(win, lv_color_hex(th->dim), LV_PART_SCROLLBAR);
         lv_obj_set_style_radius(win, th->radius ? 2 : 0, LV_PART_SCROLLBAR);
         lv_obj_set_style_pad_right(win, 8, 0);
-        l = th_text_at(win, th->small, n->secret ? th->dim : th->text, n->secret ? "код, пароль или банк: смотри на телефоне" : n->text, 0, 2);
+        l = th_text_at(win, th->small, n->secret ? th->dim : th->text, n->secret ? tr(TX_SECRET_NOTE) : n->text, 0, 2);
         lv_obj_set_width(l, 292);
         lv_obj_set_style_text_line_space(l, 6, 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-        th_button_at(scr, 128, 300, 210, "прочитано", true, nt_read);
+        th_button_at(scr, 128, 300, 210, tr(TX_READ), true, nt_read);
         return;
     }
     nt.detail = false;
-    th_header(scr, "уведомления", 40); /* what a note shows is chosen in the app (and the panel), not here */
+    th_header(scr, tr(TX_NOTIFICATIONS), 40); /* what a note shows is chosen in the app (and the panel), not here */
     if (privacy == PHONE_PRIV_OFF) {
-        th_text_at(scr, th->body, th->dim, "выключены", -1, 196);
-        lv_obj_set_style_text_letter_space(th_text_at(scr, th->tiny, th->dim, "с телефона ничего не берём", -1, 240), 2, 0);
+        th_text_at(scr, th->body, th->dim, tr(TX_NOTES_OFF), -1, 196);
+        lv_obj_set_style_text_letter_space(th_text_at(scr, th->tiny, th->dim, tr(TX_TAKE_NOTHING), -1, 240), 2, 0);
         return;
     }
     if (!ph.n) {
-        th_text_at(scr, th->body, th->dim, "пусто", -1, 196);
-        lv_obj_set_style_text_letter_space(th_text_at(scr, th->tiny, th->dim, "новых нет", -1, 240), 2, 0);
+        th_text_at(scr, th->body, th->dim, tr(TX_EMPTY), -1, 196);
+        lv_obj_set_style_text_letter_space(th_text_at(scr, th->tiny, th->dim, tr(TX_NOTHING_NEW), -1, 240), 2, 0);
         return;
     }
     nt.list = lv_obj_create(scr); /* clips the rows that pass under the chip or the footer */
@@ -528,7 +529,7 @@ static void nt_build(void)
         lv_obj_set_x(r, (SCR - NOTE_W) / 2);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
         th_box(r, 0, 0, NOTE_W, NOTE_H, 16, th->panel); /* child 0: the plate */
-        lv_obj_t *l = th_text(r, note_font(false), th->dim, th_label("удалить все")); /* child 1 */
+        lv_obj_t *l = th_text(r, note_font(false), th->dim, th_label(tr(TX_CLEAR_ALL))); /* child 1 */
         lv_obj_center(l);
     }
     nt.pos = (float)(nt.focus < nt_items() ? nt.focus : nt_items() - 1);
@@ -727,8 +728,8 @@ static void mu_update(lv_timer_t *t)
     snprintf(s, sizeof s, "%d%s%s", playing, has ? ph.tr.title : "", ph.tr.artist);
     if (strcmp(s, mu.shown)) { /* the text only when it changes: a new text restarts the running line */
         strcpy(mu.shown, s);
-        lv_label_set_text(mu.head, th_label(!(playing || !has) ? "музыка // пауза" : "музыка"));
-        lv_label_set_text(mu.title, th_label(has ? ph.tr.title : "ничего не играет"));
+        lv_label_set_text(mu.head, th_label(tr(!(playing || !has) ? TX_MUSIC_PAUSED : TX_MUSIC)));
+        lv_label_set_text(mu.title, th_label(has ? ph.tr.title : tr(TX_NOTHING_PLAYING)));
         lv_label_set_text(mu.artist, has ? th_label(ph.tr.artist) : "");
         lv_obj_set_style_text_color(mu.title, lv_color_hex(playing || !has ? th->text : th->dim), 0);
     }
@@ -764,7 +765,7 @@ static void mu_update(lv_timer_t *t)
     bool vol = mu.vol_until && (int32_t)(mu.vol_until - lv_tick_get()) > 0;
     if (!vol) ph.vol = ph.vol_phone;
     lv_obj_set_flag(mu.vol, LV_OBJ_FLAG_HIDDEN, !vol);
-    if (vol) lv_label_set_text_fmt(mu.vol_label, "%s %d%%", th_label("громкость"), (int)lroundf(ph.vol * 100));
+    if (vol) lv_label_set_text_fmt(mu.vol_label, "%s %d%%", th_label(tr(TX_VOLUME)), (int)lroundf(ph.vol * 100));
 }
 
 static void mu_volume_step(bool up)
@@ -956,7 +957,7 @@ static void cam_hint(lv_timer_t *t)
 {
     (void)t;
     bool off = input_cb && input_cb() == 0;
-    lv_label_set_text(cam.hint, off ? th_label("не снимает?\nв Bluetooth телефона\nвключи ввод для Биба") : "");
+    lv_label_set_text(cam.hint, off ? th_label(tr(TX_CAMERA_HELP)) : "");
 }
 
 static const int cam_delays[3] = {0, 3, 10};
@@ -1037,19 +1038,19 @@ void phone_camera_open(lv_obj_t *scr)
     /* ready: the shutter button (an ink ring round an accent disc) and the timer chips */
     lv_obj_t *r = cam.ready = th_box(scr, 0, 0, SCR, SCR, 0, 0);
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
-    th_header(r, "камера", 40);
+    th_header(r, tr(TX_CAMERA), 40);
     lv_obj_t *ring = th_box(r, SCR / 2 - 80, 96, 160, 160, LV_RADIUS_CIRCLE, th->bg);
     lv_obj_set_style_border_width(ring, 6, 0);
     lv_obj_set_style_border_color(ring, lv_color_hex(th->text), 0);
     th_box(r, SCR / 2 - 62, 114, 124, 124, LV_RADIUS_CIRCLE, th->accent);
-    lv_obj_set_style_text_letter_space(th_text_at(r, th->tiny, th->dim, "таймер", -1, 273), 2, 0);
+    lv_obj_set_style_text_letter_space(th_text_at(r, th->tiny, th->dim, tr(TX_TIMER), -1, 273), 2, 0);
     lv_obj_t *row = lv_obj_create(r);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 10, 0);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 300);
-    static const char *const names[3] = {"выкл", "3 с", "10 с"};
+    static const tx_t names[3] = {TX_OFF, TX_3S, TX_10S};
     for (int i = 0; i < 3; i++) {
         lv_obj_t *c = cam.chips[i] = lv_obj_create(row);
         lv_obj_remove_style_all(c);
@@ -1060,7 +1061,7 @@ void phone_camera_open(lv_obj_t *scr)
         lv_obj_set_style_border_color(c, lv_color_hex(th->faint), 0);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(c, cam_chip, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        th_text(c, th->tiny_bold, th->dim, names[i]);
+        th_text(c, th->tiny_bold, th->dim, tr(names[i]));
     }
     cam_chips();
     cam.hint = th_text_at(r, th->tiny, th->accent, "", -1, 334);
@@ -1070,11 +1071,11 @@ void phone_camera_open(lv_obj_t *scr)
     /* the countdown: one big digit (or two), the ring running out */
     lv_obj_t *k = cam.count = th_box(scr, 0, 0, SCR, SCR, 0, 0);
     lv_obj_set_style_bg_opa(k, LV_OPA_TRANSP, 0);
-    th_header(k, "камера // таймер", 92);
+    th_header(k, tr(TX_CAMERA_TIMER), 92);
     lv_obj_set_y(cam.arc = ring_arc(k, 404, 8), 31);
     cam.num = th_text(k, th->digits, th->text, "");
     lv_obj_align(cam.num, LV_ALIGN_TOP_MID, 0, 150);
-    lv_obj_set_style_text_letter_space(th_text_at(k, th->tiny, th->dim, "сек до снимка", -1, 283), 2, 0);
+    lv_obj_set_style_text_letter_space(th_text_at(k, th->tiny, th->dim, tr(TX_SEC_TO_SHOT), -1, 283), 2, 0);
     cam_show_count(false);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, cam_tap, LV_EVENT_CLICKED, NULL);
@@ -1159,7 +1160,7 @@ static void rm_click_now(lv_timer_t *t) /* no second touch came: it was a plain 
 {
     (void)t;
     rm.click_t = NULL;
-    host_send(HOST_CLICK, 0, 0), rm_flash("клик");
+    host_send(HOST_CLICK, 0, 0), rm_flash(tr(TX_CLICK));
 }
 
 static void rm_drag(bool on)
@@ -1167,7 +1168,7 @@ static void rm_drag(bool on)
     if (rm.dragging == on) return;
     rm.dragging = on;
     host_send(on ? HOST_DOWN : HOST_UP, 0, 0);
-    rm_label(on ? "тяну" : "тачпад");
+    rm_label(tr(on ? TX_DRAGGING : TX_TOUCHPAD));
 }
 
 /* the finger leads the pointer, or round the rim the page */
@@ -1214,14 +1215,14 @@ static void rm_touch(lv_event_t *e)
         rm.px = (float)p.x, rm.py = (float)p.y, rm.last_at = lv_tick_get(), rm.travel = rm.notch = 0;
         rm.rim = hypotf(p.x - SCR / 2.0f, p.y - SCR / 2.0f) > RM_RIM;
         rm.angle = atan2f(p.y - SCR / 2.0f, p.x - SCR / 2.0f);
-        rm_label(rm.rim ? "прокрутка" : "тачпад");
+        rm_label(tr(rm.rim ? TX_SCROLLING : TX_TOUCHPAD));
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         /* a stroke round the rim was the wheel, one that moved was the pointer: neither is a tap */
         bool tap = code == LV_EVENT_RELEASED && lv_tick_elaps(rm.down_at) < RM_TAP_MS && rm.travel < 12 && !rm.rim;
         rm.down = false;
-        rm_label("тачпад");
-        if (rm.dragging) rm_drag(false), rm_flash("отпустил");
-        else if (rm.second && tap) host_send(HOST_CLICK, 0, 0), host_send(HOST_CLICK, 0, 0), rm_flash("двойной клик");
+        rm_label(tr(TX_TOUCHPAD));
+        if (rm.dragging) rm_drag(false), rm_flash(tr(TX_RELEASED));
+        else if (rm.second && tap) host_send(HOST_CLICK, 0, 0), host_send(HOST_CLICK, 0, 0), rm_flash(tr(TX_DOUBLE_CLICK));
         else if (tap) rm.click_t = lv_timer_create(rm_click_now, RM_DOUBLE_MS, NULL), lv_timer_set_repeat_count(rm.click_t, 1);
         rm.second = false;
     }
@@ -1234,13 +1235,13 @@ void phone_remote_open(lv_obj_t *scr)
     rm.scr = scr;
     if (phone_missing(scr, NEED_BT, ICON_REMOTE, "remote")) return;
     if (ph.host != HOST_ON) { /* how to get a computer here */
-        th_header(scr, "пульт", 40);
+        th_header(scr, tr(TX_REMOTE), 40);
         lv_obj_t *img = lv_image_create(scr);
         lv_image_set_src(img, shell_icon(ICON_REMOTE));
         lv_obj_align(img, LV_ALIGN_CENTER, 0, -60);
         lv_obj_t *l = th_text_at(scr, th->tiny, th->dim,
-                                 ph.host == HOST_PAIRING ? "сверьте код на компьютере"
-                                                         : "на компьютере: bluetooth,\nустройство bib.\nпульт — это тачпад",
+                                 ph.host == HOST_PAIRING ? tr(TX_CHECK_CODE_PC)
+                                                         : tr(TX_REMOTE_PAIR_HELP),
                                  -1, 260);
         lv_obj_set_style_text_line_space(l, 4, 0);
         return;
@@ -1254,8 +1255,8 @@ void phone_remote_open(lv_obj_t *scr)
     rm.pad_text = th_text_at(scr, th->small, th->dim, "", -1, SCR / 2 - 30);
     lv_obj_set_style_text_align(rm.pad_text, LV_TEXT_ALIGN_CENTER, 0);
     rm.flash = th_text_at(scr, th->body, th->text, "", -1, SCR / 2 + 30);
-    rm_label("тачпад");
-    lv_obj_set_style_text_line_space(th_text_at(scr, th->tiny, th->dim, "по краю: прокрутка\nверхняя: правый клик", -1, 368), 4, 0);
+    rm_label(tr(TX_TOUCHPAD));
+    lv_obj_set_style_text_line_space(th_text_at(scr, th->tiny, th->dim, tr(TX_REMOTE_HELP), -1, 368), 4, 0);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(scr, rm_touch, LV_EVENT_PRESSED, NULL);
@@ -1276,7 +1277,7 @@ void phone_remote_close(void)
 bool phone_remote_button(int id) /* top: the right click (nothing with no computer); bottom: back */
 {
     if (ph.host != HOST_ON || id != BIB_BTN_PWR) return false;
-    host_send(HOST_RIGHT, 0, 0), rm_flash("правый клик");
+    host_send(HOST_RIGHT, 0, 0), rm_flash(tr(TX_RIGHT_CLICK));
     return true;
 }
 
@@ -1316,20 +1317,20 @@ static void bt_update(lv_timer_t *t)
         if (s.peer[i].role >= 0 && s.peer[i].role <= PEER_UNKNOWN) by[s.peer[i].role] = &s.peer[i];
     const phone_peer_t *p = by[PEER_PHONE], *app = by[PEER_APP], *pc = by[PEER_COMPUTER];
     bool ready = p && p->encrypted && p->ready;
-    if (p) bt_row(0, !ready ? "iPhone · подключается" : p->ancs ? "iPhone · на связи" : "iPhone · без уведомлений", ready);
-    else bt_row(0, app ? "приложение «Биб» · на связи" : "не подключён", app != NULL);
-    bt_row(1, !pc ? "не подключён" : pc->encrypted ? "на связи" : "подключается", pc && pc->encrypted);
+    if (p) bt_row(0, tr(!ready ? TX_IPHONE_CONNECTING : p->ancs ? TX_IPHONE_ON : TX_IPHONE_NO_NOTES), ready);
+    else bt_row(0, tr(app ? TX_APP_CONNECTED : TX_NOT_CONNECTED), app != NULL);
+    bt_row(1, tr(!pc ? TX_NOT_CONNECTED : pc->encrypted ? TX_CONNECTED : TX_CONNECTING), pc && pc->encrypted);
     char text[64];
     bool near = friend_line(text, sizeof text);
     bt_row(2, text, near);
     bool on = phone_bt_on();
     lv_obj_set_style_bg_color(bt.sw, lv_color_hex(on ? 0x0A84FF : th->panel), 0);
     lv_obj_set_style_text_color(bt.sw_word, lv_color_hex(on ? th->bg : th->text), 0);
-    lv_label_set_text(bt.sw_word, th_label(on ? "включён" : "выключен"));
-    snprintf(text, sizeof text, "%s %s", th_label("имя:"), s.name);
+    lv_label_set_text(bt.sw_word, th_label(tr(on ? TX_SWITCHED_ON : TX_SWITCHED_OFF)));
+    snprintf(text, sizeof text, "%s %s", th_label(tr(TX_NAME)), s.name);
     lv_label_set_text(bt.name, text); /* the name itself keeps its case */
     if (bt.forget_at && lv_tick_elaps(bt.forget_at) > 3000)
-        bt.forget_at = 0, lv_label_set_text(lv_obj_get_child(bt.forget, 0), th_label("забыть всё"));
+        bt.forget_at = 0, lv_label_set_text(lv_obj_get_child(bt.forget, 0), th_label(tr(TX_FORGET_ALL)));
 }
 
 static void bt_switch(lv_event_t *e)
@@ -1343,9 +1344,9 @@ static void bt_switch(lv_event_t *e)
 static void bt_forget(lv_event_t *e)
 {
     (void)e;
-    if (!bt.forget_at) { bt.forget_at = lv_tick_get() | 1; lv_label_set_text(lv_obj_get_child(bt.forget, 0), th_label("точно?")); return; }
+    if (!bt.forget_at) { bt.forget_at = lv_tick_get() | 1; lv_label_set_text(lv_obj_get_child(bt.forget, 0), th_label(tr(TX_SURE))); return; }
     bt.forget_at = 0;
-    lv_label_set_text(lv_obj_get_child(bt.forget, 0), th_label("забыть всё"));
+    lv_label_set_text(lv_obj_get_child(bt.forget, 0), th_label(tr(TX_FORGET_ALL)));
     if (bt.act) bt.act(BT_FORGET_ALL);
 }
 
@@ -1358,14 +1359,14 @@ void phone_bt_open(lv_obj_t *scr)
     lv_obj_add_event_cb(bt.sw, bt_switch, LV_EVENT_CLICKED, NULL);
     bt.sw_word = th_text(bt.sw, th->small, th->text, "");
     lv_obj_center(bt.sw_word);
-    static const char *const who[3] = {"телефон", "компьютер", "друг"};
+    static const tx_t who[3] = {TX_PHONE, TX_COMPUTER, TX_FRIEND_LC};
     for (int r = 0; r < 3; r++) {
-        bt.title[r] = th_text_at(scr, th->small, th->dim, who[r], 66, 134 + r * 58);
+        bt.title[r] = th_text_at(scr, th->small, th->dim, tr(who[r]), 66, 134 + r * 58);
         lv_obj_t *l = bt.line[r] = th_text_at(scr, th->tiny, th->dim, "", 66, 160 + r * 58);
         lv_obj_set_size(l, 360, lv_font_get_line_height(th->tiny)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     }
     bt.name = th_text_at(scr, th->tiny, th->dim, "", -1, 312);
-    bt.forget = th_button_at(scr, SCR / 2 - 95, 346, 190, "забыть всё", false, bt_forget);
+    bt.forget = th_button_at(scr, SCR / 2 - 95, 346, 190, tr(TX_FORGET_ALL), false, bt_forget);
     bt_update(NULL);
     bt.timer = lv_timer_create(bt_update, 1000, NULL);
 }
@@ -1390,11 +1391,11 @@ static bool app_here(void)
 
 static const char *missing(int need) /* NULL: nothing */
 {
-    if (!phone_bt_on()) return "Bluetooth выключен";
-    if (need == NEED_APP) return app_here() ? NULL : "нужен Android с\nприложением «Биб»";
+    if (!phone_bt_on()) return tr(TX_BT_IS_OFF);
+    if (need == NEED_APP) return app_here() ? NULL : tr(TX_NEED_ANDROID);
     if (need == NEED_BT || ph.link == PHONE_ON) return NULL;
-    if (ph.link == PHONE_PAIRING) return "идёт сопряжение";
-    return "нет телефона\nоткрой приложение «Биб»\nили подключи iPhone";
+    if (ph.link == PHONE_PAIRING) return tr(TX_PAIRING);
+    return tr(TX_NO_PHONE);
 }
 
 typedef struct { int need; const char *id, *shown; lv_timer_t *timer; } missing_t;
@@ -1438,7 +1439,7 @@ bool phone_missing(lv_obj_t *scr, int need, int icon, const char *id)
     lv_obj_t *l = th_text(box, th->small, th->dim, why);
     lv_obj_set_style_text_line_space(l, 4, 0);
     lv_obj_align(l, LV_ALIGN_CENTER, 0, 70);
-    if (!phone_bt_on()) th_button_at(box, SCR / 2 - 85, 340, 170, "включить", true, missing_switch);
+    if (!phone_bt_on()) th_button_at(box, SCR / 2 - 85, 340, 170, tr(TX_TURN_ON), true, missing_switch);
     return true;
 }
 
@@ -1452,11 +1453,11 @@ static void find_show(int state)
 {
     fd.state = state, fd.since = lv_tick_get();
     if (!fd.button) return;
-    static const char *const word[] = {"позвать", "...", "стоп", "ещё раз"};
-    static const char *const note[] = {"зазвонит, даже\nбез звука", "зову телефон", "телефон звонит",
-                                       "не отвечает:\nпроверь приложение"};
-    lv_label_set_text(fd.word, th_label(word[state]));
-    lv_label_set_text(fd.note, th_label(note[state]));
+    static const tx_t note[] = {TX_FIND_WILL_RING, TX_FIND_CALLING, TX_FIND_RINGING, TX_FIND_NO_APP};
+    const char *word = state == FIND_IDLE ? tr(TX_FIND_CALL) : state == FIND_CALLING ? "..."
+                       : tr(state == FIND_RINGING ? TX_FIND_STOP : TX_FIND_AGAIN);
+    lv_label_set_text(fd.word, th_label(word));
+    lv_label_set_text(fd.note, th_label(tr(note[state])));
     lv_obj_set_style_bg_color(fd.button, lv_color_hex(state == FIND_RINGING ? 0xFF453A : th->accent), 0);
 }
 
@@ -1479,7 +1480,7 @@ static void find_clock(lv_timer_t *t)
 void phone_find_open(lv_obj_t *scr)
 {
     if (phone_missing(scr, NEED_APP, ICON_FIND, "find")) return;
-    th_header(scr, "где телефон", 56);
+    th_header(scr, tr(TX_FIND_TITLE), 56);
     fd.button = th_box(scr, (SCR - 200) / 2, 128, 200, 200, th->radius ? LV_RADIUS_CIRCLE : 0, th->accent);
     lv_obj_add_flag(fd.button, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(fd.button, find_tapped, LV_EVENT_CLICKED, NULL);

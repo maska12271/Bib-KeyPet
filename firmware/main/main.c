@@ -97,6 +97,7 @@ void settings_save(void)
     nvs_set_u8(h, "npct", (uint8_t)apps_night_pct()), nvs_set_u8(h, "nnow", apps_night_now());
     nvs_set_i8(h, "privacy", (int8_t)phone_privacy());
     nvs_set_u8(h, "bt", phone_bt_on());
+    nvs_set_u8(h, "lang", (uint8_t)lang_now());
     nvs_commit(h);
     nvs_close(h);
 }
@@ -113,6 +114,8 @@ static void settings_load(void)
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
         if (nvs_get_u8(h, "eco", &eco) == ESP_OK) bib_eco(eco);
         if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);
+        uint8_t lang;
+        if (nvs_get_u8(h, "lang", &lang) == ESP_OK) shell_language(lang);
         uint8_t bt;
         if (nvs_get_u8(h, "bt", &bt) == ESP_OK) phone_set_bt(bt); /* before ble_start(), which reads it */
         uint8_t nt, nf, nto, npct, nnow;

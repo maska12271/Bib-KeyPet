@@ -22,7 +22,7 @@ object BibList {
     private fun load(ctx: Context): JSONArray {
         val p = BibLink.prefs(ctx)
         p.getString("lists", null)?.let { return JSONArray(it) }
-        val first = JSONObject().put("name", "Список").put("items", JSONArray(p.getString("list", "[]")))
+        val first = JSONObject().put("name", tr("List", "Nimekiri", "Список")).put("items", JSONArray(p.getString("list", "[]")))
         return JSONArray().put(first)
     }
 

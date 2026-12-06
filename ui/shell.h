@@ -1,5 +1,6 @@
 /* Navigation: Bib's face <-> the list of apps <-> apps. Hosts call these instead of the bib_* ones. */
 #pragma once
+#include "lang.h"
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,10 +15,12 @@ const char *shell_where(void);                          /* "bib", "menu" or the 
 bool shell_calm(void);                                  /* a plain page: the board may slow down between touches */
 bool shell_open(const char *id);                        /* jump straight into an app */
 void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
+void shell_language(int lang);                          /* LANG_*: the phone said which; the host keeps it */
 
 /* ---------- for the apps ---------- */
 typedef struct {
-    const char *id, *name;
+    const char *id, *name; /* name: its own, never translated (the friend's, "Bluetooth"); NULL or "": .title */
+    tx_t title;
     int icon;       /* ICON_* from doodle.h */
     void (*open)(lv_obj_t *scr);
     void (*close)(void);                                  /* may be NULL */
@@ -31,6 +34,8 @@ typedef struct {
     bool horizontal;                                      /* takes sideways swipes itself (tracks, the timer's ring): no flick back */
     bool (*gesture)(int dir);                             /* may be NULL; a swipe (LV_DIR_*) it takes first: true, handled */
 } app_t;
+
+static inline const char *app_title(const app_t *a) { return a->name && *a->name ? a->name : tr(a->title); }
 
 extern const app_t apps[];
 extern const int app_count; /* the menu's: the first ones; the grouped ones follow up to app_total */

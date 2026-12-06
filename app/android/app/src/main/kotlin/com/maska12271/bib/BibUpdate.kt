@@ -51,7 +51,7 @@ object BibUpdate {
         data = null
         fileVersion = describe(bytes)
         if (fileVersion == null) {
-            set("error", "Это не прошивка Биба (нужен файл keypet.bin)")
+            set("error", tr("This is not Bib’s firmware (the file keypet.bin is needed)", "See pole Bibi püsivara (on vaja faili keypet.bin)", "Это не прошивка Биба (нужен файл keypet.bin)"))
             return
         }
         data = bytes
@@ -72,9 +72,9 @@ object BibUpdate {
 
     fun start() {
         val d = data ?: return
-        if (BibReleases.appUpdating()) { set("error", "Сначала дождись обновления приложения"); return }
-        if (BibLink.state != "on") { set("error", "Брелок не на связи"); return }
-        if (!BibLink.canUpdate()) { set("error", "Этот Биб пока обновляется только по кабелю"); return }
+        if (BibReleases.appUpdating()) { set("error", tr("Wait for the app’s update first", "Oota enne, kuni äpp on uuendatud", "Сначала дождись обновления приложения")); return }
+        if (BibLink.state != "on") { set("error", tr("The keychain is not connected", "Võtmehoidja pole ühendatud", "Брелок не на связи")); return }
+        if (!BibLink.canUpdate()) { set("error", tr("This Bib can only be updated by cable for now", "Seda Bibi saab praegu uuendada ainult kaabliga", "Этот Биб пока обновляется только по кабелю")); return }
         val z = pack(d)
         synchronized(this) { packed = z; wire = d; sent = 0; acked = 0; percent = 0; installed = 0 }
         heard = SystemClock.elapsedRealtime()
@@ -96,7 +96,7 @@ object BibUpdate {
 
     fun cancel() {
         if (stage == "starting" || stage == "sending") BibLink.send("ota abort")
-        finish("picked", "Отменено")
+        finish("picked", tr("Cancelled", "Tühistatud", "Отменено"))
     }
 
     private fun finish(s: String, why: String) {
@@ -110,15 +110,15 @@ object BibUpdate {
     fun linkLost() {
         bibVersion = null // whose it was: unknown until a Bib says so again
         main.post { onChange?.invoke() }
-        if (stage == "starting" || stage == "sending") finish("error", "Связь прервалась: попробуй ещё раз")
-        else if (stage == "installing") finish("done", "Биб перезагружается")
+        if (stage == "starting" || stage == "sending") finish("error", tr("The link broke: try again", "Ühendus katkes: proovi uuesti", "Связь прервалась: попробуй ещё раз"))
+        else if (stage == "installing") finish("done", tr("Bib is restarting", "Bib taaskäivitub", "Биб перезагружается"))
     }
 
     private val watch = object : Runnable { // a stalled window is sent again; silence ends it
         override fun run() {
             if (stage != "starting" && stage != "sending" && stage != "installing") return
             val quiet = SystemClock.elapsedRealtime() - heard
-            if (quiet > 30_000) { finish("error", "Биб не отвечает"); return }
+            if (quiet > 30_000) { finish("error", tr("Bib is not answering", "Bib ei vasta", "Биб не отвечает")); return }
             if (stage == "sending" && quiet > 3000) {
                 synchronized(this@BibUpdate) { sent = acked }
                 BibLink.kick()
@@ -147,14 +147,14 @@ object BibUpdate {
             "ack" -> { synchronized(this) { if (n > acked) acked = n }; report(n); BibLink.kick() }
             "resend" -> { synchronized(this) { sent = n; acked = n }; BibLink.kick() }
             "flash" -> { percent = 100; installed = n; set("installing", "") }
-            "done" -> { installed = 100; finish("done", "Готово! Биб перезагружается") }
+            "done" -> { installed = 100; finish("done", tr("Done! Bib is restarting", "Valmis! Bib taaskäivitub", "Готово! Биб перезагружается")) }
             "error" -> finish("error", when (p.getOrNull(2)) {
-                "battery" -> "Мало заряда: поставь на зарядку"
-                "damaged", "check" -> "Файл дошёл с ошибкой: попробуй ещё раз"
-                "not-bib" -> "Это не прошивка Биба"
-                "memory" -> "Не хватило памяти: перезагрузи Биба"
-                "busy" -> "Биб уже обновляется"
-                else -> "Не получилось (${p.getOrNull(2)})"
+                "battery" -> tr("Low battery: put it on charge", "Aku on tühi: pane laadima", "Мало заряда: поставь на зарядку")
+                "damaged", "check" -> tr("The file arrived damaged: try again", "Fail jõudis kohale vigaselt: proovi uuesti", "Файл дошёл с ошибкой: попробуй ещё раз")
+                "not-bib" -> tr("This is not Bib’s firmware", "See pole Bibi püsivara", "Это не прошивка Биба")
+                "memory" -> tr("Out of memory: restart Bib", "Mälu sai otsa: taaskäivita Bib", "Не хватило памяти: перезагрузи Биба")
+                "busy" -> tr("Bib is already updating", "Bib juba uueneb", "Биб уже обновляется")
+                else -> tr("It did not work (${p.getOrNull(2)})", "Ei õnnestunud (${p.getOrNull(2)})", "Не получилось (${p.getOrNull(2)})")
             })
         }
     }

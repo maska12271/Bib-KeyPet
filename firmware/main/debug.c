@@ -234,14 +234,14 @@ static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 static void config(void) /* @C: everything the settings page shows */
 {
-    static char b[352];
+    static char b[368];
     char other[24]; /* the other Bib's name, "" none: without anything that would break the JSON */
     snprintf(other, sizeof other, "%s", friend_name());
     for (char *c = other; *c; c++)
         if (*c == '"' || *c == '\\' || (unsigned char)*c < ' ') *c = ' ';
-    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"night\":[%d,%d,%d,%d,%d],\"feat\":[",
+    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"btname\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"privacy\":%d,\"night\":[%d,%d,%d,%d,%d],\"lang\":\"%s\",\"feat\":[",
                      esp_app_get_description()->version, ble_name(), bib_power_after(), settings_brightness(), bib_eco_on(),
-                     phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to(), apps_night_pct(), apps_night_now());
+                     phone_privacy(), apps_night_on(), apps_night_from(), apps_night_to(), apps_night_pct(), apps_night_now(), lang_code());
     for (int f = 0; f < BIB_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", bib_feature_on(f));
     snprintf(b + n, sizeof b - n, "],\"friend\":\"%s\",\"far\":\"%s\",\"mtu\":%d}\n", other, friend_code(), ble_debug_mtu()); /* mtu: how much a page may write at once over Bluetooth */
     put(b);
@@ -607,6 +607,9 @@ static void command(char *line)
     else if (!strcmp(c, "eco") && n > 1) bib_eco(a1 != 0), settings_save();              /* energy saving */
     else if (!strcmp(c, "bright") && n > 1) settings_bright((int)a1), settings_save(); /* % */
     else if (!strcmp(c, "privacy") && n > 1) phone_set_privacy((int)a1), settings_save();
+    else if (!strcmp(c, "lang") && n > 1 && lang_of(arg[1]) >= 0) { /* en, et, ru: the phone's choice, said on every connect */
+        if (lang_of(arg[1]) != lang_now()) shell_language(lang_of(arg[1])), settings_save();
+    }
     else if (!strcmp(c, "demo")) {
         demo_s = (int)a1, demo_n = 0, demo_k = 0, demo_next = 0;
         for (int i = 2; i < n && demo_n < BIB_MOOD_COUNT; i++) demo_list[demo_n++] = atoi(arg[i]);

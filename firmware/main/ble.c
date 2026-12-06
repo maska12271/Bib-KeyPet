@@ -13,6 +13,7 @@
    page and a computer; a second one that asks for encryption is the computer, a first one that turns out to have
    neither notifications nor music is a computer too, and a computer once seen is known by its address.
    Everything the UI sees goes through phone.h, like the simulator's fake phone. */
+#include "lang.h"
 #include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -105,14 +106,14 @@ static int ds_len;
 
 static const char *app_name(const char *bundle) /* the apps people have; anything else by its last word */
 {
-    static const struct { const char *id, *name; } known[] = {
-        {"ph.telegra.Telegraph", "Telegram"}, {"com.burbn.instagram", "Instagram"}, {"net.whatsapp.WhatsApp", "WhatsApp"},
-        {"com.apple.MobileSMS", "Сообщения"}, {"com.apple.mobilephone", "Телефон"}, {"com.apple.mobilemail", "Почта"},
-        {"com.apple.mobilecal", "Календарь"}, {"com.apple.reminders", "Напоминания"}, {"com.google.Gmail", "Gmail"},
-        {"com.vk.vkclient", "VK"}, {"com.apple.facetime", "FaceTime"}, {"com.spotify.client", "Spotify"},
+    static const struct { const char *id, *name; tx_t tx; } known[] = { /* name NULL: .tx */
+        {"ph.telegra.Telegraph", "Telegram", 0}, {"com.burbn.instagram", "Instagram", 0}, {"net.whatsapp.WhatsApp", "WhatsApp", 0},
+        {"com.apple.MobileSMS", NULL, TX_APP_MESSAGES}, {"com.apple.mobilephone", NULL, TX_APP_PHONE}, {"com.apple.mobilemail", NULL, TX_APP_MAIL},
+        {"com.apple.mobilecal", NULL, TX_APP_CALENDAR}, {"com.apple.reminders", NULL, TX_APP_REMINDERS}, {"com.google.Gmail", "Gmail", 0},
+        {"com.vk.vkclient", "VK", 0}, {"com.apple.facetime", "FaceTime", 0}, {"com.spotify.client", "Spotify", 0},
     };
     for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
-        if (!strcmp(bundle, known[i].id)) return known[i].name;
+        if (!strcmp(bundle, known[i].id)) return known[i].name ? known[i].name : tr(known[i].tx);
     const char *dot = strrchr(bundle, '.');
     return dot ? dot + 1 : bundle;
 }
@@ -134,7 +135,7 @@ static void ui_note(void *a)
     note_t *n = a;
     if (n->category == 1) { /* an incoming call: the title is who is calling */
         b.call_uid = n->uid;
-        phone_call(n->uid, n->title[0] ? n->title : "Звонок", "входящий");
+        phone_call(n->uid, n->title[0] ? n->title : tr(TX_CALL), tr(TX_INCOMING));
         return;
     }
     int h = 0, m = 0;

@@ -97,7 +97,7 @@ object BibReleases {
                 }
             } catch (_: Exception) {
                 main.post {
-                    error = "Не получилось проверить обновления: нужен интернет"
+                    error = tr("Could not check for updates: internet needed", "Uuendusi ei saanud kontrollida: on vaja internetti", "Не получилось проверить обновления: нужен интернет")
                     checking = false
                     changed()
                 }
@@ -127,7 +127,7 @@ object BibReleases {
             }
             main.post {
                 fwLoading = false
-                if (bin == null) error = "Не получилось скачать прошивку: нужен интернет"
+                if (bin == null) error = tr("Could not download the firmware: internet needed", "Püsivara ei saanud alla laadida: on vaja internetti", "Не получилось скачать прошивку: нужен интернет")
                 else {
                     BibUpdate.load(bin)
                     BibUpdate.start()
@@ -143,7 +143,7 @@ object BibReleases {
         val c = ctx.applicationContext
         if (appStage == "loading") return
         if (fwLoading || BibUpdate.busy()) {
-            appNote = "Сначала дождись конца обновления Биба"
+            appNote = tr("Wait for Bib’s update to finish first", "Oota enne, kuni Bibi uuendus lõpeb", "Сначала дождись конца обновления Биба")
             changed()
             return
         }
@@ -151,7 +151,7 @@ object BibReleases {
         prefs.edit().apply { if (thenBib) putLong("bibAfterApp", System.currentTimeMillis()) else remove("bibAfterApp") }.apply()
         forget = { prefs.edit().remove("bibAfterApp").apply() }
         if (!c.packageManager.canRequestPackageInstalls()) {
-            appNote = "Разреши «Бибу» устанавливать приложения, потом вернись и нажми «Обновить» ещё раз"
+            appNote = tr("Allow Bib to install apps, then come back and tap “Update” again", "Luba Bibil äppe paigaldada, siis tule tagasi ja vajuta uuesti „Uuenda“", "Разреши «Бибу» устанавливать приложения, потом вернись и нажми «Обновить» ещё раз")
             changed()
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.packageName)))
             return
@@ -170,7 +170,7 @@ object BibReleases {
                 install(c, apk)
                 main.post { appStage = "installing"; changed() }
             } catch (_: Exception) {
-                main.post { installFailed("Не получилось скачать обновление: проверь интернет и попробуй ещё раз") }
+                main.post { installFailed(tr("Could not download the update: check the internet and try again", "Uuendust ei saanud alla laadida: kontrolli internetti ja proovi uuesti", "Не получилось скачать обновление: проверь интернет и попробуй ещё раз")) }
             }
         }
     }
@@ -233,9 +233,9 @@ class InstallReceiver : BroadcastReceiver() {
                 ctx.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PackageInstaller.STATUS_SUCCESS -> {}
-            PackageInstaller.STATUS_FAILURE_ABORTED -> BibReleases.installFailed("Установка отменена")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> BibReleases.installFailed(tr("Installation cancelled", "Paigaldamine tühistati", "Установка отменена"))
             else -> BibReleases.installFailed(
-                "Android не дал установить. Выключи «Автоблокировку» в настройках безопасности и попробуй ещё раз")
+                tr("Android did not allow the install. Turn off “Auto Blocker” in the security settings and try again", "Android ei lubanud paigaldada. Lülita turvaseadetes „Auto Blocker“ välja ja proovi uuesti", "Android не дал установить. Выключи «Автоблокировку» в настройках безопасности и попробуй ещё раз"))
         }
     }
 }

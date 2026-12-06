@@ -74,19 +74,19 @@ object BibRing {
     private fun show(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Поиск телефона", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("Finding the phone", "Telefoni otsimine", "Поиск телефона"), NotificationManager.IMPORTANCE_HIGH)
                 .apply { setSound(null, null) })
         val open = PendingIntent.getActivity(c, 1, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val found = PendingIntent.getBroadcast(c, 2, Intent(c, StopRingReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(c)
         @Suppress("DEPRECATION")
-        nm.notify(ID, b.setContentTitle("Биб ищет телефон")
-            .setContentText("Нажми «Нашёл», чтобы выключить")
+        nm.notify(ID, b.setContentTitle(tr("Bib is looking for the phone", "Bib otsib telefoni", "Биб ищет телефон"))
+            .setContentText(tr("Tap “Found” to switch it off", "Väljalülitamiseks vajuta „Leidsin“", "Нажми «Нашёл», чтобы выключить"))
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Нашёл", found).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, tr("Found", "Leidsin", "Нашёл"), found).build())
             .build())
     }
 }

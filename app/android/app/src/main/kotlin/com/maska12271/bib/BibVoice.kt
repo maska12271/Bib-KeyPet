@@ -123,7 +123,7 @@ object BibVoice {
         main.post { finish() }
     }
 
-    private val giveUp = Runnable { reply("error", "телефон не смог распознать вовремя") }
+    private val giveUp = Runnable { reply("error", tr("the phone could not make it out in time", "telefon ei jõudnud õigeks ajaks aru saada", "телефон не смог распознать вовремя")) }
 
     private fun finish() {
         recognizer?.destroy()
@@ -133,18 +133,18 @@ object BibVoice {
     }
 
     private fun why(e: Int): String = when (e) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "не расслышал, скажи ещё раз"
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "нет интернета на телефоне"
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> tr("did not catch that, say it again", "ei kuulnud, ütle uuesti", "не расслышал, скажи ещё раз")
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> tr("no internet on the phone", "telefonis pole internetti", "нет интернета на телефоне")
         // the permission was checked before: this is Android refusing an app it has only in the background
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "открой на телефоне приложение «Биб»"
-        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "русский тут не поддерживается"
-        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "русский язык распознавания не скачан"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "распознавание занято, попробуй ещё раз"
-        else -> "ошибка распознавания ($e)"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> tr("open the Bib app on the phone", "ava telefonis äpp „Bib“", "открой на телефоне приложение «Биб»")
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> tr("English is not supported here", "eesti keelt siin ei toetata", "русский тут не поддерживается")
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> tr("English speech recognition is not downloaded", "eesti keele kõnetuvastus pole alla laaditud", "русский язык распознавания не скачан")
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> tr("recognition is busy, try again", "kõnetuvastus on hõivatud, proovi uuesti", "распознавание занято, попробуй ещё раз")
+        else -> tr("recognition error ($e)", "kõnetuvastuse viga ($e)", "ошибка распознавания ($e)")
     }
 
-    private data class Opts(val lang: String? = "ru-RU", val onDevice: Boolean = false, val speed: Int = 2, val segmented: Boolean = true)
-    private val opts = Opts()
+    private data class Opts(val lang: String? = tr("en-US", "et-EE", "ru-RU"), val onDevice: Boolean = false, val speed: Int = 2, val segmented: Boolean = true)
+    private val opts get() = Opts() // the language as it is now
 
     /** On the main thread: the recording to Android's recognizer, as its audio. */
     private fun heard(ctx: Context, pcm: ShortArray) {
@@ -152,14 +152,14 @@ object BibVoice {
         answered = false
         app = ctx
         keepWav(ctx, pcm)
-        if (Build.VERSION.SDK_INT < 33) return reply("error", "нужен Android 13 или новее")
+        if (Build.VERSION.SDK_INT < 33) return reply("error", tr("Android 13 or newer is needed", "on vaja Android 13 või uuemat", "нужен Android 13 или новее"))
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            return reply("error", "разреши приложению «Биб» микрофон")
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) return reply("error", "на телефоне нет распознавания речи")
+            return reply("error", tr("allow the Bib app to use the microphone", "luba äpile „Bib“ mikrofon", "разреши приложению «Биб» микрофон"))
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) return reply("error", tr("the phone has no speech recognition", "telefonis pole kõnetuvastust", "на телефоне нет распознавания речи"))
         val r = try {
             if (opts.onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) else SpeechRecognizer.createSpeechRecognizer(ctx)
         } catch (e: Exception) { Log.w(TAG, "no recognizer: $e"); null }
-            ?: return reply("error", "на телефоне нет распознавания речи")
+            ?: return reply("error", tr("the phone has no speech recognition", "telefonis pole kõnetuvastust", "на телефоне нет распознавания речи"))
         recognizer = r
         val p = ParcelFileDescriptor.createPipe()
         pipe = p

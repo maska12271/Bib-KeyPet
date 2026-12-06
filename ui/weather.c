@@ -107,12 +107,7 @@ static int sky_of(int code)
     return SKY_RAIN;
 }
 
-static const char *sky_word(int sky)
-{
-    static const char *const w[] = {"ясно", "переменная облачность", "облачно", "туман", "морось", "дождь", "ливень",
-                                    "ледяной дождь", "снег", "сильный снег", "гроза"};
-    return w[sky];
-}
+static const char *sky_word(int sky) { return tr((tx_t)(TX_SKY_CLEAR + sky)); } /* the rows are in SKY_* order */
 
 static lv_draw_buf_t *mask(int g, int size) /* each glyph once at each size */
 {
@@ -202,7 +197,7 @@ static void fetched_line(char *t, size_t n)
 {
     long long s = wx.at % 86400;
     int d = days_old();
-    snprintf(t, n, "%s%02d:%02d", d == 1 ? "вчера в " : "давно, в ", (int)(s / 3600), (int)(s / 60 % 60));
+    snprintf(t, n, tr(d == 1 ? TX_YESTERDAY_AT : TX_LONG_AGO_AT), (int)(s / 3600), (int)(s / 60 % 60));
 }
 
 /* the first of the kept hours still to come: they start at the hour after the fetch */
@@ -238,13 +233,13 @@ static void list_draw(lv_event_t *e)
     lv_obj_get_coords(lv_event_get_target(e), &c);
     char t[16];
     if (c.y1 + HEAD_H > 0)
-        text_draw(layer, th->small, th->dim, th_label("по часам"), c.x1, c.y1 + HEAD_H - lv_font_get_line_height(th->small), c.x2,
+        text_draw(layer, th->small, th->dim, th_label(tr(TX_HOURLY)), c.x1, c.y1 + HEAD_H - lv_font_get_line_height(th->small), c.x2,
                   LV_TEXT_ALIGN_CENTER);
     int y = c.y1 + HEAD_H;
     for (int i = hours_from(); i < wx.hours; i++) {
         if (past_midnight(i)) {
             if (y + DAY_H > 0 && y < SCR)
-                text_draw(layer, th->small, th->accent, th_label("завтра"), c.x1, y + (DAY_H - lv_font_get_line_height(th->small)) / 2, c.x2,
+                text_draw(layer, th->small, th->accent, th_label(tr(TX_TOMORROW)), c.x1, y + (DAY_H - lv_font_get_line_height(th->small)) / 2, c.x2,
                           LV_TEXT_ALIGN_CENTER);
             y += DAY_H;
         }
@@ -351,8 +346,7 @@ static void paint(void)
         if (phone_missing(app.body, NEED_BT, ICON_WEATHER, "weather")) return; /* no forecast comes then */
         sky_draw(app.body, 2, SCR / 2, 150, 110);
         lv_obj_t *l = th_text_at(app.body, th->small, th->dim, /* not text_at(): its capitals stop at 92 bytes */
-                              wx.have ? "прогноз устарел\nоткрой приложение «Биб»\nили панель брелока"
-                                      : "нет прогноза\nвыбери город в приложении\n«Биб» или в панели", -1, 244);
+                              tr(wx.have ? TX_STALE : TX_NO_FORECAST), -1, 244);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         return;
     }
@@ -366,17 +360,18 @@ static void paint(void)
     lv_label_set_long_mode(city, LV_LABEL_LONG_DOT);
     sky_draw(app.body, code, SCR / 2, 100, 76);
     big_temp(fresh ? wx.now_t : today->max, 162);
-    snprintf(t, sizeof t, "%s%s", fresh ? "" : "днём, ", sky_word(sky));
+    snprintf(t, sizeof t, fresh ? "%s" : tr(TX_BY_DAY), sky_word(sky));
     text_at(th->small, 0xD0D8E8, t, 278);
     /* in three hours, today, tomorrow: as the app's card has them */
     int x = (SCR - 3 * CELL_W - 2 * 8) / 2, later = hours_from() + 2;
-    char when[16] = "позже";
+    char when[24];
+    snprintf(when, sizeof when, "%s", tr(TX_LATER));
     if (later < wx.hours) deg(t, sizeof t, wx.hour[later].t), snprintf(when, sizeof when, "%02d:00", wx.hour[later].h);
     else snprintf(t, sizeof t, "--");
     cell(x, 312, when, t);
-    span(t, sizeof t, today), cell(x + CELL_W + 8, 312, "сегодня", t);
-    if (app.days == 0) span(t, sizeof t, &wx.day[1]), cell(x + 2 * (CELL_W + 8), 312, "завтра", t);
-    else snprintf(t, sizeof t, "%d%%", today->rain), cell(x + 2 * (CELL_W + 8), 312, "осадки", t); /* yesterday's tomorrow: no day after */
+    span(t, sizeof t, today), cell(x + CELL_W + 8, 312, tr(TX_TODAY), t);
+    if (app.days == 0) span(t, sizeof t, &wx.day[1]), cell(x + 2 * (CELL_W + 8), 312, tr(TX_TOMORROW), t);
+    else snprintf(t, sizeof t, "%d%%", today->rain), cell(x + 2 * (CELL_W + 8), 312, tr(TX_PRECIP), t); /* yesterday's tomorrow: no day after */
     bool sun = app.days == 0 && wx.rise >= 0; /* yesterday's times are no good for today */
     if (sun) { /* a sun and its rise, a moon and the sunset: words would not fit the round glass down here */
         lv_obj_t *row = th_box(app.body, 0, 384, SCR, 30, 0, 0);
