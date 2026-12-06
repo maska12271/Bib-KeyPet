@@ -203,6 +203,8 @@ bottom 5 min more ×3; maze; sums); louder each minute, gives up after its limit
 rings only by a real clock (`alarm_clock()`: none after a power loss until the phone sets it; the zone is NVS `tz`).
 bibsim `!<hhmm>,<how>[,<level>,<limit>,<days>,<name>]` (`!+…` adds one; Windows turns a Cyrillic name into «?»), `!n<how>…` rings now, status `alarm=… alarms=<on>/<all>`
 (`alarm=edit`: the editor is open).
+The next one shows at the settings panel's foot instead of the version (`alarm_next()`, a tap opens them; bibsim `pfoot=`);
+a timer at work shows at the foot of Bib's face, a ring and the time left (apps.c `tf`, bibsim `tfoot=`).
 
 **Weather** (`ui/weather.c`): a line per town from the phone (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,

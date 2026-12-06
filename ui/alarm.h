@@ -44,6 +44,7 @@ bool alarm_button(int id); /* true: the alarm took the press */
 void alarm_button_up(int id);
 void alarm_imu(float ax, float ay, float dt);
 void alarm_counts(int *on, int *all);
+int64_t alarm_next(void); /* local seconds of the next ring (a snoozed one's included); -1: none, or no real clock */
 const char *alarm_report(void); /* "idle", "snooze", "ring:<how>:<s>[:<slot>:<got>/<need>]", "done:<s>", "gave_up", "stopped" */
 
 /* ---------- the app ---------- */

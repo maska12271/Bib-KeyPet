@@ -259,6 +259,56 @@ static void timer_ui(lv_timer_t *t)
     lv_obj_set_state(tm_.arc, LV_STATE_DISABLED, !fresh); /* the knob only sets a fresh timer */
 }
 
+/* A timer at work (running, or paused part way) shows at the foot of Bib's face: a ring that empties, and the time left.
+   Made once on his screen; orange while it runs, grey while paused; gone when it rings or is reset. */
+static struct { lv_obj_t *box, *ring, *text; bool ran; } tf;
+
+static void timer_foot_create(lv_obj_t *scr)
+{
+    tf.box = lv_obj_create(scr);
+    lv_obj_remove_style_all(tf.box);
+    lv_obj_set_size(tf.box, 96, 24);
+    lv_obj_align(tf.box, LV_ALIGN_BOTTOM_MID, 0, -46);
+    lv_obj_remove_flag(tf.box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
+    tf.ring = lv_arc_create(tf.box);
+    lv_obj_set_size(tf.ring, 16, 16);
+    lv_obj_set_pos(tf.ring, 0, 4);
+    lv_arc_set_range(tf.ring, 0, 100);
+    lv_arc_set_bg_angles(tf.ring, 0, 360);
+    lv_arc_set_rotation(tf.ring, 270);
+    lv_obj_set_style_pad_all(tf.ring, 0, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(tf.ring, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(tf.ring, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(tf.ring, lv_color_hex(th->faint), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(tf.ring, lv_color_hex(th->accent), LV_PART_INDICATOR);
+    lv_obj_set_style_opa(tf.ring, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_remove_flag(tf.ring, LV_OBJ_FLAG_CLICKABLE);
+    tf.ran = true;
+    tf.text = th_text(tf.box, th->tiny, th->dim, "");
+    lv_obj_set_pos(tf.text, 26, 0);
+}
+
+static void timer_foot(void)
+{
+    uint32_t total = (uint32_t)tm_.minutes * 60000, left = timer_left();
+    bool show = tm_.running || (left && left < total), hidden = lv_obj_has_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
+    if (!show) {
+        if (!hidden) lv_obj_add_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char s[16];
+    lv_snprintf(s, sizeof s, "%02u:%02u", (unsigned)(left / 60000), (unsigned)((left / 1000) % 60)); /* as the timer shows it */
+    th_set_text(tf.text, s);
+    int v = total ? (int)((uint64_t)left * 100 / total) : 0;
+    if (lv_arc_get_value(tf.ring) != v) lv_arc_set_value(tf.ring, v);
+    if (tf.ran != tm_.running)
+        tf.ran = tm_.running, lv_obj_set_style_arc_color(tf.ring, lv_color_hex(tm_.running ? th->accent : th->dim), LV_PART_INDICATOR);
+    if (hidden) lv_obj_remove_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
+}
+
+const char *apps_timer_foot(void) { return tf.box && !lv_obj_has_flag(tf.box, LV_OBJ_FLAG_HIDDEN) ? lv_label_get_text(tf.text) : ""; }
+
 static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app is closed */
 {
     (void)t;
@@ -269,6 +319,7 @@ static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app i
         bib_react(BIB_SURPRISED, 4, "time's up");
         voice_say(VOICE_ALARM); /* an alarm, not his chatter: rings with his voice off too (night and volume 0 still hush it) */
     }
+    timer_foot();
 }
 
 static void timer_set(lv_event_t *e)
@@ -1006,7 +1057,8 @@ static struct {
     lv_obj_t *cut[2], *icon[2], *pct[2], *tile[QS_TILES], *ink[QS_TILES], *clock;
     lv_obj_t *scr, *foot; /* foot: the version, or for a moment what the last touch changed */
     lv_timer_t *timer;
-    uint32_t said_at; /* 0: the foot shows the version */
+    uint32_t said_at; /* 0: the foot shows the next alarm, or the version */
+    int64_t foot_alarm; /* the alarm the foot shows (local s), -1: none */
     float from;
     int y0, dnd_was; /* dnd_was: the privacy to go back to, + 1 (0: none yet) */
 } qs;
@@ -1145,13 +1197,28 @@ static void qs_tile_show(int t)
     else lv_obj_set_style_image_recolor(qs.ink[t], lv_color_hex(ink), 0);
 }
 
-static void qs_foot(const char *said) /* NULL: the version */
+static void qs_foot(const char *said) /* NULL: the next alarm (an orange bell, the day and the time), else the version */
 {
-    char t[64] = "";
+    static const char *const wd[7] = {"пн", "вт", "ср", "чт", "пт", "сб", "вс"};
+    char t[96] = "", w[24];
     qs.said_at = said ? lv_tick_get() | 1 : 0;
+    qs.foot_alarm = said ? -1 : alarm_next();
     if (said) snprintf(t, sizeof t, "%s", th_label(said));
-    else if (*app_version) snprintf(t, sizeof t, "%s %s", th_label("версия"), app_version);
-    lv_label_set_text(qs.foot, t);
+    else if (qs.foot_alarm >= 0) {
+        int64_t at = qs.foot_alarm, days = at / 86400 - shell_local_time() / 86400;
+        snprintf(w, sizeof w, "%s %02d:%02d", days == 0 ? "сегодня" : days == 1 ? "завтра" : wd[(at / 86400 + 3) % 7],
+                 (int)(at / 3600 % 24), (int)(at / 60 % 60));
+        snprintf(t, sizeof t, "#%06x " LV_SYMBOL_BELL "# %s", (unsigned)th->accent, th_label(w));
+    } else if (*app_version) snprintf(t, sizeof t, "%s %s", th_label("версия"), app_version);
+    th_set_text(qs.foot, t);
+}
+
+const char *apps_panel_foot(void) { return !qs.scr ? "-" : qs.said_at ? "said" : qs.foot_alarm >= 0 ? "alarm" : "version"; }
+
+static void qs_foot_tap(lv_event_t *e) /* the next alarm: its page */
+{
+    (void)e;
+    if (qs.foot_alarm >= 0) shell_open("alarm");
 }
 
 static void qs_say(int t) /* what a button now does, in words: the symbols alone do not say */
@@ -1205,7 +1272,7 @@ static void qs_clock(lv_timer_t *t)
     (void)t;
     struct tm tm = local_now();
     lv_label_set_text_fmt(qs.clock, "%02d:%02d", tm.tm_hour, tm.tm_min);
-    if (qs.said_at && lv_tick_elaps(qs.said_at) >= 2000) qs_foot(NULL);
+    if (qs.foot && (!qs.said_at || lv_tick_elaps(qs.said_at) >= 2000)) qs_foot(NULL); /* the alarm may have changed, or the day */
 }
 
 static bool qs_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing to pick; bottom: back up */
@@ -1220,7 +1287,7 @@ static void qs_night_shown(void) /* the night changed while the panel is open: i
 static void qs_open(lv_obj_t *scr)
 {
     uint32_t well = th->panel;
-    qs.scr = scr, qs.said_at = 0;
+    qs.scr = scr, qs.said_at = 0, qs.foot = NULL; /* made last: the clock's first tick comes before it */
     qs.clock = th_text(scr, th->body, th->text, "");
     lv_obj_align(qs.clock, LV_ALIGN_TOP_MID, 0, 36);
     qs.timer = lv_timer_create(qs_clock, 1000, NULL);
@@ -1258,6 +1325,10 @@ static void qs_open(lv_obj_t *scr)
     }
     qs.foot = th_text(scr, th->tiny, th->dim, ""); /* small, at the foot */
     lv_obj_align(qs.foot, LV_ALIGN_TOP_MID, 0, QS_TILE_Y + QS_ROW + QS_TILE + 10);
+    lv_label_set_recolor(qs.foot, true);
+    lv_obj_add_flag(qs.foot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_ext_click_area(qs.foot, 14);
+    lv_obj_add_event_cb(qs.foot, qs_foot_tap, LV_EVENT_CLICKED, NULL);
     qs_foot(NULL);
 }
 
@@ -2823,6 +2894,7 @@ const int app_count = app_total - 17; /* not in the menu: the games (11), settin
 
 void apps_init(void)
 {
+    timer_foot_create(lv_screen_active()); /* called by shell_create while Bib's screen is the active one */
     lv_timer_create(timer_watch, 250, NULL);
     lv_timer_create(night_check, 1000, NULL); /* the night begins and ends by the clock */
     alarm_init();

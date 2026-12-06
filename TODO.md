@@ -211,7 +211,8 @@ Boba and Biba
     after a power loss nothing rings until the phone sets the time (`alarm_clock()`). `ui/alarm.c`, the wire as
     `alarm begin|add|end|list|test|now` (`add` in place of `set <id>`: the set is sent whole, in order), `@M` lines back.
     The emergency stop is the bottom button held 10 s (the top one is the PMU's and tells no release). Still open from
-    this entry: `overslept` in the mood tree, the next alarm on the settings panel, `@C`, the yawn
+    this entry: `overslept` in the mood tree, `@C`, the yawn (the next alarm at the settings panel's foot is done, firmware 1.23.0,
+    with a running timer's ring and time at the foot of Bib's face)
   - Changed after the first try on Boba (2026-12-06, firmware 1.22.0, app 1.18.0): the tunes are now «Биб» plus five real
     alarm sounds (struck resonators and beeps in `voice.c`, no samples); Bib's list shows the week's days (lit ones) and a
     small icon of the way, a tap on a row edits, a tap on its switch toggles; the name is in the editor and beside the clock

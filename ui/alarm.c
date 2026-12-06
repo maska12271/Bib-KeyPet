@@ -494,18 +494,33 @@ static void days_text(const alarm_t *a, char *s, size_t n)
         k += snprintf(s + k, n - k, "%s#%06x %s#", i ? " " : "", (unsigned)(a->days >> i & 1 ? th->accent : th->dim), d[i]);
 }
 
+static int64_t next_on(int64_t now) /* the first of the switched-on ones after now, -1: none */
+{
+    int64_t best = -1;
+    for (int i = 0; i < al_n; i++) {
+        int64_t t = al[i].on ? due_at(&al[i], now, 1) : -1;
+        if (t > 0 && (best < 0 || t < best)) best = t;
+    }
+    return best;
+}
+
+int64_t alarm_next(void)
+{
+    int64_t now = shell_local_time();
+    if (now < KNOWN || !clock_real) return -1;
+    int64_t t = next_on(now);
+    return r.state == R_SNOOZE && (t < 0 || r.snooze_at < t) ? r.snooze_at : t;
+}
+
 static void next_text(char *s, size_t n)
 {
-    int64_t now = shell_local_time(), best = -1;
+    int64_t now = shell_local_time(), best;
     if (r.state == R_SNOOZE) {
         snprintf(s, n, "отложен до %02d:%02d", (int)(r.snooze_at / 3600 % 24), (int)(r.snooze_at / 60 % 60));
         return;
     }
     if (now < KNOWN || !clock_real) { snprintf(s, n, "нет времени: подключи телефон"); return; }
-    for (int i = 0; i < al_n; i++) {
-        int64_t t = al[i].on ? due_at(&al[i], now, 1) : -1;
-        if (t > 0 && (best < 0 || t < best)) best = t;
-    }
+    best = next_on(now);
     if (best < 0) { snprintf(s, n, al_n ? "все выключены" : "пока ни одного"); return; }
     int m = (int)((best - now + 59) / 60);
     if (m >= 60) snprintf(s, n, "через %d ч %d мин", m / 60, m % 60);

@@ -61,6 +61,8 @@ void apps_dice_roll(int sides);           /* open the dice and throw this one (d
 const char *apps_dice_tally(void);        /* this die's throws and their sum: "3:27" */
 const char *apps_dice_timing(void);    /* the last roll: frames and the time spent drawing the dice (debug: dicet) */
 const char *apps_dice_report(void);
+const char *apps_timer_foot(void);  /* the time left shown at the foot of Bib's face, "" when no timer is at work */
+const char *apps_panel_foot(void);  /* the settings panel's foot: "alarm" (the next one), "version", "said", "-" closed */
 const char *apps_reaction_report(void); /* the last try: "243" (ms), "early"; "" none yet */    /* the last roll, e.g. "2d6:3+5=8", "d20adv:7,15=15"; "" while rolling or before */
 void shell_home(void);                 /* back to Bib */
 void shell_back(void);                 /* out of the open app, the way the bottom button would */
