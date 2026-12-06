@@ -1,7 +1,13 @@
 {
  "firmware": {
-  "version": "1.23.0",
+  "version": "1.24.0",
   "notes": [
+   {
+    "version": "1.24.0",
+    "new": [
+     "Обновление по Bluetooth быстрее: прошивка передаётся сжатой, примерно на 40% меньше, и распаковывается на Бибе. Действует со следующего обновления после этого"
+    ]
+   },
    {
     "version": "1.23.0",
     "new": [
@@ -222,10 +228,16 @@
   ]
  },
  "app": {
-  "version": "1.18.0",
-  "code": 22,
-  "sha256": "374712dd556d8ce0d29ab6caadcc0f666f6a1e467cf957f74b5b64aef0f7b838",
+  "version": "1.18.1",
+  "code": 23,
+  "sha256": "5091b1d22b92bf45a4870faac28098027f396becef80f090531e099cb5d11072",
   "notes": [
+   {
+    "version": "1.18.1",
+    "new": [
+     "Обновление Биба по Bluetooth быстрее: прошивка передаётся сжатой (с прошивки 1.24.0)"
+    ]
+   },
    {
     "version": "1.18.0",
     "new": [
@@ -368,6 +380,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.18.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.18.1/bib.apk"
  }
 }
