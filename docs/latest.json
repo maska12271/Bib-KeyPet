@@ -1,7 +1,19 @@
 {
  "firmware": {
-  "version": "1.29.0",
+  "version": "1.30.0",
   "notes": [
+   {
+    "version": "1.30.0",
+    "new": [
+     "В кармане Биб больше не светит почём зря: поворот будит его, только если до этого он три секунды лежал спокойно, а от одной тряски экран горит не дольше минуты"
+    ],
+    "en": [
+     "In a pocket Bib no longer stays lit for nothing: a turn wakes him only if he was still for three seconds first, and shaking alone keeps the screen on for a minute at most"
+    ],
+    "et": [
+     "Taskus ei põle Bibi ekraan enam asjata: pööramine äratab ta ainult siis, kui ta enne kolm sekundit paigal püsis, ja ainult raputamisest põleb ekraan kuni minuti"
+    ]
+   },
    {
     "version": "1.29.0",
     "new": [
@@ -315,10 +327,25 @@
   ]
  },
  "app": {
-  "version": "1.22.0",
-  "code": 27,
-  "sha256": "f8f9ef8245a713518f781c700563dcaeb2ce78df8f4458f226ea141ad6fd0666",
+  "version": "1.23.0",
+  "code": 28,
+  "sha256": "c56bb62a51d0e6f658d4c3f0f648c543675d2e876d84af7314acba656edeaa46",
   "notes": [
+   {
+    "version": "1.23.0",
+    "new": [
+     "Города в погоде теперь перетаскиваются: потяни за три полоски слева. Первый в списке — главный",
+     "Исправлен значок обновления погоды"
+    ],
+    "en": [
+     "Towns in Weather can now be dragged: pull the three lines on the left. The first one is the main one",
+     "The weather refresh icon is fixed"
+    ],
+    "et": [
+     "Ilma linnu saab nüüd lohistada: tõmba vasakul olevast kolmest joonest. Esimene on põhilinn",
+     "Ilma värskendamise ikoon on parandatud"
+    ]
+   },
    {
     "version": "1.22.0",
     "new": [
@@ -536,6 +563,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.22.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.23.0/bib.apk"
  }
 }
