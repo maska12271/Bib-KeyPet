@@ -42,13 +42,13 @@ pet_tune_t pet_tune = {
     .waking_min = 15, .walk_now = 20,
     .away_h = 4, .sulk_love = 0.35f,
     .after_win = 180, .after_lose = 120, .after_record = 120, .after_fright = 30, .after_flood = 60, .after_sulk = 180,
-    .after_missed = 60, .after_fed_up = 60, .after_gag = 60,
-    .daydream_s = 12, .hic_per_h = 0.3f,
+    .after_missed = 60, .after_fed_up = 60, .after_gag = 60, .after_overslept = 600,
+    .daydream_s = 12, .wish_chance = 0.4f, .hic_per_h = 0.3f,
     .loud_db = 75, .loud_jump = 20, .shock_db = 88,
     .flood_n = 3, .flood_s = 10,
     .furious = 5, .rage = 8, .swear = 11,
     .meet_like = 50, .meet_shy = 0.3f, .meet_wary = 0.5f, .meet_rude = 2,
-    .full_line = 0.85f, .feed_again = 0.7f, .feed_snap = 0.3f, .feed_grab = 0.1f, .hand_now = 0.3f, .hand_never = 0.25f, .play_tired = 0.15f, .play_bored = 0.3f, .play_again = 0.35f, .fun_full = 0.95f,
+    .full_line = 0.85f, .feed_again = 0.7f, .feed_snap = 0.3f, .feed_grab = 0.1f, .hand_now = 0.3f, .hand_never = 0.25f, .play_tired = 0.15f, .play_bored = 0.3f, .play_again = 0.35f, .fun_full = 0.95f, .play_mood = -0.35f,
     .rewake_min = 5,
     .near_room = -80, .near_close = -60, .near_touch = -40, .near_gone_s = 60, .near_apart_h = 8,
     .after_friend = 120, .after_parted = 90, .after_feeling = 60,
@@ -61,10 +61,10 @@ const pet_knob_t pet_knobs[] = {
     K(bat_low, 0, 50), K(bat_tired, 0, 30), K(bat_empty, 0, 15),
     K(waking_min, 0, 60), K(walk_now, 3, 60), K(away_h, 0.5f, 12), K(sulk_love, 0, 1),
     K(after_win, 0, 900), K(after_lose, 0, 900), K(after_record, 0, 900), K(after_fright, 0, 300), K(after_flood, 0, 300),
-    K(after_sulk, 0, 900), K(after_missed, 0, 300), K(after_fed_up, 0, 300), K(after_gag, 0, 300), K(daydream_s, 3, 120), K(hic_per_h, 0, 60),
+    K(after_sulk, 0, 900), K(after_missed, 0, 300), K(after_fed_up, 0, 300), K(after_gag, 0, 300), K(after_overslept, 0, 3600), K(daydream_s, 3, 120), K(wish_chance, 0, 1), K(hic_per_h, 0, 60),
     K(loud_db, 50, 110), K(loud_jump, 5, 50), K(shock_db, 60, 120), K(flood_n, 2, 8), K(flood_s, 5, 120),
     K(furious, 2, 20), K(rage, 3, 25), K(swear, 4, 30), K(meet_like, -50, 150), K(meet_shy, 0, 1), K(meet_wary, 0, 1), K(meet_rude, 0, 6),
-    K(full_line, 0.5f, 1), K(feed_again, 0.1f, 0.9f), K(feed_snap, 0, 1), K(feed_grab, 0, 1), K(hand_now, 0, 1), K(hand_never, 0, 1), K(play_tired, 0, 1), K(play_bored, 0, 1), K(play_again, 0, 1), K(fun_full, 0, 1), K(rewake_min, 0, 30),
+    K(full_line, 0.5f, 1), K(feed_again, 0.1f, 0.9f), K(feed_snap, 0, 1), K(feed_grab, 0, 1), K(hand_now, 0, 1), K(hand_never, 0, 1), K(play_tired, 0, 1), K(play_bored, 0, 1), K(play_again, 0, 1), K(fun_full, 0, 1), K(play_mood, -1, 1), K(rewake_min, 0, 30),
     K(near_room, -100, -30), K(near_close, -90, -20), K(near_touch, -80, -10), K(near_gone_s, 10, 600), K(near_apart_h, 0.5f, 48),
     K(after_friend, 0, 900), K(after_parted, 0, 900), K(after_feeling, 0, 900),
 };
@@ -220,6 +220,9 @@ int pet_event(pet_t *p, int ev)
     case PET_GAG: /* shaken till he gagged: the fun goes out of him, and he stays green a while */
         p->fun = clamp01(p->fun - 0.15f), p->love = clamp01(p->love - 0.05f), p->annoy += 1;
         return after(p, BIB_NAUSEOUS, k->after_gag, PET_AFTER_GAG);
+    case PET_OVERSLEPT: /* dragged out of sleep: the morning goes on half awake, a little cross */
+        p->asleep = false, p->annoy += 0.5f;
+        return after(p, BIB_GROGGY, k->after_overslept, PET_AFTER_OVERSLEPT);
     case PET_FED_UP: {
         int m = p->annoy < k->furious ? BIB_ANGRY : p->annoy < k->rage ? BIB_FURIOUS : p->annoy < k->swear ? BIB_RAGE : BIB_SWEARING;
         after(p, BIB_ANNOYED, k->after_fed_up, PET_AFTER_FED_UP); /* it takes a minute to calm down */

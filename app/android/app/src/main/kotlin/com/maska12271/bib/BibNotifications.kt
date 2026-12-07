@@ -1,11 +1,13 @@
 package com.maska12271.bib
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.io.ByteArrayOutputStream
@@ -17,13 +19,24 @@ import java.util.Locale
  * The phone's notifications to Bib: Android has nothing like the iPhone's ANCS for accessories, so the app reads
  * them (with the owner's leave: Settings -> notification access) and sends each as a "note" line. Gone here, gone on
  * Bib; marked read on Bib ("@A note_dismiss"), cleared here. Ongoing ones (music, downloads, navigation) and group
- * summaries are left out. Bib's own privacy setting still decides what its screen shows.
+ * summaries are left out. Bib's own privacy setting still decides what its screen shows. "when" 1: only while the phone
+ * is put away (locked, or its screen off), so what you are reading on the phone does not buzz on Bib too.
  */
 class BibNotifications : NotificationListenerService() {
     companion object {
         private var instance: BibNotifications? = null
 
         fun forwarding(svc: NotificationListenerService) = BibLink.prefs(svc).getBoolean("forward", true)
+
+        /** 0 always, 1 only while the phone is put away */
+        fun whenSent(ctx: Context) = BibLink.prefs(ctx).getInt("when", 0)
+
+        /** Locked (a notification may light the lock screen: still locked), or the screen off with no lock at all. */
+        private fun putAway(ctx: Context): Boolean {
+            val lock = ctx.getSystemService(KeyguardManager::class.java)
+            val power = ctx.getSystemService(PowerManager::class.java)
+            return lock?.isKeyguardLocked == true || power?.isInteractive == false
+        }
 
         /** Everything already in the shade, quietly (no banner): when the link comes up. */
         fun sendAll() {
@@ -164,6 +177,7 @@ class BibNotifications : NotificationListenerService() {
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0 || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         saw(this, sbn.packageName)
         if (sbn.packageName in muted(this)) return
+        if (!quiet && whenSent(this) == 1 && !putAway(this)) return // in your hand: you see it there
         if (BibLink.privacy == 2) return // off on Bib: their words do not leave the phone
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()

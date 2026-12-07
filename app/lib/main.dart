@@ -1156,6 +1156,14 @@ class _HomePageState extends State<HomePage> {
             trailing: Ico('next', size: 20, color: P.faint),
             onTap: () => _push(_AppsPage(call: _call)),
           ),
+          if (st['forward'] != false)
+            _choice(tr('When', 'Millal', 'Когда'), (st['when'] as num?)?.toInt() ?? 0, {
+              0: tr('Always', 'Alati', 'Всегда'),
+              1: tr('Only when the phone is locked', 'Ainult kui telefon on lukus', 'Только когда телефон заблокирован'),
+            }, (v) async {
+              final s = await _call('notifyWhen', {'v': v});
+              if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+            }),
         ]),
         ValueListenableBuilder<Map<String, dynamic>?>(
           valueListenable: bib,

@@ -18,5 +18,6 @@ enum {
     BIB_YES, BIB_NO,
     BIB_REFUSE, /* full: turns his face away from the food */
     BIB_HUNGRY, /* wants food: big pleading eyes up, drooling (before he gets hangry) */
+    BIB_GROGGY, /* overslept: lids heavy and uneven, slow, cross with the morning */
     BIB_MOOD_COUNT
 };

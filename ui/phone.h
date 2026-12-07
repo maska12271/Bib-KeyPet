@@ -98,6 +98,7 @@ enum { BT_FORGET_ALL, BT_ON, BT_OFF };
 void phone_on_bt(void (*query)(phone_bt_t *out), void (*act)(int what));
 void phone_set_bt(bool on); /* the host is told through act(); keeping it is the caller's (apps_save) */
 bool phone_bt_on(void);
+const char *phone_bt_name(void); /* what Bib is listed as, "" when nobody can say */
 void phone_bt_open(lv_obj_t *scr);
 void phone_bt_close(void);
 

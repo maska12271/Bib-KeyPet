@@ -18,6 +18,8 @@
                                 (the dot, the highest bubble), Gf flicks the ball at his face; status play=<mode>:<catches>:<ok|no>:
                                 <his own bumps and pops>
                  h / g          hiccups now / a daydream now (as if left alone for daydream_s); status dream=0|1 hic=0|1
+                                wish=<none|food|toy> (the daydream's cloud)
+                 ^<need>,<v>    set a need: 0 food, 1 energy, 2 fun, 3 love, 4 walk (0..1)
                  o<app>         open an app (clock, care, timer, torch, ball, notify, music, camera)
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
@@ -203,6 +205,12 @@ static void run_event(const char *ev)
     }
     else if (ev[0] == 'h') bib_hiccups();  /* hiccups now */
     else if (ev[0] == 'g') bib_daydream(); /* as if nothing had happened for a while */
+    else if (ev[0] == '^') { /* ^<need>,<v>: set a need (0 food, 1 energy, 2 fun, 3 love, 4 walk) */
+        pet_t *p = bib_pet();
+        float *v[5] = {&p->food, &p->energy, &p->fun, &p->love, &p->walk};
+        int i = atoi(ev + 1);
+        if (i >= 0 && i < 5 && strchr(ev, ',')) *v[i] = strtof(strchr(ev, ',') + 1, NULL);
+    }
     else if (ev[0] == 'G' && ev[1] == 'g') bib_play_start(); /* «Играть» */
     else if (ev[0] == 'G' && ev[1] && strchr("ctf", ev[1])) { /* a finger on a toy: Gc<i> taps toy i on the picker, Gt taps the
                                                                  toy in play, Gf flicks the ball at his face */
@@ -278,6 +286,8 @@ static int sim_bright = 80, sim_saves; /* the panel's brightness, and how often 
 static int sim_brightness(void) { return sim_bright; }
 static void sim_set_brightness(int pct) { sim_bright = pct; }
 static void sim_save(void) { sim_saves++; }
+static int sim_restarts;
+static void sim_restart(void) { sim_restarts++; }
 static int sim_force = -1; /* the torch's full, the night's dim */
 static void sim_bright_force(int pct) { sim_force = pct; }
 
@@ -319,6 +329,7 @@ int main(int argc, char **argv)
     shell_create();
     apps_settings_host(sim_brightness, sim_set_brightness, sim_save, sim_bright_force);
     apps_version("1.4.0");
+    apps_on_restart(sim_restart);
     fake_phone_init();
     fake_voice_init();
     shell_battery(82, false); /* a pretend battery */
@@ -399,10 +410,10 @@ int main(int argc, char **argv)
     int base = pet_mood_why(bib_pet(), 0, &why);
     int al_on, al_all;
     alarm_counts(&al_on, &al_all);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts);
     return pclose(ff) ? 1 : 0;
 }

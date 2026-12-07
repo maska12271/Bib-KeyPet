@@ -1294,6 +1294,13 @@ static bool bt_off;
 
 void phone_on_bt(void (*query)(phone_bt_t *), void (*act)(int)) { bt.query = query, bt.act = act; }
 bool phone_bt_on(void) { return !bt_off; }
+const char *phone_bt_name(void)
+{
+    static phone_bt_t s;
+    s.name[0] = 0;
+    if (bt.query) bt.query(&s);
+    return s.name;
+}
 void phone_set_bt(bool on)
 {
     if (on == !bt_off) return;

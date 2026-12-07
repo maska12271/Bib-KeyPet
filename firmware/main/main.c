@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -101,6 +102,9 @@ void settings_save(void)
     nvs_commit(h);
     nvs_close(h);
 }
+
+static void pet_save(void);
+static void settings_restart(void) { pet_save(); esp_restart(); } /* «About»: the rest is kept as it changes */
 
 static void settings_load(void)
 {
@@ -1086,6 +1090,7 @@ void app_main(void)
     weather_load();
     apps_settings_host(settings_brightness, settings_bright, settings_save, settings_bright_force); /* the settings panel changes them too */
     apps_version(esp_app_get_description()->version);
+    apps_on_restart(settings_restart);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);

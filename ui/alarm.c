@@ -21,6 +21,7 @@
 #define RAMP_S 30.0f
 #define STOP_HOLD_MS 10000 /* the bottom button held this long stops any alarm */
 #define SHOW_MS 4000       /* "good morning" or "gave up", then gone */
+#define OVERSLEPT_S 120.0f /* switched off this long after its first ring (or snoozed): Bib is groggy */
 #define IDLE_MS 1000
 #define RING_MS 30
 #define MZ_SIDE 308
@@ -46,7 +47,7 @@ static struct {
     int64_t checked; /* local seconds: alarms due up to here have been looked at */
     int state, id;   /* R_*; the ringing one's place (-1: a try) */
     alarm_t a;       /* what rings (or sleeps on) */
-    uint32_t start, hold, shown; /* lv ticks: it began, the bottom key went down, the message went up */
+    uint32_t start, first, hold, shown; /* lv ticks: it began (first: before any snooze), the bottom key went down, the message went up */
     bool holding, testing;
     int64_t snooze_at;
     int snoozes, act, pick;
@@ -135,7 +136,8 @@ static void close_overlay(void)
     r.shown = 0;
     lv_timer_set_period(r.timer, IDLE_MS);
     shell_alarm(false);
-    if (r.state == R_DONE) bib_react(BIB_HAPPY, 3, "good morning");
+    if (r.state == R_DONE && !r.testing && (r.snoozes || lv_tick_elaps(r.first) > OVERSLEPT_S * 1000 + SHOW_MS)) bib_overslept();
+    else if (r.state == R_DONE) bib_react(BIB_HAPPY, 3, "good morning");
     else if (r.state == R_GAVE_UP) bib_react(BIB_HURT, 6, "alarm gave up");
     else if (r.state == R_STOPPED) bib_react(BIB_SKEPTICAL, 3, "alarm stopped");
     else if (r.state == R_SNOOZE) bib_react(BIB_SLEEPY, 3, "snooze");
@@ -287,7 +289,7 @@ static void ring(int id, const alarm_t *a, bool again)
     close_overlay(); /* a message still up */
     r.a = *a, r.id = id, r.state = R_RING, r.start = lv_tick_get(), r.holding = false, r.testing = false;
     r.snooze_at = 0, r.act = ACT_NONE, r.got = 0, r.calibrated = false, r.gx = r.gy = 0;
-    if (!again) r.snoozes = 0;
+    if (!again) r.snoozes = 0, r.first = r.start;
     if (id >= 0 && !a->days && al[id].on) al[id].on = false, changed_here(); /* once: done with */
     voice_alarm(gain(0));
     voice_tune(r.a.tune);

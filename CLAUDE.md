@@ -70,7 +70,8 @@ The device's own settings (apps.c `qs_*`, a phone-like control centre pulled dow
 (`BIB_F_VOICE`), do-not-disturb (notification privacy off) and Bluetooth (`phone_set_bt`, NVS `bt`: off, ble.c drops
 every link and neither advertises nor listens, the cable still works; the button held opens the `bt` page);
 it reaches the host through `apps_settings_host()` (main.c, and a pretend one in sim/main.c: `bright= vol= sleep= saves=`
-in the bibsim status). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
+in the bibsim status). Its «i» (and the version at its foot) opens «About» (`about`: Bluetooth name, battery, version, a restart on a second
+tap through `apps_on_restart`, none without a host; bibsim `restarts=`). A brightness shown for now and never kept (`force`, main.c `bright_force`): the torch's 100 %,
 night mode's own % (25 at first: dim, `voice_mute`, `phone_hush`). Night is switched by hand (the moon, the app:
 `apps_night_set`, debug `nightnow 0|1`) and, optionally, by a schedule (`apps_night`, debug `night 1 23 7 [pct]`: on at
 23:00, off at 07:00; between, a hand wins till the next edge); NVS `night`/`nfrom`/`nto`/`npct`/`nnow`; `@C` night =
@@ -85,11 +86,13 @@ in the `storage` partition at 64 KB) — the panel's dev tab saves it as CSV, fo
 **Bib** (`ui/bib.c`): moods are a table of eye shapes + behaviour (`moods[]`); every frame springs chase the
 target shape, `face.c` rasterizes the two eyes. Base mood comes from `pet.c` (`pet_mood_why`, first match wins:
 asleep → a rare card (stoned/pinkeye, ~once a month) → the body (battery) → an aftertaste of an event (won, lost,
-fright, notification flood, sulking…) → a need under its line (near-equal needs take turns, a long spell shows the
+fright, notification flood, sulking, overslept: `bib_overslept()` from alarm.c, a snooze or 2 min of ringing → groggy…) → a need under its line (near-equal needs take turns, a long spell shows the
 urge's other face) → tired night → a situation (just woke, walking, charging) → the day's palette by valence, calmer
 in the evening, weighted, never the same twice running). `pet_settle()` remembers what it showed (palette hysteresis,
 how long an urge has held). Every threshold is a knob in `pet_tune`, named in `pet_knobs[]` (debug `set`, bibsim
-`K<name>=<v>`). Reactions (`react()`) override it for seconds. Touch, IMU (`imu.c`: tilt, shake, face-down, upside
+`K<name>=<v>`). Reactions (`react()`) override it for seconds. Too tired or not in the mood (`play_mood`, a sour aftertaste) «Играть» brings
+the toys out and he looks them over, then away (play.c `SNUB`, bibsim `play=snub:…`). A daydream while hungry or bored
+sometimes (`wish_chance`) ends in a cloud with food or a ball (`bib_wish()`, bibsim `wish=`, event `^<need>,<v>` sets a need). Touch, IMU (`imu.c`: tilt, shake, face-down, upside
 down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `bib.c`), battery, the phone (`bib_phone`, `bib_note`),
 games (`bib_game`), `bib_seen()` and `bib_wake_up()` (power-on intro) feed it. `bib_feature()` switches inputs off.
 Left alone for `bib_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` (torch, noise, camera, find) or a `.held()` saying so now (a running stopwatch, «Спросить» until the answer is all typed, the friend being introduced) hold it on. Any other page sleeps too and wakes as it was: while dark a see-through cover (`nap()` in shell.c) takes the waking touch, so it does nothing else; dark 5 minutes, the page gives way to his face. Face down for 1 s the screen sleeps (`bib_display_on()`: main.c turns the panel off, bib.c stops drawing, bibsim
@@ -176,7 +179,7 @@ Music screen buttons y 344 (shuffle/repeat at the ends, y 330); bibsim status `m
 
 **Finding** (`shell_find`, «Где телефон» in phone.c, `BibRing.kt`): app -> `find` / `find stop`; Bib -> `@A found`,
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Bib calls, `voice_shout` ignores
-volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-app filter is its own (prefs `muted`), Android only.
+volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-app filter is its own (prefs `muted`), Android only; so is «Когда» (prefs `when`: 1 only while the phone is locked or dark).
 
 **Lists** (`ui/todo.c`, `BibList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
 `list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Bib -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`

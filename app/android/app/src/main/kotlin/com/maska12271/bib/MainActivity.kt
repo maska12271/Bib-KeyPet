@@ -96,6 +96,10 @@ class MainActivity : FlutterActivity() {
                     BibLink.prefs(this).edit().putBoolean("forward", call.argument<Boolean>("on") ?: true).apply()
                     result.success(status())
                 }
+                "notifyWhen" -> {
+                    BibLink.prefs(this).edit().putInt("when", call.argument<Int>("v") ?: 0).apply()
+                    result.success(status())
+                }
                 "citySearch" -> BibWeather.search(call.argument<String>("query") ?: "") { result.success(it) }
                 "addCity" -> {
                     BibWeather.add(this, call.argument<String>("name")!!, call.argument<Double>("lat")!!, call.argument<Double>("lon")!!, call.argument<Number>("id")?.toLong() ?: 0L)
@@ -229,6 +233,7 @@ class MainActivity : FlutterActivity() {
         "askReady" to BibAsk.hasKey(this),
         "input" to BibLink.input,
         "forward" to BibLink.prefs(this).getBoolean("forward", true),
+        "when" to BibNotifications.whenSent(this),
         "night" to BibLink.night,
         "bib" to BibLink.settings,
         "farReady" to BibFar.code(this).isNotEmpty(),

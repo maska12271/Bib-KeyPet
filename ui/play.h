@@ -11,4 +11,4 @@ bool play_touch(int what, float x, float y); /* a finger on his face (PLAY_*); t
 void play_stop(void);
 bool play_busy(void);                      /* toys out (picking or playing) */                      /* everything goes at once (feeding is starting) */
 bool play_pos(int i, int *x, int *y);      /* for the simulator: toy i while picking, -1: what to touch in the game now */
-const char *play_report(void);             /* "<off|pick|ball|laser|bubbles>:<catches>:<ok|no>:<his own bumps and pops>" */
+const char *play_report(void);             /* "<off|pick|ball|laser|bubbles|snub>:<catches>:<ok|no>:<his own bumps and pops>" */

@@ -1214,11 +1214,14 @@ static void qs_foot(const char *said) /* NULL: the next alarm (an orange bell, t
 
 const char *apps_panel_foot(void) { return !qs.scr ? "-" : qs.said_at ? "said" : qs.foot_alarm >= 0 ? "alarm" : "version"; }
 
-static void qs_foot_tap(lv_event_t *e) /* the next alarm: its page */
+static void qs_foot_tap(lv_event_t *e) /* the next alarm: its page; the version: about */
 {
     (void)e;
     if (qs.foot_alarm >= 0) shell_open("alarm");
+    else if (!qs.said_at) shell_open("about");
 }
+
+static void qs_about(lv_event_t *e) { (void)e; shell_open("about"); }
 
 static void qs_say(int t) /* what a button now does, in words: the symbols alone do not say */
 {
@@ -1291,6 +1294,13 @@ static void qs_open(lv_obj_t *scr)
     lv_obj_align(qs.clock, LV_ALIGN_TOP_MID, 0, 36);
     qs.timer = lv_timer_create(qs_clock, 1000, NULL);
     qs_clock(NULL);
+    lv_obj_t *i = th_box(scr, SCR / 2 + 68, 32, 36, 36, LV_RADIUS_CIRCLE, well); /* about this Bib */
+    lv_obj_add_flag(i, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(i, 8);
+    lv_obj_add_event_cb(i, qs_about, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = th_text(i, th->small, th->dim, "");
+    lv_label_set_text(l, "i"); /* not in capitals */
+    lv_obj_center(l);
     static const int glyphs[2] = {GLYPH_SUN, GLYPH_SPEAKER};
     int radius = QS_H / 2;
     for (int s = 0; s < 2; s++) {
@@ -1330,6 +1340,55 @@ static void qs_open(lv_obj_t *scr)
     lv_obj_add_event_cb(qs.foot, qs_foot_tap, LV_EVENT_CLICKED, NULL);
     qs_foot(NULL);
 }
+
+/* ================= about: this Bib's name, battery and version, and a restart ============================= */
+
+static struct { lv_obj_t *name, *battery, *button; lv_timer_t *timer; uint32_t sure_at; } ab; /* sure_at: the first tap */
+static void (*restart_host)(void);
+void apps_on_restart(void (*restart)(void)) { restart_host = restart; }
+
+static void about_label(const char *word) { lv_label_set_text(lv_obj_get_child(ab.button, 0), th_label(word)); }
+
+static void about_update(lv_timer_t *t)
+{
+    (void)t;
+    char s[48];
+    bool charging;
+    int pct = shell_battery_level(&charging);
+    const char *name = phone_bt_name();
+    lv_label_set_text(ab.name, *name ? name : "-"); /* the name keeps its case */
+    if (pct < 0) snprintf(s, sizeof s, "-");
+    else if (charging) snprintf(s, sizeof s, "%d%% \xC2\xB7 %s", pct, tr(TX_CHARGING));
+    else snprintf(s, sizeof s, "%d%%", pct);
+    lv_label_set_text(ab.battery, s);
+    if (ab.sure_at && lv_tick_elaps(ab.sure_at) > 3000) ab.sure_at = 0, about_label(tr(TX_RESTART));
+}
+
+static void about_restart(lv_event_t *e) /* a second tap within 3 s does it */
+{
+    (void)e;
+    if (!ab.sure_at) { ab.sure_at = lv_tick_get() | 1; about_label(tr(TX_SURE)); return; }
+    ab.sure_at = 0, about_label(tr(TX_RESTART));
+    restart_host();
+}
+
+static void about_open(lv_obj_t *scr)
+{
+    ab.sure_at = 0;
+    th_header(scr, tr(TX_ABOUT), 40);
+    static const tx_t titles[3] = {TX_ABOUT_NAME, TX_ABOUT_BATTERY, TX_VERSION};
+    lv_obj_t *value[3];
+    for (int r = 0; r < 3; r++) {
+        th_text_at(scr, th->tiny, th->dim, th_label(tr(titles[r])), -1, 96 + r * 74);
+        value[r] = th_text_at(scr, th->body, th->text, *app_version ? app_version : "-", -1, 122 + r * 74);
+    }
+    ab.name = value[0], ab.battery = value[1];
+    if (restart_host) ab.button = th_button_at(scr, SCR / 2 - 95, 340, 190, tr(TX_RESTART), false, about_restart);
+    about_update(NULL);
+    ab.timer = lv_timer_create(about_update, 1000, NULL);
+}
+
+static void about_close(void) { lv_timer_delete(ab.timer); }
 
 /* ================= reaction: wait for the green, then tap as fast as you can ================= */
 /* A tap or the top button starts; after 1.5..4 s at random the whole screen turns green; the time to the next tap (or
@@ -2880,13 +2939,15 @@ const app_t apps[] = {
      .button = phone_find_button, .awake = true},
     /* held on the settings panel's Bluetooth button, not in the menu */
     {.id = "bt", .name = "Bluetooth", .icon = ICON_BT, .open = phone_bt_open, .close = phone_bt_close},
+    /* the settings panel's «i» (or its version) */
+    {.id = "about", .title = TX_ABOUT, .icon = ICON_BIB, .open = about_open, .close = about_close},
     /* a flick left on Bib (care) and the settings panel (torch): not in the menu */
     {.id = "care", .title = TX_BIB, .icon = ICON_BIB, .open = care_open, .close = care_close, .vertical = true}, /* back by the side flick only */
     {.id = "torch", .title = TX_APP_TORCH, .icon = ICON_TORCH, .open = torch_open, .close = torch_close,
      .button = torch_button, .awake = true, .vertical = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 17; /* not in the menu: the games (11), settings, notifications, find, bt, care, torch */
+const int app_count = app_total - 18; /* not in the menu: the games (11), settings, notifications, find, bt, about, care, torch */
 
 void apps_init(void)
 {

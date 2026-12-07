@@ -6,8 +6,9 @@
    - laser: the dot follows a finger, his eyes chase it, and when it stops he pounces (a lunge and his tongue);
    - bubbles: they float up; a tap pops one, and now and then his tongue pops one (his own do not count).
    Each catch (a headbutt, a pounce, a pop) is a bit of play (PET_TOY): five make a game. Bored he cannot wait: he takes a
-   toy himself and pounces sooner. Full of fun he loses interest halfway. Too tired he says no, and «Играть» stays grey
-   until he has rested (play_again). */
+   toy himself and pounces sooner. Full of fun he loses interest halfway. Too tired, or not in the mood (glum, sulking,
+   cross after a loss or a bad morning), he looks the toys over, then turns his eyes away and they fall off the glass;
+   tired, «Играть» stays grey until he has rested (play_again). */
 #include "play.h"
 #include "bib.h"
 #include "doodle.h"
@@ -34,8 +35,10 @@
 #define REACH 175.0f      /* the ball lying or rolling slowly this near, he leans out and bumps it himself */
 #define SNAP_OUT_S 0.1f   /* his tongue out to the dot or a bubble */
 #define SNAP_IN_S 0.15f   /* and back */
+#define SNUB_LOOK_S 1.6f  /* not playing: he looks the toys over this long, */
+#define SNUB_S 3.6f       /* then away until they go */
 
-enum { OFF, PICK, BALL, LASER, BUBBLES_ON }; /* BALL + the toy's index */
+enum { OFF, PICK, BALL, LASER, BUBBLES_ON, SNUB }; /* BALL + the toy's index; SNUB: out, but he will not play */
 typedef struct { lv_obj_t *o; float x, y, hx, hy, vx, vy; bool falling; } item_t;
 typedef struct { lv_obj_t *o; float x, y, vy, ph, pop; bool on; } bubble_t;
 static struct {
@@ -116,6 +119,17 @@ static void hit(void) /* a catch: a bit of play */
     else bib_react(BIB_HAPPY, 0.8f, "play");
 }
 
+/* not in the mood: glum, or something that happened still rankles. Bored stiff he plays anyway */
+static bool unwilling(const pet_t *p)
+{
+    if (p->fun < pet_tune.play_bored) return false;
+    if (p->after_mood >= 0) switch (p->after_why) {
+        case PET_AFTER_SULK: case PET_AFTER_LOSE: case PET_AFTER_FED_UP: case PET_AFTER_GAG: case PET_AFTER_PARTED: case PET_AFTER_OVERSLEPT:
+            return true;
+        }
+    return pet_valence(p) < pet_tune.play_mood;
+}
+
 bool bib_can_play(void)
 {
     if (pl.no && pet()->energy >= pet_tune.play_again) pl.no = false; /* rested */
@@ -126,11 +140,8 @@ void bib_play_start(void)
 {
     pet_t *p = pet();
     if (p->asleep) { bib_action(BIB_ACT_PLAY); return; } /* nothing to play with: as before */
-    if (!bib_can_play() || p->energy < pet_tune.play_tired) { /* too tired: no, and «Играть» goes grey */
-        pl.no = true;
-        bib_react(BIB_NO, 2.0f, "worn out");
-        return;
-    }
+    bool tired = !bib_can_play() || p->energy < pet_tune.play_tired; /* «Играть» goes grey till he has rested */
+    if (tired) pl.no = true;
     bib_feed_stop();
     end(false);
     draw_once();
@@ -141,7 +152,28 @@ void bib_play_start(void)
         t->falling = false;
         show(t->o, true);
     }
-    pl.mode = PICK, pl.hits = pl.his = 0, pl.idle = 0, pl.held = false;
+    pl.mode = tired || unwilling(p) ? SNUB : PICK, pl.hits = pl.his = 0, pl.idle = 0, pl.held = false;
+}
+
+static void snub(float dt) /* a look at each toy, then his eyes go up and away; he never takes one */
+{
+    float t0 = pl.idle, t = pl.idle += dt, k = fminf(1, dt * 8);
+    for (int i = 0; i < TOYS; i++) {
+        item_t *o = &pl.toy[i];
+        o->x += (o->hx - o->x) * k, o->y += (o->hy - o->y) * k;
+        place(o->o, o->x, o->y + sinf(lv_tick_get() / 333.0f + i * 2.1f) * 4, ICON);
+    }
+    if (t < SNUB_LOOK_S) {
+        const item_t *o = &pl.toy[(int)(t / (SNUB_LOOK_S / TOYS)) % TOYS];
+        bib_glance(o->hx, o->hy, 0.25f);
+        return;
+    }
+    if (t0 < SNUB_LOOK_S) { /* away: tired, or a turned face */
+        if (pl.no) bib_react(BIB_TIRED, SNUB_S - SNUB_LOOK_S + 1, "worn out");
+        else bib_react(BIB_REFUSE, SNUB_S - SNUB_LOOK_S + 1, "not in the mood");
+    }
+    bib_glance(pl.toy[0].hx < MID ? MID + 170 : MID - 170, 60, 0.25f); /* up, away from the toys */
+    if (t >= SNUB_S) end(true);
 }
 
 static void choose(int i) /* one of the three is taken: the others fall away and the game begins */
@@ -302,6 +334,7 @@ void play_update(float dt)
         pl.fvx += ((pl.fx - pl.pfx) / dt - pl.fvx) * 0.5f, pl.fvy += ((pl.fy - pl.pfy) / dt - pl.fvy) * 0.5f;
         pl.pfx = pl.fx, pl.pfy = pl.fy;
     }
+    if (pl.mode == SNUB) { snub(dt); return; }
     if (pl.mode == PICK) {
         if ((pl.idle += dt) > PICK_IDLE_S) { end(true); return; }
         float k = fminf(1, dt * 8);
@@ -336,6 +369,11 @@ bool play_touch(int what, float x, float y)
         return true;
     }
     pl.pfx = x, pl.pfy = y, pl.fvx = pl.fvy = 0;
+    if (pl.mode == SNUB) { /* a toy pushed at him: a shake of the head */
+        for (int i = 0; i < TOYS; i++)
+            if (hypotf(x - pl.toy[i].x, y - pl.toy[i].y) < GRAB) { bib_react(BIB_NO, 1.0f, "not now"); return true; }
+        return false;
+    }
     if (pl.mode == PICK) {
         for (int i = 0; i < TOYS; i++)
             if (hypotf(x - pl.toy[i].x, y - pl.toy[i].y) < GRAB) { choose(i); return true; }
@@ -353,7 +391,7 @@ bool play_pos(int i, int *x, int *y)
 {
     float px, py;
     if (i >= 0) {
-        if (pl.mode != PICK || i >= TOYS) return false;
+        if ((pl.mode != PICK && pl.mode != SNUB) || i >= TOYS) return false;
         px = pl.toy[i].hx, py = pl.toy[i].hy;
     } else if (pl.mode == BALL) px = pl.toy[0].x, py = pl.toy[0].y;
     else if (pl.mode == LASER) px = pl.dx, py = pl.dy;
@@ -371,7 +409,7 @@ bool play_pos(int i, int *x, int *y)
 const char *play_report(void)
 {
     static char r[48];
-    static const char *const mode[] = {"off", "pick", "ball", "laser", "bubbles"};
+    static const char *const mode[] = {"off", "pick", "ball", "laser", "bubbles", "snub"};
     snprintf(r, sizeof r, "%s:%d:%s:%d", mode[pl.mode], pl.hits, pl.no ? "no" : "ok", pl.his);
     return r;
 }

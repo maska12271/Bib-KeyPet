@@ -52,12 +52,14 @@ enum { PET_FEED, PET_PLAY, PET_STROKE, PET_POKE, PET_STEP, PET_SHAKE, PET_WAKE, 
        PET_FRIEND_BYE,   /* it left */
        PET_BITE,         /* one treat of the feeding game: a third of a feed */
        PET_TOY,          /* one catch in a toy game (a headbutt, a pounce, a pop): a fifth of a play */
-       PET_GAG };        /* shaken three times in a row: he gags, and is queasy and glum for a while */
+       PET_GAG,          /* shaken three times in a row: he gags, and is queasy and glum for a while */
+       PET_OVERSLEPT };  /* an alarm snoozed or rung long before it was switched off: groggy all morning */
 /* How near the other Bib is, from its signal */
 enum { PET_NEAR_NONE, PET_NEAR_FAR, PET_NEAR_ROOM, PET_NEAR_CLOSE, PET_NEAR_TOUCH };
 /* What an aftertaste came from */
 enum { PET_AFTER_WIN, PET_AFTER_LOSE, PET_AFTER_RECORD, PET_AFTER_FRIGHT, PET_AFTER_FLOOD, PET_AFTER_SULK, PET_AFTER_MISSED,
-       PET_AFTER_FED_UP, PET_AFTER_FRIEND, PET_AFTER_PARTED, PET_AFTER_FEELING, PET_AFTER_GAG };
+       PET_AFTER_FED_UP, PET_AFTER_FRIEND, PET_AFTER_PARTED, PET_AFTER_FEELING, PET_AFTER_GAG,
+       PET_AFTER_OVERSLEPT };
 
 void pet_init(pet_t *p, int64_t now, int tz_min, uint32_t seed);
 /* Advance to `now`, catching up any gap (minutes or days off) in small steps, sleep included. */
@@ -109,8 +111,9 @@ typedef struct {
     float bat_low, bat_tired, bat_empty; /* %: nervous, tired, sick */
     float waking_min, walk_now;         /* sleepy after waking up; steps lately that make a walk */
     float away_h, sulk_love;            /* back after hours alone: sulks if love is under sulk_love, glad otherwise */
-    float after_win, after_lose, after_record, after_fright, after_flood, after_sulk, after_missed, after_fed_up, after_gag; /* s */
+    float after_win, after_lose, after_record, after_fright, after_flood, after_sulk, after_missed, after_fed_up, after_gag, after_overslept; /* s */
     float daydream_s;                   /* nothing has happened this long (no touch, no reaction): his eyes drift off, dreaming */
+    float wish_chance;                  /* a daydream while hungry or bored: the chance its bubbles end in a cloud with food or a toy */
     float hic_per_h;                    /* hiccups: how often they come on, a chance per hour awake */
     float loud_db, loud_jump, shock_db; /* a bang: this loud, this much over the room; shocked over shock_db */
     float flood_n, flood_s;             /* notifications: this many within this many seconds */
@@ -125,6 +128,7 @@ typedef struct {
                                            (waits to be fed); the rest he holds out 1-3 s. Starving: always at once */
     float play_tired, play_bored;       /* play: refuses under this energy, can't wait under this fun */
     float play_again, fun_full;         /* «Играть» back on once rested to this energy; over fun_full he loses interest */
+    float play_mood;                    /* glummer than this (valence), or sulking, he looks the toys over and turns away */
     float rewake_min;                   /* woken again this soon after the last time: indignant */
     /* the other Bib: signal (dBm) for each step nearer, the s it must be unheard to be gone, hours apart that make a
        reunion, how long meeting, parting and a sent feeling linger (s) */

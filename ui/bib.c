@@ -128,6 +128,8 @@ static const mood_def_t moods[BIB_MOOD_COUNT] = {
                          .head_roll = -.1f, .look_rate = .1f, .look_amp = .1f, .wag = .26f, .blink = .5f},
     [BIB_HUNGRY]      = {"hungry", S(.w = 124, .h = 142, .roll = -.08f, .lid = .08f, .tilt = -.3f, .pw = .5f, .ph = .54f, .glint = 1),
                          .gy = -.5f, .head_roll = .08f, .look_rate = .4f, .look_amp = .35f, .slow = .2f, .fx = FX_DROOL}, /* pleading up, drooling */
+    [BIB_GROGGY]      = {"groggy", S(.w = 120, .h = 116, .roll = .05f, .lid = .52f, .tilt = .14f, .pw = .4f, .ph = .42f), /* one eye barely open, a frown */
+                         .lid_asym = .14f, .size_asym = -.06f, .gy = .3f, .head_roll = .1f, .look_rate = .2f, .look_amp = .3f, .slow = .6f, .sway_y = .03f, .blink = 1.5f},
 };
 #undef S
 
@@ -172,6 +174,9 @@ static struct {
     float untouched, dream_k;           /* nothing has happened this long; the daydream fading in (0..1) */
     bool dream;
     lv_obj_t *drool, *dream_bub[3];
+    int wish;                           /* WISH_*: what this daydream dreams of */
+    lv_obj_t *wish_o, *wish_icon;       /* the cloud and what is in it */
+    lv_draw_buf_t *wish_b, *wish_ib;    /* drawn the first time he wishes */
     lv_draw_buf_t *drool_b[3]; /* the drop as it swells: small, middle, full */
     int drool_shown;
     float drool_t;
@@ -236,7 +241,7 @@ static int mood_voice(int mood)
     case BIB_ANGRY: case BIB_ANNOYED: case BIB_FURIOUS: case BIB_RAGE: case BIB_BELLIGERENT: case BIB_INDIGNANT: return VOICE_GROWL;
     case BIB_SURPRISED: case BIB_SHOCKED: case BIB_AMAZED: case BIB_AFRAID: case BIB_DISMAYED: return VOICE_OH;
     case BIB_LOVE: return VOICE_LOVE;
-    case BIB_ASLEEP: case BIB_SLEEPY: case BIB_TIRED: case BIB_EXHAUSTED: return VOICE_YAWN;
+    case BIB_ASLEEP: case BIB_SLEEPY: case BIB_TIRED: case BIB_EXHAUSTED: case BIB_GROGGY: return VOICE_YAWN;
     case BIB_DIZZY: case BIB_STONED: return VOICE_DIZZY;
     case BIB_DULL: return VOICE_DERP;
     case BIB_NAUSEOUS: return VOICE_BURP;
@@ -287,6 +292,7 @@ static void react(int mood, float secs, const char *name)
 }
 
 void bib_react(int mood, float secs, const char *name) { react(mood, secs, name); }
+void bib_overslept(void) { react(pet_event(&s.pet, PET_OVERSLEPT), 3.0f, "overslept"); }
 void bib_on_swipe(void (*cb)(int dir)) { s.on_swipe = cb; }
 
 void bib_set_mood(int mood)
@@ -681,22 +687,82 @@ bool bib_hiccupping(void) { return s.hic_left > 0; }
 void bib_daydream(void) { s.untouched = pet_tune.daydream_s + 1, s.react_mood = -1; }
 bool bib_dreaming(void) { return s.dream; }
 
+/* A wish: hungry or bored, now and then (wish_chance) a daydream's bubbles rise between his eyes to a cloud with food
+   or a toy in it, and he gazes up at it. The cloud is drawn once, the thing in it each time. */
+#define WISH_W 128
+#define WISH_H 76
+#define WISH_ICON 50
+int bib_wish(void) { return s.dream ? s.wish : WISH_NONE; }
+
+static void wish_cloud(uint32_t *px) /* a plain cloud: two puffs on top, one each side, a flat bottom; antialiased */
+{
+    static const float c[4][3] = {{30, 50, 17}, {52, 32, 21}, {78, 27, 25}, {101, 48, 17}};
+    for (int y = 0; y < WISH_H; y++)
+        for (int x = 0; x < WISH_W; x++) {
+            float d = 1e9f;
+            for (int i = 0; i < 4; i++) d = fminf(d, sqrtf((x + .5f - c[i][0]) * (x + .5f - c[i][0]) + (y + .5f - c[i][1]) * (y + .5f - c[i][1])) - c[i][2]);
+            float bx = fmaxf(fabsf(x + .5f - 65) - 36, 0), by = fmaxf(fabsf(y + .5f - 55) - 0, 0); /* the bottom: a rounded bar */
+            d = fminf(d, sqrtf(bx * bx + by * by) - 15);
+            float a = fminf(1, fmaxf(0, 0.5f - d));
+            px[y * WISH_W + x] = (uint32_t)(a * 255) << 24 | 0xE8F0FF;
+        }
+}
+
+static int wish_pick(void) /* what this daydream dreams of, if anything */
+{
+    const pet_t *p = &s.pet;
+    float food = (pet_tune.urges[1].line - p->food) / pet_tune.urges[1].line, fun = (pet_tune.play_bored - p->fun) / pet_tune.play_bored;
+    if (!bib_can_play()) fun = 0; /* too tired to want a game */
+    if ((food <= 0 && fun <= 0) || lv_rand(0, 9999) >= pet_tune.wish_chance * 10000) return WISH_NONE;
+    int w = food >= fun ? WISH_FOOD : WISH_TOY;
+    if (!s.wish_b) {
+        s.wish_b = lv_draw_buf_create(WISH_W, WISH_H, LV_COLOR_FORMAT_ARGB8888, 0);
+        s.wish_ib = lv_draw_buf_create(WISH_ICON, WISH_ICON, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(s.wish_b && s.wish_ib);
+        wish_cloud((uint32_t *)s.wish_b->data);
+        lv_image_set_src(s.wish_o, s.wish_b);
+    }
+    if (w == WISH_FOOD) doodle_food((int)lv_rand(0, FOOD_COUNT - 1), (uint32_t *)s.wish_ib->data, WISH_ICON, WISH_ICON);
+    else {
+        int toy = TOY_BALL + (int)lv_rand(0, 2); /* one of «Играть»'s three */
+        uint32_t *px = (uint32_t *)s.wish_ib->data;
+        doodle_toy(toy, px, WISH_ICON, WISH_ICON);
+        for (int i = 0; toy == TOY_BUBBLES && i < WISH_ICON * WISH_ICON; i++) { /* pale blue on a pale cloud: a deeper blue, the
+                                                                                    shine still white */
+            uint32_t c = px[i], r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, a = c >> 24;
+            if (r < 240) px[i] = (a < 64 ? a * 3 : a) << 24 | (r / 4) << 16 | (g * 9 / 16) << 8 | (b * 7 / 8);
+        }
+    }
+    lv_image_set_src(s.wish_icon, NULL), lv_image_set_src(s.wish_icon, s.wish_ib); /* drawn anew: show it anew */
+    return w;
+}
+
 static void daydream(float dt)
 {
     s.untouched += dt;
     bool can = !s.pet.asleep && !s.dark && s.react_mood < 0 && feed.mode == FEED_OFF && !play_busy() && s.hic_left <= 0 &&
                s.intro < 0 && !s.touching;
+    bool was = s.dream;
     s.dream = can && s.untouched > pet_tune.daydream_s;
+    if (s.dream && !was) s.wish = wish_pick();
     s.dream_k = s.dream ? fminf(1, s.dream_k + dt / 1.5f) : 0;
-    static const float bx[3] = {186, 154, 118}, by[3] = {84, 66, 56}, br[3] = {7, 11, 16}; /* over his left eye, toward where he gazes */
+    static const float bx[2][3] = {{186, 154, 118}, {240, 234, 0}}, by[2][3] = {{84, 66, 56}, {126, 102, 0}}, br[3] = {7, 11, 16}; /* over his
+        left eye, toward where he gazes; a wish's rise between his eyes to the cloud */
+    bool wish = s.wish != WISH_NONE;
     for (int i = 0; i < 3; i++) { /* the bubbles come one after another and bob */
         float a = fminf(1, fmaxf(0, s.dream_k * 3 - i));
-        lv_obj_set_flag(s.dream_bub[i], LV_OBJ_FLAG_HIDDEN, a <= 0);
+        lv_obj_t *o = wish && i == 2 ? s.wish_o : s.dream_bub[i];
+        lv_obj_set_flag(s.dream_bub[i], LV_OBJ_FLAG_HIDDEN, a <= 0 || o != s.dream_bub[i]);
+        lv_obj_set_flag(s.wish_o, LV_OBJ_FLAG_HIDDEN, !wish || s.dream_k * 3 - 2 <= 0);
         if (a <= 0) continue;
         lv_opa_t opa = (lv_opa_t)(a * 220);
-        int32_t x = (int32_t)(bx[i] - br[i]), y = (int32_t)lroundf(by[i] - br[i] + sinf(s.t * 1.3f + i) * 4);
-        if (lv_obj_get_style_bg_opa(s.dream_bub[i], 0) != opa) lv_obj_set_style_bg_opa(s.dream_bub[i], opa, 0); /* only when it */
-        if (lv_obj_get_x(s.dream_bub[i]) != x || lv_obj_get_y(s.dream_bub[i]) != y) lv_obj_set_pos(s.dream_bub[i], x, y); /* changes */
+        float bob = sinf(s.t * 1.3f + i) * 4;
+        int32_t x, y;
+        if (o == s.wish_o) x = SCR / 2 - WISH_W / 2, y = (int32_t)lroundf(14 + bob);
+        else x = (int32_t)(bx[wish][i] - br[i]), y = (int32_t)lroundf(by[wish][i] - br[i] + bob);
+        if (o == s.wish_o) { if (lv_obj_get_style_image_opa(o, 0) != opa) lv_obj_set_style_image_opa(o, opa, 0); }
+        else if (lv_obj_get_style_bg_opa(o, 0) != opa) lv_obj_set_style_bg_opa(o, opa, 0); /* only when it */
+        if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y) lv_obj_set_pos(o, x, y); /* changes */
     }
 }
 
@@ -1137,6 +1203,10 @@ static void update(float dt)
         s.tgx = (s.glance_x - SCR / 2) / 160.0f;
         s.tgy = (s.glance_y - SCR / 2) / 160.0f;
         if (s.glance_left <= 0) s.next_look = frand(0.3f, 0.8f);
+    } else if (s.dream && s.wish != WISH_NONE) { /* up at the cloud, longingly */
+        s.tgx = 0.12f * sinf(s.t * 0.4f);
+        s.tgy = -0.75f;
+        s.idle_roll = 0.08f * sinf(s.t * 0.23f);
     } else if (s.dream) { /* off somewhere: the eyes drift slowly, mostly up and away from the bubbles */
         s.tgx = -0.4f + 0.35f * sinf(s.t * 0.29f);
         s.tgy = -0.55f + 0.25f * sinf(s.t * 0.21f + 1.3f);
@@ -1626,6 +1696,10 @@ void bib_create(lv_obj_t *parent)
         lv_obj_set_style_bg_color(b, lv_color_hex(0xE8F0FF), 0);
         lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
     }
+    s.wish_o = lv_image_create(parent); /* a wish's cloud, drawn when first needed */
+    lv_obj_add_flag(s.wish_o, LV_OBJ_FLAG_HIDDEN);
+    s.wish_icon = lv_image_create(s.wish_o);
+    lv_obj_align(s.wish_icon, LV_ALIGN_TOP_LEFT, (WISH_W - WISH_ICON) / 2, 16);
 
     s.text = lv_label_create(parent);
     lv_obj_set_style_text_font(s.text, &lv_font_montserrat_48, 0);

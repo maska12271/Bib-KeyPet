@@ -53,6 +53,7 @@ void shell_lock(bool on);                /* the pocket lock: see-through, nothin
 bool shell_locked(void);
 void apps_find_light(bool on);          /* the screen at full while he calls */
 void apps_version(const char *version); /* the firmware's, shown at the foot of the settings panel */
+void apps_on_restart(void (*restart)(void)); /* the «About» page's button; without a host (the web simulator) there is none */
     /* force: show this % for now, never kept (-1: the owner's own again): the torch's full, the night's dim */
 void apps_night(bool sched, int from, int to); /* night's schedule: on at `from`, off at `to` (hours, wrapping midnight) */
 void apps_night_set(bool on);               /* night by hand now, till the schedule's next start or end */

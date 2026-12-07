@@ -34,6 +34,8 @@ void bib_hiccups(void);                           /* hiccups start now (they als
 bool bib_hiccupping(void);
 void bib_daydream(void);                          /* as if nothing had happened for a while: he drifts off */
 bool bib_dreaming(void);
+enum { WISH_NONE, WISH_FOOD, WISH_TOY };
+int bib_wish(void); /* what the daydream now going on wishes for (a cloud over him), WISH_NONE: nothing */
 const char *bib_puke_report(void);
 float bib_face_fps(void);                         /* face frames drawn a second (calm: about 10), for the simulator */                /* the gag's splash: "<drops in the air>/<puddle 0|1>" */
 const char *bib_feed_report(void);                /* "<off|pick|on>:<bites>:<food, or a+b+c while picking>:<ok|full>" */
@@ -91,6 +93,7 @@ void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy); /
 void bib_get_info(bib_info_t *out);
 const char *bib_mood_name(int mood);
 void bib_react(int mood, float secs, const char *name); /* show a mood for a while, e.g. when the timer rings */
+void bib_overslept(void);                               /* an alarm snoozed or rung long: groggy and cross for a while */
 void bib_glance(float x, float y, float secs);         /* look at a screen point for a while (0 secs: stop) */
 enum { BIB_SWIPE_UP = -2, BIB_SWIPE_LEFT = -1, BIB_SWIPE_RIGHT = 1, BIB_SWIPE_DOWN = 2 };
 void bib_on_swipe(void (*cb)(int dir));                  /* a quick one-way flick on the face: BIB_SWIPE_* */
