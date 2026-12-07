@@ -52,7 +52,7 @@ object BibWeather {
     }
 
     fun cities(ctx: Context): List<Map<String, Any?>> = load(ctx).map {
-        mapOf("name" to it.getString("name"), "text" to it.optString("text", ""), "line" to it.optString("line", ""), "at" to it.optLong("at"))
+        mapOf("key" to "${it.getString("lat")},${it.getString("lon")}", "name" to it.getString("name"), "text" to it.optString("text", ""), "line" to it.optString("line", ""), "at" to it.optLong("at"))
     }
 
     fun error(ctx: Context): String? = BibLink.prefs(ctx).getString("wxError", null)
@@ -96,11 +96,11 @@ object BibWeather {
         send(ctx)
     }
 
-    /** One town up a place; the first is the main one, on Bib too. */
-    fun up(ctx: Context, index: Int) {
+    /** A town to another place; the first is the main one, on Bib too. */
+    fun move(ctx: Context, from: Int, to: Int) {
         val list = load(ctx)
-        if (index <= 0 || index >= list.size) return
-        list.add(index - 1, list.removeAt(index))
+        if (from !in list.indices || to !in list.indices || from == to) return
+        list.add(to, list.removeAt(from))
         save(ctx, list)
         send(ctx)
     }

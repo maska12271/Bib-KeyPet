@@ -1,5 +1,16 @@
 {
  "firmware": {
+  "1.30.0": {
+   "ru": [
+    "В кармане Биб больше не светит почём зря: поворот будит его, только если до этого он три секунды лежал спокойно, а от одной тряски экран горит не дольше минуты"
+   ],
+   "en": [
+    "In a pocket Bib no longer stays lit for nothing: a turn wakes him only if he was still for three seconds first, and shaking alone keeps the screen on for a minute at most"
+   ],
+   "et": [
+    "Taskus ei põle Bibi ekraan enam asjata: pööramine äratab ta ainult siis, kui ta enne kolm sekundit paigal püsis, ja ainult raputamisest põleb ekraan kuni minuti"
+   ]
+  },
   "1.29.0": {
    "ru": [
     "Сколько Биб голоден, бодр и весел, теперь видно и в приложении: кнопка «Состояние» на главной"
@@ -229,6 +240,20 @@
   ]
  },
  "app": {
+  "1.23.0": {
+   "ru": [
+    "Города в погоде теперь перетаскиваются: потяни за три полоски слева. Первый в списке — главный",
+    "Исправлен значок обновления погоды"
+   ],
+   "en": [
+    "Towns in Weather can now be dragged: pull the three lines on the left. The first one is the main one",
+    "The weather refresh icon is fixed"
+   ],
+   "et": [
+    "Ilma linnu saab nüüd lohistada: tõmba vasakul olevast kolmest joonest. Esimene on põhilinn",
+    "Ilma värskendamise ikoon on parandatud"
+   ]
+  },
   "1.22.0": {
    "ru": [
     "Вместо «Покормить» — «Состояние»: еда, энергия, веселье, внимание и прогулки Биба (нужна прошивка 1.29.0)",

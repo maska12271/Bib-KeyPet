@@ -512,32 +512,50 @@ class _HomePageState extends State<HomePage> {
     await _weather('addCity', {'name': city['name'], 'lat': city['lat'], 'lon': city['lon'], 'id': city['id']});
   }
 
+  /// A town dragged to another place; the first is the main one.
+  void _moveTown(int from, int to) {
+    final list = List.of(st['cities'] as List);
+    list.insert(to, list.removeAt(from));
+    setState(() {
+      st['cities'] = list; // at once, or the row jumps back until the phone side answers
+      wxShown = 0; // the card shows the main one
+    });
+    _weather('cityMove', {'from': from, 'to': to});
+  }
+
   List<Widget> _weatherRows() {
     final cities = [for (final c in (st['cities'] as List?) ?? const []) Map<String, dynamic>.from(c as Map)];
     final error = st['weatherError'] as String?;
     return [
       if (cities.isEmpty) Text(tr('Pick a town and Bib will show the weather.', 'Vali linn ja Bib näitab ilma.', 'Выбери город, и Биб покажет погоду.'), style: TextStyle(color: P.sub)),
-      for (final (i, c) in cities.indexed)
-        Row(children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c['name'] as String, style: const TextStyle(fontSize: 16)),
-                Text(_townLine(c), style: TextStyle(color: P.sub, fontSize: 13)),
+      if (cities.isNotEmpty)
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          onReorderItem: _moveTown,
+          proxyDecorator: (child, index, animation) => Material(color: P.card, elevation: 6, borderRadius: BorderRadius.circular(14), child: child),
+          children: [
+            for (final (i, c) in cities.indexed)
+              Row(key: ValueKey(c['key']), children: [
+                if (cities.length > 1)
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: SizedBox.square(dimension: 44, child: Center(child: Ico('drag', size: 20, color: P.faint))),
+                  ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(c['name'] as String, style: const TextStyle(fontSize: 16)),
+                      Text(_townLine(c), style: TextStyle(color: P.sub, fontSize: 13)),
+                    ]),
+                  ),
+                ),
+                IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('close', size: 20, color: P.sub), onPressed: () => _weather('removeCity', {'index': i})),
               ]),
-            ),
-          ),
-          if (i > 0)
-            IconButton(
-                tooltip: tr('Move up', 'Liiguta üles', 'Поднять'),
-                icon: Ico('up', size: 20, color: P.sub),
-                onPressed: () {
-                  wxShown = 0; // the card shows the main one
-                  _weather('cityUp', {'index': i});
-                }),
-          IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('close', size: 20, color: P.sub), onPressed: () => _weather('removeCity', {'index': i})),
-        ]),
+          ],
+        ),
       if (error != null) Text(error, style: TextStyle(color: P.accentText, fontSize: 13)),
       Row(children: [
         if (cities.length < 3) TextButton(onPressed: _pickCity, child: Text(tr('Add a town', 'Lisa linn', 'Добавить город'))),
@@ -2878,6 +2896,10 @@ class _IcoPainter extends CustomPainter {
         poly([15, 5, 8, 12, 15, 19]);
       case 'next':
         poly([9, 5, 16, 12, 9, 19]);
+      case 'drag':
+        line(5, 8, 19, 8);
+        line(5, 12, 19, 12);
+        line(5, 16, 19, 16);
       case 'down':
         poly([5, 9, 12, 16, 19, 9]);
       case 'up':
@@ -2978,8 +3000,9 @@ class _IcoPainter extends CustomPainter {
         poly([9, 7, 9.8, 4.5, 14.2, 4.5, 15, 7]);
         poly([6.5, 7, 7.5, 19.5, 16.5, 19.5, 17.5, 7]);
       case 'refresh':
-        c.drawArc(Rect.fromCircle(center: const Offset(12, 12), radius: 7.5), -pi * 0.35, pi * 1.65, false, s);
-        poly([19.6, 3.8, 19.6, 8.2, 15.2, 8.2]);
+        arc(7.5, 0, pi * 1.75);
+        poly([17.3, 6.7, 19.5, 8.8]);
+        poly([19.5, 4.4, 19.5, 8.8, 15.1, 8.8]);
       case 'bolt':
         c.drawPath(
             Path()

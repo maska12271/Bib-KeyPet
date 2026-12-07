@@ -594,12 +594,16 @@ bool bib_display_on(void) { return !s.dark; }
 
 /* Power: left alone for a while (no touch, no button, not picked up, nothing from the phone) the screen dims, then goes
    dark and the face stops drawing - the face and the panel are most of the battery. A touch, a button, picking him up
-   (turned more than 25 degrees from how he lay) or a notification wakes him. Apps that are there to be looked at
+   (turned more than 25 degrees from how he lay, once he has been still a moment) or a notification wakes him. In a
+   pocket he is never still, and jolting alone keeps the screen on for a minute at most. Apps that are there to be looked at
    (a game, the timer, the torch...) hold him awake while open. */
 #define DIM_BEFORE_S 5.0f
+#define MOVE_HOLD_S 60.0f /* jolting holds the screen no longer than this after a wake or a finger: keys on the move */
+#define REST_S 3.0f       /* asleep and still this long: from then on a turn wakes him */
 static struct {
     int after;      /* seconds to sleep, 0 = never */
     float idle, lp[3], g[3], ref[3]; /* ref: gravity, slowly: where the device was a second or two ago */
+    float since, rest; /* since: seconds from the last wake or finger; rest: still for this long, asleep, as g has it */
     bool moving_counts, locked; /* locked: in a pocket - only a deliberate press keeps or wakes the screen */
     bool dozed, dim, hold;
 } pw = {.after = 30};
@@ -614,7 +618,7 @@ int bib_display_level(void) { return s.dark ? 0 : pw.dim ? 25 : 100; }
 
 static void light_up(void)
 {
-    pw.idle = 0, pw.dozed = pw.dim = false;
+    pw.idle = pw.since = 0, pw.dozed = pw.dim = false;
     s.dark = false;
     s.dark_in = s.imu.face_down && FEAT(BIB_F_FACEDOWN) ? DARK_AGAIN_S : 0;
 }
@@ -811,7 +815,8 @@ void bib_imu(float ax, float ay, float az, float dt)
     /* picked up? gravity, smoothed, against how he lay when he dozed off */
     float k = fminf(1, dt * 5);
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
-    if (s.imu.energy > 0.35f && !pw.locked) pw.idle = 0; /* handled, not just carried */
+    pw.since += dt;
+    if (s.imu.energy > 0.35f && pw.since < MOVE_HOLD_S && !pw.locked) pw.idle = 0; /* handled, not just carried */
     if (s.imu.energy > 0.35f) s.untouched = 0;           /* and then he is not daydreaming either */
     if (fabsf(s.imu.tilt_x - s.tilt_seen[0]) + fabsf(s.imu.tilt_y - s.tilt_seen[1]) > 0.04f) /* tilted: the eyes roll */
         s.tilt_seen[0] = s.imu.tilt_x, s.tilt_seen[1] = s.imu.tilt_y, stir(0.8f);
@@ -829,7 +834,14 @@ void bib_imu(float ax, float ay, float az, float dt)
     if (pw.dozed && !pw.locked) {
         float d = pw.lp[0] * pw.g[0] + pw.lp[1] * pw.g[1] + pw.lp[2] * pw.g[2];
         float n = sqrtf((pw.lp[0] * pw.lp[0] + pw.lp[1] * pw.lp[1] + pw.lp[2] * pw.lp[2]) * (pw.g[0] * pw.g[0] + pw.g[1] * pw.g[1] + pw.g[2] * pw.g[2]));
-        if (n > 0.1f && d / n < 0.906f) light_up(); /* turned more than 25 degrees */
+        float same = n > 0.1f ? d / n : 1; /* the cosine of the angle from g */
+        if (pw.rest >= REST_S) {
+            if (same < 0.906f) light_up(); /* turned more than 25 degrees */
+        } else if (same < 0.990f || s.imu.energy > 0.1f) { /* still on the move, as in a pocket */
+            memcpy(pw.g, pw.lp, sizeof pw.g), pw.rest = 0;
+        } else {
+            pw.rest += dt;
+        }
     }
     if (!FEAT(BIB_F_FACEDOWN)) ev &= ~(IMU_FACE_DOWN | IMU_FACE_UP);
     if (ev & IMU_FACE_DOWN) { react(BIB_ASLEEP, INFINITY, "face down"); pet_event(&s.pet, PET_SLEEP); s.dark_in = DARK_AFTER_S; }
@@ -1071,7 +1083,7 @@ static void power(float dt)
 {
     if (lv_display_get_inactive_time(NULL) < 300 && !pw.locked) { /* a finger on the glass */
         if (pw.dozed) light_up();
-        pw.idle = 0;
+        pw.idle = pw.since = 0;
     }
     pw.idle += dt;
     if (pw.hold && !pw.locked) pw.idle = 0;
@@ -1080,7 +1092,7 @@ static void power(float dt)
     pw.dim = pw.idle > after - fminf(DIM_BEFORE_S, after * 0.5f);
     if (pw.idle > after) {
         s.dark = true, pw.dozed = true, pw.dim = false;
-        memcpy(pw.g, pw.lp, sizeof pw.g);
+        memcpy(pw.g, pw.lp, sizeof pw.g), pw.rest = 0;
     }
 }
 

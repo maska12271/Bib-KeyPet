@@ -107,7 +107,7 @@ class MainActivity : FlutterActivity() {
                     result.success(status())
                 }
                 "removeCity" -> { BibWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
-                "cityUp" -> { BibWeather.up(this, call.argument<Int>("index") ?: -1); result.success(status()) }
+                "cityMove" -> { BibWeather.move(this, call.argument<Int>("from") ?: -1, call.argument<Int>("to") ?: -1); result.success(status()) }
                 "listAdd" -> { BibList.add(this, call.argument<Int>("list") ?: 0, call.argument<String>("text") ?: ""); result.success(BibList.all(this)) }
                 "listToggle" -> { BibList.toggle(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
                 "listRemove" -> { BibList.remove(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
