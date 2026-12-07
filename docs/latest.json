@@ -1,7 +1,19 @@
 {
  "firmware": {
-  "version": "1.30.0",
+  "version": "1.31.0",
   "notes": [
+   {
+    "version": "1.31.0",
+    "new": [
+     "«Спросить» вслух: коснись ответа, и Биб прочитает его голосом телефона. Коснись ещё раз — замолчит. Нужно приложение 1.24.0"
+    ],
+    "en": [
+     "“Ask” out loud: tap an answer and Bib reads it in your phone’s voice. Tap again to stop. Needs app 1.24.0"
+    ],
+    "et": [
+     "„Küsi“ häälega: puuduta vastust ja Bib loeb selle telefoni häälega ette. Puuduta uuesti, et peatada. Vajab äppi 1.24.0"
+    ]
+   },
    {
     "version": "1.30.0",
     "new": [
@@ -327,10 +339,22 @@
   ]
  },
  "app": {
-  "version": "1.23.0",
-  "code": 28,
-  "sha256": "c56bb62a51d0e6f658d4c3f0f648c543675d2e876d84af7314acba656edeaa46",
+  "version": "1.24.0",
+  "code": 29,
+  "sha256": "76e30231b106b572ae3babe6bc17edb629b9a5654b222580cd4fbd0ce34a7fe4",
   "notes": [
+   {
+    "version": "1.24.0",
+    "new": [
+     "Ответы «Спросить» теперь можно слушать на Бибе: коснись ответа. Читает голос телефона, это бесплатно. Нужна прошивка 1.31.0"
+    ],
+    "en": [
+     "Answers from “Ask” can now be heard on Bib: tap the answer. Your phone’s voice reads it, free. Needs firmware 1.31.0"
+    ],
+    "et": [
+     "„Küsi“ vastuseid saab nüüd Bibil kuulata: puuduta vastust. Loeb telefoni hääl, tasuta. Vajab püsivara 1.31.0"
+    ]
+   },
    {
     "version": "1.23.0",
     "new": [
@@ -563,6 +587,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.23.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.24.0/bib.apk"
  }
 }
