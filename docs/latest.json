@@ -1,7 +1,19 @@
 {
  "firmware": {
-  "version": "1.28.0",
+  "version": "1.29.0",
   "notes": [
+   {
+    "version": "1.29.0",
+    "new": [
+     "Сколько Биб голоден, бодр и весел, теперь видно и в приложении: кнопка «Состояние» на главной"
+    ],
+    "en": [
+     "How hungry, rested and cheerful Bib is can now be seen in the app too: the “Stats” button on the home screen"
+    ],
+    "et": [
+     "Seda, kui näljane, puhanud ja rõõmus Bib on, näeb nüüd ka äpis: nupp „Näitajad“ avalehel"
+    ]
+   },
    {
     "version": "1.28.0",
     "new": [
@@ -9,6 +21,18 @@
      "Проспал: если будильник отложили или он звенел дольше двух минут, Биб потом минут десять сонный и ворчливый",
      "Без сил или не в духе Биб не играет: смотрит на игрушки, потом отводит глаза, и они падают с экрана",
      "Иногда, когда Биб голоден или скучает и задумался, над ним появляется облачко с едой или игрушкой"
+    ],
+    "en": [
+     "About: the “i” in the settings panel (or the version at its foot) shows Bib’s Bluetooth name, battery and version. “Restart” is there too: tap it twice",
+     "Overslept: if an alarm was snoozed or rang for over two minutes, Bib is sleepy and grumpy for about ten minutes",
+     "Too tired or not in the mood, Bib won’t play: it looks at the toys, looks away, and they fall off the screen",
+     "Now and then, hungry or bored and lost in thought, Bib gets a little cloud with food or a toy"
+    ],
+    "et": [
+     "Teave: „i“ seadete kardinal (või versioon all) näitab Bibi Bluetooth-nime, akut ja versiooni. Seal on ka „Taaskäivita“: vajuta kaks korda",
+     "Magas sisse: kui äratus lükati edasi või helises üle kahe minuti, on Bib umbes kümme minutit unine ja torisev",
+     "Väsinud või halvas tujus Bib ei mängi: vaatab mänguasju, pöörab pilgu ära ja need kukuvad ekraanilt",
+     "Mõnikord, kui Bib on näljane või igavleb ja unistab, ilmub tema kohale pilveke toidu või mänguasjaga"
     ]
    },
    {
@@ -18,6 +42,18 @@
      "Если экран не включали 5 минут, страница закрывается и возвращается лицо Биба",
      "Не гаснут: фонарик, шумомер, камера, «Где телефон», секундомер, пока идёт, и «Спросить», пока ждёт ответ и печатает его",
      "Когда заканчивается таймер, экран включается"
+    ],
+    "en": [
+     "The screen now goes dark in apps and games too when left alone (by the sleep timer). A touch or a button brings back the same page, not Bib’s face; the first touch only wakes the screen and presses nothing",
+     "If the screen stayed dark for 5 minutes, the page closes and Bib’s face comes back",
+     "These stay lit: the torch, noise meter, camera, “Find phone”, a running stopwatch, and “Ask” while it waits for and types the answer",
+     "When a timer ends, the screen lights up"
+    ],
+    "et": [
+     "Ekraan kustub nüüd ka äppides ja mängudes, kui neid ei puututa (uneajastiga). Puudutus või nupp toob tagasi sama lehe, mitte Bibi näo; esimene puudutus ainult äratab ekraani ega vajuta midagi",
+     "Kui ekraan oli 5 minutit pime, leht sulgub ja Bibi nägu tuleb tagasi",
+     "Ei kustu: taskulamp, mürakraad, kaamera, „Leia telefon“, käiv stopper ja „Küsi“, kuni ta vastust ootab ja trükib",
+     "Kui taimer lõpeb, läheb ekraan põlema"
     ]
    },
    {
@@ -25,6 +61,14 @@
     "new": [
      "«Спросить»: ответ появляется по словам, а длинный сам прокручивается вслед за текстом",
      "«Спросить» умеет искать в интернете (погода, новости, цены): под таким ответом мелко написано, с какого он сайта"
+    ],
+    "en": [
+     "“Ask”: the answer appears word by word, and a long one scrolls along by itself",
+     "“Ask” can search the internet (weather, news, prices): under such an answer a small line says which site it came from"
+    ],
+    "et": [
+     "„Küsi“: vastus ilmub sõna haaval ja pikk kerib ise kaasa",
+     "„Küsi“ oskab internetist otsida (ilm, uudised, hinnad): sellise vastuse all on väikeselt kirjas, mis saidilt see pärit on"
     ]
    },
    {
@@ -33,6 +77,16 @@
      "Три языка: английский, эстонский и русский. Язык выбирают в приложении или на панели, и Биб переключается сам",
      "Чувства и игры от друга показываются на вашем языке, даже если у друга выбран другой",
      "После обновления Биб начинает на английском: чтобы вернуть русский, выберите его в приложении или на панели"
+    ],
+    "en": [
+     "Three languages: English, Estonian and Russian. Choose it in the app or the panel and Bib switches by itself",
+     "A friend’s feelings and games show in your language, even if the friend uses another",
+     "After the update Bib starts in English: to get Russian back, choose it in the app or the panel"
+    ],
+    "et": [
+     "Kolm keelt: inglise, eesti ja vene. Vali see äpis või paneelis ja Bib vahetab ise",
+     "Sõbra tunded ja mängud kuvatakse sinu keeles, ka siis, kui sõbral on teine keel",
+     "Pärast uuendust alustab Bib inglise keeles: muu keele saamiseks vali see äpis või paneelis"
     ]
    },
    {
@@ -261,14 +315,44 @@
   ]
  },
  "app": {
-  "version": "1.21.0",
-  "code": 26,
-  "sha256": "1523f673789fa2a7a7b40ded9d847d0256aabe39456c03c65f421ea67d6287af",
+  "version": "1.22.0",
+  "code": 27,
+  "sha256": "f8f9ef8245a713518f781c700563dcaeb2ce78df8f4458f226ea141ad6fd0666",
   "notes": [
+   {
+    "version": "1.22.0",
+    "new": [
+     "Вместо «Покормить» — «Состояние»: еда, энергия, веселье, внимание и прогулки Биба (нужна прошивка 1.29.0)",
+     "Обновление приложения: сразу видна главная с ходом загрузки",
+     "Прошивка Биба больше не обновляется сама после приложения: сначала приложение спросит",
+     "Погода: города можно переставлять, первый — главный",
+     "«Что нового» теперь на выбранном языке"
+    ],
+    "en": [
+     "“Stats” instead of “Feed”: Bib’s food, energy, fun, attention and walks (needs firmware 1.29.0)",
+     "Updating the app takes you to the home screen, where the download shows",
+     "Bib’s firmware no longer updates by itself after the app: the app asks first",
+     "Weather: towns can be reordered, the first is the main one",
+     "“What’s new” is now in the chosen language"
+    ],
+    "et": [
+     "„Sööda“ asemel „Näitajad“: Bibi toit, energia, lõbu, hellus ja jalutus (vajab püsivara 1.29.0)",
+     "Äpi uuendamisel avaneb avaleht, kus on näha allalaadimine",
+     "Bibi püsivara ei uuene enam ise pärast äppi: äpp küsib enne",
+     "Ilm: linnu saab ümber tõsta, esimene on põhiline",
+     "„Mis on uut“ on nüüd valitud keeles"
+    ]
+   },
    {
     "version": "1.21.0",
     "new": [
      "Уведомления: новая настройка «Когда» — всегда или только когда телефон заблокирован"
+    ],
+    "en": [
+     "Notifications: a new “When” setting, always or only while the phone is locked"
+    ],
+    "et": [
+     "Teavitused: uus seade „Millal“ — alati või ainult lukus telefoniga"
     ]
    },
    {
@@ -276,6 +360,14 @@
     "new": [
      "Названия городов в погоде теперь на выбранном языке — и в приложении, и на Бибе",
      "Пока прошивка передаётся на Биба, экран телефона не гаснет"
+    ],
+    "en": [
+     "Town names in the weather are now in the chosen language, in the app and on Bib",
+     "While firmware is being sent to Bib, the phone’s screen stays on"
+    ],
+    "et": [
+     "Linnade nimed ilmas on nüüd valitud keeles, nii äpis kui Bibil",
+     "Kuni püsivara Bibile saadetakse, ei kustu telefoni ekraan"
     ]
    },
    {
@@ -284,6 +376,16 @@
      "Три языка: английский, эстонский и русский. Приложение спросит один раз, поменять можно в настройках, раздел «Вид»",
      "Выбранный язык уходит и на Биба (с прошивки 1.25.0)",
      "«Спросить» слушает и отвечает на выбранном языке"
+    ],
+    "en": [
+     "Three languages: English, Estonian and Russian. The app asks once; change it in the settings, under “Appearance”",
+     "The chosen language goes to Bib too (from firmware 1.25.0)",
+     "“Ask” listens and answers in the chosen language"
+    ],
+    "et": [
+     "Kolm keelt: inglise, eesti ja vene. Äpp küsib ühe korra; muuta saab seadetes, jaotises „Välimus“",
+     "Valitud keel läheb ka Bibile (alates püsivarast 1.25.0)",
+     "„Küsi“ kuulab ja vastab valitud keeles"
     ]
    },
    {
@@ -434,6 +536,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.21.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.22.0/bib.apk"
  }
 }
