@@ -398,8 +398,15 @@ class _HomePageState extends State<HomePage> {
 
   void _offerLater() => WidgetsBinding.instance.addPostFrameCallback((_) => _offer());
 
+  /// The app's update, from wherever it was asked: back to the home screen, where its progress shows.
+  void _updateApp() {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    if (homeScroll.hasClients) homeScroll.jumpTo(0);
+    _call('updateApp');
+  }
+
   /// A new version of the app, or of Bib's firmware: a window as soon as it is known, once; "Позже" skips it. With
-  /// both, the app goes first and Bib follows by itself when the new app is open.
+  /// both, the app goes first, and the new app asks about Bib's.
   Future<void> _offer() async {
     if (asking || !mounted || st['lang'] == null) return; // not over the choice of language
     final app = rel['appNew'] as String?;
@@ -408,22 +415,16 @@ class _HomePageState extends State<HomePage> {
       final then = _bibHasNew;
       final go = await _ask(tr('New app version $app', 'Äpi uus versioon $app', 'Новая версия приложения $app'), [
         ..._newerNotes(rel['appNotes'], rel['appVersion'] as String?),
-        if (then) tr('Then ${st['name'] ?? 'Bib'} updates too: open the app again, the rest is automatic.', 'Seejärel uueneb ka ${st['name'] ?? 'Bib'}: ava äpp uuesti, edasi läheb ise.', 'Потом обновится и ${st['name'] ?? 'Биб'}: открой приложение снова, дальше само.'),
+        if (then) tr('${st['name'] ?? 'Bib'} has an update too: open the app again and I’ll ask about it.', 'Ka Bibile (${st['name'] ?? 'Bib'}) on uuendus: ava äpp uuesti ja ma küsin selle kohta.', 'Для ${st['name'] ?? 'Биба'} тоже есть обновление: открой приложение снова, и я спрошу.'),
       ]);
       if (go) {
-        _call('updateApp', {'thenBib': then}); // the app restarts: nothing else to offer now
+        _updateApp(); // the app restarts: nothing else to offer now
       } else {
         _offerLater();
       }
       return;
     }
     if (_appBusy) return; // Bib waits for the app
-    if (rel['bibNow'] == true && st['state'] == 'on' && _bibHasNew && !_bibBusy) {
-      rel['bibNow'] = false;
-      offeredBib = '${st['name'] ?? tr('Bib', 'Bib', 'Биба')} ${rel['firmwareNew']}';
-      _call('updateBib'); // agreed to before the app was updated
-      return;
-    }
     final newest = rel['firmwareNew'] as String?;
     final have = _onBib;
     final name = st['name'] as String? ?? tr('Bib', 'Bib', 'Биба');
@@ -466,7 +467,7 @@ class _HomePageState extends State<HomePage> {
     final note = rel['appNote'] as String? ?? '';
     return _Section(title: tr('New app version', 'Äpi uus versioon', 'Новая версия приложения'), children: [
       Text(tr('${rel['appNew']} is out, you have ${rel['appVersion']}.', 'Saadaval on ${rel['appNew']}, sinul on ${rel['appVersion']}.', 'Доступна ${rel['appNew']}, у тебя ${rel['appVersion']}.')),
-      _Notes(_newerNotes(rel['appNotes'], rel['appVersion'] as String?)),
+      if (stage == 'none') _Notes(_newerNotes(rel['appNotes'], rel['appVersion'] as String?)), // under way: the progress is what matters
       const SizedBox(height: 8),
       if (stage == 'loading') _step(tr('Downloading', 'Laadin alla', 'Скачиваю'), (rel['appPercent'] as num?)?.toInt() ?? 0),
       if (stage == 'installing') Text(tr('Confirm the install in Android’s window.', 'Kinnita paigaldus Androidi aknas.', 'Подтверди установку в окне Android.'), style: TextStyle(color: P.sub)),
@@ -475,7 +476,7 @@ class _HomePageState extends State<HomePage> {
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton(
-              onPressed: _bibBusy ? null : () => _call('updateApp', {'thenBib': _bibHasNew}),
+              onPressed: _bibBusy ? null : _updateApp,
               child: Text(_bibBusy ? tr('Bib’s update finishes first', 'Enne lõpeb Bibi uuendus', 'Сначала закончится обновление Биба') : tr('Update the app', 'Uuenda äppi', 'Обновить приложение'))),
         ),
     ]);
@@ -527,6 +528,14 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
           ),
+          if (i > 0)
+            IconButton(
+                tooltip: tr('Move up', 'Liiguta üles', 'Поднять'),
+                icon: Ico('up', size: 20, color: P.sub),
+                onPressed: () {
+                  wxShown = 0; // the card shows the main one
+                  _weather('cityUp', {'index': i});
+                }),
           IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('close', size: 20, color: P.sub), onPressed: () => _weather('removeCity', {'index': i})),
         ]),
       if (error != null) Text(error, style: TextStyle(color: P.accentText, fontSize: 13)),
@@ -627,7 +636,7 @@ class _HomePageState extends State<HomePage> {
   String _state() => st['state'] as String? ?? 'off';
   bool get _linked => _state() == 'on';
   int get _pct => (st['bibBattery'] as num?)?.toInt() ?? -1;
-  bool fed = false; // «Покормить» was just pressed
+  final homeScroll = ScrollController();
   int wxShown = 0; // the town on the weather card
   int listShown = 0; // the list on the lists card
   final listField = TextEditingController();
@@ -725,16 +734,8 @@ class _HomePageState extends State<HomePage> {
           Expanded(
             flex: 2,
             child: _GhostPill(
-              label: fed ? tr('Yum!', 'Nämm!', 'Ням!') : tr('Feed', 'Sööda', 'Покормить'),
-              onTap: state == 'on'
-                  ? () {
-                      _call('send', {'line': 'feed'});
-                      setState(() => fed = true);
-                      Future.delayed(const Duration(seconds: 2), () {
-                        if (mounted) setState(() => fed = false);
-                      });
-                    }
-                  : null,
+              label: tr('Stats', 'Näitajad', 'Состояние'),
+              onTap: state == 'on' ? () => _push(_StatsPage(host: this)) : null,
             ),
           ),
         ]),
@@ -1192,7 +1193,7 @@ class _HomePageState extends State<HomePage> {
           gradient: RadialGradient(center: const Alignment(0, -1.1), radius: 1.05, colors: [P.glow, P.glow.withAlpha(0)]),
         ),
         child: SafeArea(
-          child: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 28), children: [
+          child: ListView(controller: homeScroll, padding: const EdgeInsets.fromLTRB(18, 0, 18, 28), children: [
             SizedBox(
               height: 64,
               child: Row(children: [
@@ -2466,6 +2467,85 @@ class _ChargePainter extends CustomPainter {
   bool shouldRepaint(_ChargePainter old) => old.rows != rows;
 }
 
+/// Bib's needs, asked every few seconds while the page is open (firmware 1.29.0 answers "pet").
+class _StatsPage extends StatefulWidget {
+  const _StatsPage({required this.host});
+  final _HomePageState host;
+
+  @override
+  State<_StatsPage> createState() => _StatsPageState();
+}
+
+class _StatsPageState extends State<_StatsPage> {
+  Timer? tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _askBib();
+    tick = Timer.periodic(const Duration(seconds: 3), (_) => _askBib());
+  }
+
+  void _askBib() => widget.host._call('send', {'line': 'pet'});
+
+  @override
+  void dispose() {
+    tick?.cancel();
+    super.dispose();
+  }
+
+  Widget _bar(String name, int pct) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(name, style: TextStyle(fontSize: 15, color: P.text))),
+            Text('$pct%', style: TextStyle(color: P.sub, fontFeatures: const [FontFeature.tabularFigures()])),
+          ]),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(value: pct / 100, minHeight: 8, color: pct < 25 ? P.bad : _good),
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final h = widget.host;
+    return _Page(
+      host: h,
+      title: h.st['name'] as String? ?? tr('Bib', 'Bib', 'Биб'),
+      rows: (_) {
+        final pet = (h.st['pet'] as List?)?.cast<int>();
+        if (pet == null) {
+          final old = h._onBib != null && _HomePageState._newer('1.29.0', h._onBib!);
+          return [
+            Text(
+                old
+                    ? tr('This needs Bib’s firmware 1.29.0 or newer.', 'Selleks on vaja Bibi püsivara 1.29.0 või uuemat.', 'Для этого нужна прошивка Биба 1.29.0 или новее.')
+                    : tr('Asking Bib…', 'Küsin Bibilt…', 'Спрашиваю Биба…'),
+                style: TextStyle(color: P.sub))
+          ];
+        }
+        return [
+          _Section(title: tr('How it is', 'Kuidas tal läheb', 'Как он'), children: [
+            _bar(tr('Food', 'Toit', 'Еда'), pet[0]),
+            _bar(tr('Energy', 'Energia', 'Энергия'), pet[1]),
+            _bar(tr('Fun', 'Lõbu', 'Веселье'), pet[2]),
+            _bar(tr('Attention', 'Hellus', 'Внимание'), pet[3]),
+            _bar(tr('Walks', 'Jalutus', 'Прогулки'), pet[4]),
+            const SizedBox(height: 6),
+            Text(tr('Steps today: ${pet[5]}', 'Samme täna: ${pet[5]}', 'Шагов сегодня: ${pet[5]}'), style: TextStyle(color: P.sub)),
+            if (pet[6] != 0) Text(tr('Asleep right now', 'Praegu magab', 'Сейчас спит'), style: TextStyle(color: P.sub)),
+            const SizedBox(height: 8),
+          ]),
+          Text(tr('Feed and play with it on Bib: swipe left on its face.', 'Sööda ja mängi temaga Bibil: tõmba näol vasakule.', 'Кормить и играть с ним — на самом Бибе: свайп влево по лицу.'), style: TextStyle(color: P.faint, fontSize: 13)),
+        ];
+      },
+    );
+  }
+}
+
 /// "Что нового" and its lines; nothing when there are none.
 class _Notes extends StatelessWidget {
   const _Notes(this.lines);
@@ -3611,7 +3691,7 @@ class _AppSettingsPage extends StatelessWidget {
           tint: P.sub,
           title: tr('App', 'Äpp', 'Приложение'),
           sub: newApp != null ? tr('${h.rel['appVersion']} → $newApp is out', '${h.rel['appVersion']} → saadaval $newApp', '${h.rel['appVersion']} → есть $newApp') : tr('${h.rel['appVersion'] ?? '—'}, the latest version', '${h.rel['appVersion'] ?? '—'}, uusim versioon', '${h.rel['appVersion'] ?? '—'} — последняя версия'),
-          trailing: newApp != null ? _SmallPill(tr('Update', 'Uuenda', 'Обновить'), h._bibBusy ? null : () => h._call('updateApp', {'thenBib': h._bibHasNew})) : null,
+          trailing: newApp != null ? _SmallPill(tr('Update', 'Uuenda', 'Обновить'), h._bibBusy ? null : h._updateApp) : null,
         ),
         _Row(
           icon: 'update',
@@ -3655,7 +3735,7 @@ List<(String, String)> get _faq => [
       tr('It depends on how often the screen is lit. “Battery” shows what is left: Bib works it out from how it drained in the last hours. Power saving in Bib’s settings makes it last longer.', 'Oleneb sellest, kui tihti ekraan põleb. Järelejäänut näeb jaotises „Aku“: Bib arvutab selle viimaste tundide tühjenemise järgi. Energiasääst Bibi seadetes pikendab tööaega.', 'Зависит от того, как часто горит экран. Сколько осталось, видно в «Батарее»: Биб считает по тому, как разряжался '
             'последние часы. Энергосбережение в настройках Биба продлевает работу.')),
   (tr('How do I charge Bib?', 'Kuidas Bibi laadida?', 'Как зарядить Биба?'), tr('With a USB-C cable. It is happy on the charger but not fed by it: feeding is your job.', 'USB-C kaabliga. Laadijal on ta rõõmus, aga kõht täis ei saa: söötma pead ise.', 'Кабелем USB-C. На зарядке он радуется, но не наедается: кормить его нужно самому.')),
-  (tr('How do I feed Bib?', 'Kuidas Bibi sööta?', 'Как покормить Биба?'), tr('Tap “Feed” on the app’s home screen or “Feed” on its page (swipe left on its face). Feed too often and it feels sick.', 'Vajuta äpi avalehel „Sööda“ või tema lehel „Sööda“ (tõmba näol vasakule). Liiga sagedase söötmise peale hakkab tal paha.', 'Нажми «Покормить» на главной в приложении или «Кормить» на его странице (свайп влево по лицу). '
+  (tr('How do I feed Bib?', 'Kuidas Bibi sööta?', 'Как покормить Биба?'), tr('Tap “Feed” on its page (swipe left on its face). Feed too often and it feels sick. “Stats” in the app shows how hungry it is.', 'Vajuta tema lehel „Sööda“ (tõmba näol vasakule). Liiga sagedase söötmise peale hakkab tal paha. Äpi „Näitajad“ näitab, kui näljane ta on.', 'Нажми «Кормить» на его странице (свайп влево по лицу). '
             'Если кормить слишком часто, ему станет плохо.')),
   (tr('How do I update Bib?', 'Kuidas Bibi uuendada?', 'Как обновить Биба?'),
       tr('When a new version is out, the app offers it by itself. Keep Bib close and don’t close the app while it is sending: it restarts by itself afterwards.', 'Kui ilmub uus versioon, pakub äpp seda ise. Hoia Bib lähedal ja ära sulge äppi, kuni saatmine käib: pärast taaskäivitub ta ise.', 'Когда выходит новая версия, приложение само предложит её. Держи Биба рядом и не закрывай приложение, пока идёт '
@@ -3680,7 +3760,7 @@ List<_Guide> get _guides => [
   ], buttons: true),
   _Guide(tr('Mood and care', 'Tuju ja hoolitsus', 'Настроение и забота'), 'mood', Color(0xFF3FBF7F), [
     (tr('Bib is alive', 'Bib on elus', 'Биб живой'), tr('It gets hungry and sleepy and needs fun, affection and walks. Its mood depends on these.', 'Tal on nälg, uni, lõbu, hellus ja jalutuskäigud. Nendest oleneb tema tuju.', 'У него есть голод, сон, веселье, ласка и прогулки. От них зависит, какое у него настроение.')),
-    (tr('Feed it', 'Sööda teda', 'Корми его'), tr('Tap “Feed” in the app or on Bib’s page. The charger is not food: it only makes Bib happy. Unfed for long, it starves; fed without measure, it feels sick.', 'Vajuta „Sööda“ äpis või Bibi lehel. Laadimine pole toit: see teeb ta ainult rõõmsaks. Kui teda kaua ei sööda, on tal nälg; kui söödad mõõdutundetult, hakkab paha.', 'Нажми «Покормить» в приложении или «Кормить» на странице Биба. Зарядка — не еда: на ней он только радуется. Если его долго '
+    (tr('Feed it', 'Sööda teda', 'Корми его'), tr('Tap “Feed” on Bib’s page (swipe left on its face); “Stats” in the app shows how it is. The charger is not food: it only makes Bib happy. Unfed for long, it starves; fed without measure, it feels sick.', 'Vajuta „Sööda“ Bibi lehel (tõmba näol vasakule); äpi „Näitajad“ näitab, kuidas tal läheb. Laadimine pole toit: see teeb ta ainult rõõmsaks. Kui teda kaua ei sööda, on tal nälg; kui söödad mõõdutundetult, hakkab paha.', 'Нажми «Кормить» на странице Биба (свайп влево по лицу), а в приложении «Состояние» покажет, как он. Зарядка — не еда: на ней он только радуется. Если его долго '
             'не кормить, он голодает; если кормить без меры, ему станет плохо.')),
     (tr('Play and stroke', 'Mängi ja paita', 'Играй и гладь'), tr('Games cheer it up, and stroking the screen with a finger makes it happy. Left alone for long, it misses you.', 'Mängud teevad ta rõõmsaks, ja kui paitad sõrmega ekraani, on ta õnnelik. Kui teda kaua ei puututa, hakkab tal igav.', 'Игры веселят его, а если гладить экран пальцем, он радуется. Если его долго не трогать, он скучает.')),
     (tr('Take it for walks', 'Käi temaga jalutamas', 'Гуляй с ним'), tr('Bib counts steps: a walk with it in your pocket is care too.', 'Bib loeb samme: jalutuskäik, kui ta on taskus, on samuti hoolitsus.', 'Биб считает шаги: прогулка с ним в кармане — тоже забота.')),

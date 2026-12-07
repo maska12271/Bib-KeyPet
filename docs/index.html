@@ -970,7 +970,7 @@ function news() {
   const all = fw && fw.notes || [];
   let list = cfg ? all.filter(e => newer(e.version, cfg.ver)) : [];
   if (!list.length) list = all.slice(0, 1);
-  $('newsList').replaceChildren(...list.flatMap(e => e.new).map(line => Object.assign(document.createElement('li'), {textContent: line})));
+  $('newsList').replaceChildren(...list.flatMap(e => e[lang] || e.new).map(line => Object.assign(document.createElement('li'), {textContent: line})));
   $('news').hidden = !list.length;
 }
 function otaInfo() {
@@ -1151,7 +1151,7 @@ function setLang(l) {
   $('pick').hidden = true;
   relang();
   if (port || ble) send('lang ' + l);
-  if (changed) { wxShow(); weather(true); } /* the towns' labels, and Bib's lines */
+  if (changed) { wxShow(); weather(true); news(); } /* the towns' labels, Bib's lines, what is new */
 }
 for (const id of ['pick', 'langs']) $(id).onclick = e => { if (e.target.dataset.lang) setLang(e.target.dataset.lang); };
 relang();

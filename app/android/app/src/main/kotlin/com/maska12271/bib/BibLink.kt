@@ -95,6 +95,10 @@ object BibLink {
     @Volatile var input: Int? = null
         private set
 
+    /** Bib's needs, as it answers "pet": food, energy, fun, attention, walks (%), steps today, asleep; null unknown. */
+    @Volatile var pet: List<Int>? = null
+        private set
+
     /** Bib is ringing because «Найти» was pressed here (it gives up by itself after a minute). */
     @Volatile var bibFinding = false
         private set
@@ -180,7 +184,7 @@ object BibLink {
         if (s != "on") { bibBattery = -1; bibCharging = false; input = null }
         state = s
         if (s != "on") night = null // whose it was: unknown until a Bib says so again
-        if (s != "on") { settings = null; privacy = null }
+        if (s != "on") { settings = null; privacy = null; pet = null }
         main.post { watchers.forEach { it() } }
     }
 
@@ -336,6 +340,7 @@ object BibLink {
         when (p[1]) {
             "far" -> p.getOrNull(2)?.let { BibFar.marker(it) }
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
+            "pet" -> p.drop(2).mapNotNull { it.toIntOrNull() }.takeIf { it.size == 7 }?.let { pet = it; set(state) }
             "night" -> send("config") // switched on Bib, or by its clock
             "input" -> p.getOrNull(2)?.toIntOrNull()?.let { input = if (it < 0) null else it; set(state) }
             "askkey" -> p.getOrNull(2)?.let { BibAsk.setKey(ctx, it); set(state) }

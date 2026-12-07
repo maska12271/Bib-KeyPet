@@ -6,8 +6,8 @@ Build first (idf.py -C firmware build), then:
    python tools/publish.py --app-only   the APK alone, the firmware left as published
    python tools/publish.py --app    and the built APK as the newest app: it prints the command that puts it into a
                                     GitHub release; run that, then commit and push (the app sees docs/latest.json)
-What is new in each version is written in tools/notes.json (the app and the panel show it); the current version must
-have its lines there.
+What is new in each version is written in tools/notes.json (the app and the panel show it): {"ru", "en", "et"} lines
+(old versions: Russian only, a plain list); the current version must have all three.
 The app updates itself only from an APK signed with the same key as the one installed (this computer's debug key)."""
 import base64
 import hashlib
@@ -23,12 +23,13 @@ APK = "app/build/app/outputs/flutter-apk/app-release.apk"
 
 
 def notes(kind, version):
-    """[{version, new: [lines]}], newest first, from tools/notes.json."""
+    """[{version, new: [Russian lines, all older apps read], en, et}], newest first, from tools/notes.json."""
     all_notes = json.loads(read("tools/notes.json"))[kind]
-    if version not in all_notes:
-        sys.exit(f"tools/notes.json: write what is new in {kind} {version}")
+    if not isinstance(all_notes.get(version), dict) or not all(all_notes[version].get(k) for k in ("ru", "en", "et")):
+        sys.exit(f"tools/notes.json: write what is new in {kind} {version} in ru, en and et")
     newest_first = sorted(all_notes, key=lambda v: [int(x) for x in v.split(".")], reverse=True)
-    return [{"version": v, "new": all_notes[v]} for v in newest_first]
+    return [{"version": v, "new": n["ru"], "en": n["en"], "et": n["et"]} if isinstance(n, dict) else {"version": v, "new": n}
+            for v in newest_first for n in [all_notes[v]]]
 
 
 def read(path):

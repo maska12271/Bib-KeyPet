@@ -107,6 +107,7 @@ class MainActivity : FlutterActivity() {
                     result.success(status())
                 }
                 "removeCity" -> { BibWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
+                "cityUp" -> { BibWeather.up(this, call.argument<Int>("index") ?: -1); result.success(status()) }
                 "listAdd" -> { BibList.add(this, call.argument<Int>("list") ?: 0, call.argument<String>("text") ?: ""); result.success(BibList.all(this)) }
                 "listToggle" -> { BibList.toggle(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
                 "listRemove" -> { BibList.remove(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
@@ -153,7 +154,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "checkReleases" -> { BibReleases.check(true); result.success(null) }
                 "updateBib" -> { BibReleases.updateBib(this); result.success(null) }
-                "updateApp" -> { BibReleases.updateApp(this, call.argument<Boolean>("thenBib") ?: false); result.success(null) }
+                "updateApp" -> { BibReleases.updateApp(this); result.success(null) }
                 "startUpdate" -> { BibUpdate.start(); result.success(null) }
                 "cancelUpdate" -> { BibUpdate.cancel(); result.success(null) }
                 "send" -> { BibLink.send(call.argument<String>("line") ?: ""); result.success(null) }
@@ -236,6 +237,7 @@ class MainActivity : FlutterActivity() {
         "when" to BibNotifications.whenSent(this),
         "night" to BibLink.night,
         "bib" to BibLink.settings,
+        "pet" to BibLink.pet,
         "farReady" to BibFar.code(this).isNotEmpty(),
         "farFriend" to BibLink.farFriend,
         "friendName" to BibLink.friendName,

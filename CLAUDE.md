@@ -123,8 +123,8 @@ weather…); `lang_test` (run by check.py) wants the same %s/%d in all three and
 page. The app asks once at its first start, the panel at its first opening; both send `lang en|et|ru` on every
 connection and on a change; Bib keeps it (NVS `lang`, `@C` `lang`; `shell_language` rebuilds the screens). Two friends'
 Bibs send feelings and games as numbers, so each reads them in its own language. «Спросить» sends `lang` to the Worker
-(none: Russian, an older app). bibsim event `=et`, status `lang=`. Release notes (tools/notes.json) and docs/guide are
-Russian only.
+(none: Russian, an older app). bibsim event `=et`, status `lang=`. Release notes (tools/notes.json) are `{ru, en, et}`
+(`new` in latest.json stays Russian for older apps); docs/guide is Russian only.
 
 **Look** (`ui/theme.c`): one, «Приборка»; `th->…` colours and fonts, `th_*` helpers for the pages (capitals by `th_label`,
 which stops at 92 bytes; `th_text` does not).
@@ -235,7 +235,8 @@ address is remembered (NVS `apps`) to give Android the mouse-only HID map (no hi
 out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Bib (dismiss, calls, music).
 Also out: `@A input 0|1` (the phone listens to Bib's HID keys, the camera's shutter: Android only after «Ввод» is switched on
 for Bib in its Bluetooth settings; ble.c watches the subscription, Bib's camera page and the app's checklist say so) and
-`@A askkey <key>` (the answer to `askkey`). The app's screen (lib/main.dart): home = Bib's face, battery, «Где ты?», then the weather and the lists cards; the app's settings
+`@A askkey <key>` (the answer to `askkey`). The app's screen (lib/main.dart): home = Bib's face, battery, «Где ты?», «Состояние» (sends `pet` every 3 s -> `@A pet
+<food> <energy> <fun> <love> <walk> <steps> <asleep>`), then the weather (towns reordered there, the first is the main one) and the lists cards; the app's settings
 page holds the rest (Bib's own settings, the theme: system/light/dark in prefs `theme`, Спросить, камера, уведомления, друг,
 батарея, permissions, updates, version); a manual (common questions, guides). Colours come from the palette `P` (`Pal`,
 dark and light): never a fixed white or black for text; icons are drawn by `Ico` (no stock Material icons).

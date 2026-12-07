@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  * comes from a GitHub release and goes to Android's installer, which asks before installing and takes it only if it
  * is signed like the app already here.
  * Never both at once: installing the app closes it, which would break Bib's update half-way. With both new, the app
- * goes first ("bibAfterApp" remembers to carry on with Bib once the new app is open).
+ * goes first; the new app then asks about Bib's like any other time.
  */
 object BibReleases {
     private const val SITE = "https://maska12271.github.io/Bib-KeyPet/"
@@ -35,14 +35,14 @@ object BibReleases {
 
     private var firmware: String? = null // the newest versions, once asked
     private var app: JSONObject? = null
-    private var firmwareNotes: List<Map<String, Any>> = emptyList()
+    private var firmwareInfo: JSONObject? = null
 
-    /** What is new, newest first: [{version, new: [lines]}] (latest.json "notes"). */
+    /** What is new, newest first: [{version, new: [lines]}] (latest.json "notes": "en" and "et" beside the Russian "new"). */
     private fun notes(of: JSONObject?): List<Map<String, Any>> {
         val list = of?.optJSONArray("notes") ?: return emptyList()
         return (0 until list.length()).map { i ->
             val e = list.getJSONObject(i)
-            val lines = e.getJSONArray("new")
+            val lines = e.optJSONArray(BibLang.code) ?: e.getJSONArray("new")
             mapOf("version" to e.getString("version"), "new" to (0 until lines.length()).map { lines.getString(it) })
         }
     }
@@ -53,8 +53,6 @@ object BibReleases {
     private var appStage = "none" // none | loading | installing
     private var appPercent = 0
     private var appNote = ""
-    private var forget: (() -> Unit)? = null // drops "bibAfterApp" if the app's update fails
-    private const val THEN_BIB_MS = 30 * 60 * 1000L // longer ago than this, Bib's update asks again as usual
     var onChange: (() -> Unit)? = null
     fun bibLoading() = fwLoading // Bib's firmware is being downloaded for him
 
@@ -72,10 +70,8 @@ object BibReleases {
         val newer = app?.takeIf { it.optLong("code") > code }
         return mapOf(
             "type" to "releases", "appVersion" to name, "appNew" to newer?.optString("version"),
-            "firmwareNew" to firmware, "firmwareNotes" to firmwareNotes, "appNotes" to notes(app), "checking" to checking, "error" to error, "firmwareLoading" to fwLoading,
+            "firmwareNew" to firmware, "firmwareNotes" to notes(firmwareInfo), "appNotes" to notes(app), "checking" to checking, "error" to error, "firmwareLoading" to fwLoading,
             "appStage" to appStage, "appPercent" to appPercent, "appNote" to appNote,
-            // the app was updated for this too: now Bib, by itself
-            "bibNow" to (newer == null && System.currentTimeMillis() - BibLink.prefs(ctx).getLong("bibAfterApp", 0) < THEN_BIB_MS),
         )
     }
 
@@ -90,7 +86,7 @@ object BibReleases {
                 val j = JSONObject(String(get(SITE + "latest.json?t=" + System.currentTimeMillis()) {}))
                 main.post {
                     firmware = j.optJSONObject("firmware")?.optString("version")
-                    firmwareNotes = notes(j.optJSONObject("firmware"))
+                    firmwareInfo = j.optJSONObject("firmware")
                     app = j.optJSONObject("app")
                     checkedAt = SystemClock.elapsedRealtime()
                     checking = false
@@ -112,7 +108,6 @@ object BibReleases {
     /** The newest firmware from the panel, then on to Bib. */
     fun updateBib(ctx: Context) {
         if (fwLoading || BibUpdate.busy() || appUpdating()) return
-        BibLink.prefs(ctx).edit().remove("bibAfterApp").apply()
         fwLoading = true
         error = ""
         changed()
@@ -138,8 +133,8 @@ object BibReleases {
         }
     }
 
-    /** The newest APK: downloaded, checked, handed to Android's installer. thenBib: Bib's update is to follow. */
-    fun updateApp(ctx: Context, thenBib: Boolean) {
+    /** The newest APK: downloaded, checked, handed to Android's installer. */
+    fun updateApp(ctx: Context) {
         val a = app ?: return
         val c = ctx.applicationContext
         if (appStage == "loading") return
@@ -148,9 +143,6 @@ object BibReleases {
             changed()
             return
         }
-        val prefs = BibLink.prefs(c)
-        prefs.edit().apply { if (thenBib) putLong("bibAfterApp", System.currentTimeMillis()) else remove("bibAfterApp") }.apply()
-        forget = { prefs.edit().remove("bibAfterApp").apply() }
         if (!c.packageManager.canRequestPackageInstalls()) {
             appNote = tr("Allow Bib to install apps, then come back and tap “Update” again", "Luba Bibil äppe paigaldada, siis tule tagasi ja vajuta uuesti „Uuenda“", "Разреши «Бибу» устанавливать приложения, потом вернись и нажми «Обновить» ещё раз")
             changed()
@@ -177,7 +169,6 @@ object BibReleases {
     }
 
     fun installFailed(why: String) {
-        forget?.invoke() // no new app: nothing to carry on with
         appStage = "none"
         appNote = why
         changed()

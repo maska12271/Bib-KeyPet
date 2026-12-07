@@ -8,7 +8,7 @@
    why = [kind, which, value]: the branch of the tree that picked the mood (ui/pet.h pet_mood_why).
    Commands in: mood <i> | auto | react <i> <s> | need <0-4> <v> | day <v> | annoy <v> | urge <i> <line>
                 pool <great> <good> <meh> | set <knob> <v> | feat <f> <0|1> | hic | dream | friend [send n|meet|forget] | eco <0|1> | bat [clear] | demo <s> [i ...] | hist | names | tune
-                open <app> | home | btn <0|1> | meet | feed | play | sleep | wake | rare [mood] | game <0 won|1 lost|2 record> */
+                open <app> | home | btn <0|1> | meet | pet | feed | play | sleep | wake | rare [mood] | game <0 won|1 lost|2 record> */
 #include "board.h"
 #include "esp_pm.h"
 #include "driver/usb_serial_jtag.h"
@@ -542,6 +542,13 @@ static void command(char *line)
     if (!strcmp(c, "names")) { names(); return; }
     if (!strcmp(c, "tune")) { tune(); return; }
     if (!strcmp(c, "config")) { config(); return; }
+    if (!strcmp(c, "pet")) { /* the app's «Stats»: each need in %, steps today, asleep */
+        char t[80];
+        snprintf(t, sizeof t, "@A pet %d %d %d %d %d %d %d\n", (int)(p->food * 100 + .5f), (int)(p->energy * 100 + .5f),
+                 (int)(p->fun * 100 + .5f), (int)(p->love * 100 + .5f), (int)(p->walk * 100 + .5f), (int)p->steps_today, p->asleep);
+        put(t);
+        return;
+    }
     if (!strcmp(c, "dicet")) { char t[96]; snprintf(t, sizeof t, "@D %s\n", apps_dice_timing()); put(t); return; }
     if (!strcmp(c, "stack")) { printf("stack: debug task %u bytes never used\n", (unsigned)uxTaskGetStackHighWaterMark(NULL)); return; }
     if (!strcmp(c, "status")) { /* "status full": everything each second over Bluetooth too (the developer page) */

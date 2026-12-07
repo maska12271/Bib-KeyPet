@@ -96,6 +96,15 @@ object BibWeather {
         send(ctx)
     }
 
+    /** One town up a place; the first is the main one, on Bib too. */
+    fun up(ctx: Context, index: Int) {
+        val list = load(ctx)
+        if (index <= 0 || index >= list.size) return
+        list.add(index - 1, list.removeAt(index))
+        save(ctx, list)
+        send(ctx)
+    }
+
     /** The kept forecasts to Bib, the towns in their order. */
     fun send(ctx: Context) {
         if (BibLink.state != "on") return
