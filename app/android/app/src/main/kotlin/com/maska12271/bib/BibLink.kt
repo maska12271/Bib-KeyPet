@@ -212,6 +212,7 @@ object BibLink {
         ota = null
         synchronized(queue) { queue.clear(); writing = false }
         BibUpdate.linkLost()
+        BibSay.stop()
         set("off")
     }
 
@@ -245,7 +246,7 @@ object BibLink {
         synchronized(queue) {
             if (writing) return
             next = queue.removeFirstOrNull()
-            if (next == null && ota != null) packet = BibUpdate.nextPacket(mtu - 3)
+            if (next == null && ota != null) packet = BibUpdate.nextPacket(mtu - 3) ?: BibSay.nextPacket(mtu - 3)
             if (next == null && packet == null) return
             writing = true
         }
@@ -277,7 +278,7 @@ object BibLink {
                     writing = false
                     next?.let { queue.addFirst(it) }
                 }
-                p?.let { BibUpdate.unsent(it) }
+                p?.let { if (BibUpdate.busy()) BibUpdate.unsent(it) else BibSay.unsent(it) }
                 main.postDelayed({ pump() }, 20)
             }
         } catch (_: SecurityException) {
@@ -339,6 +340,7 @@ object BibLink {
         val ctx = app ?: return
         when (p[1]) {
             "far" -> p.getOrNull(2)?.let { BibFar.marker(it) }
+            "say" -> BibSay.onBib(ctx, p.getOrNull(2), p.getOrNull(3)) // an answer tapped on Bib
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
             "pet" -> p.drop(2).mapNotNull { it.toIntOrNull() }.takeIf { it.size == 7 }?.let { pet = it; set(state) }
             "night" -> send("config") // switched on Bib, or by its clock

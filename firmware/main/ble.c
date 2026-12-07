@@ -14,6 +14,7 @@
    neither notifications nor music is a computer too, and a computer once seen is known by its address.
    Everything the UI sees goes through phone.h, like the simulator's fake phone. */
 #include "lang.h"
+#include "ask.h"
 #include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -870,7 +871,16 @@ static int ota_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     uint16_t n = 0;
     ble_hs_mbuf_to_flat(ctxt->om, d, sizeof d, &n);
     dbg_last = esp_timer_get_time();
-    ota_data(d, n);
+    if (ota_active()) {
+        ota_data(d, n);
+        return 0;
+    }
+    int again = ask_say_data(d, n); /* no update running: the sound of an answer (ask.h) */
+    if (again >= 0) {
+        char t[32];
+        snprintf(t, sizeof t, "@A say resend %d\n", again);
+        debug_put(t);
+    }
     return 0;
 }
 

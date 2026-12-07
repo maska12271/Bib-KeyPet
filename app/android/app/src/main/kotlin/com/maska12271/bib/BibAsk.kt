@@ -53,7 +53,13 @@ object BibAsk {
     }
 
     /** A new recording is coming: an answer still on its way is for nobody. */
-    fun forget() { asked++ }
+    fun forget() {
+        asked++
+        BibSay.stop()
+    }
+
+    @Volatile var lastAnswer: String? = null // what a tap on Bib reads aloud (BibSay)
+
 
     /** On the main thread: the whole question as understood, and the cut of it that Bib shows. */
     fun heard(ctx: Context, question: String, shown: String) {
@@ -78,6 +84,7 @@ object BibAsk {
                     return@post
                 }
                 history.add(question to answer)
+                lastAnswer = answer.substringBefore(" ¦ ") // the source is shown, not said
                 while (history.size > 3) history.removeAt(0)
                 talkedAt = SystemClock.elapsedRealtime()
                 pieces(answer).forEach { BibLink.send("ask part $it") }

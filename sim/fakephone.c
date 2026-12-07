@@ -322,7 +322,44 @@ static bool fake_voice(const uint8_t *adpcm, int bytes, int samples)
     return true;
 }
 
-void fake_voice_init(void) { ask_on_send(fake_voice); }
+/* the answer read aloud: three seconds of a tone, the fourth packet lost once so that it is asked for again */
+static struct { uint8_t data[3 * ASK_RATE / 2]; int at; bool lost; lv_timer_t *t; } fs;
+
+static void fake_say_send(lv_timer_t *t)
+{
+    (void)t;
+    for (int k = 0; k < 12 && fs.at < (int)sizeof fs.data; k++) {
+        uint8_t p[244] = {(uint8_t)fs.at, (uint8_t)(fs.at >> 8), (uint8_t)(fs.at >> 16), 0};
+        int n = (int)sizeof fs.data - fs.at < 240 ? (int)sizeof fs.data - fs.at : 240;
+        memcpy(p + 4, fs.data + fs.at, (size_t)n);
+        fs.at += n;
+        if (fs.at == 4 * 240 && !fs.lost) { fs.lost = true; continue; }
+        int again = ask_say_data(p, n + 4);
+        if (again >= 0) fs.at = again;
+    }
+}
+
+static void fake_say_begin(lv_timer_t *t)
+{
+    (void)t;
+    if (fv.mode == 8) { ask_line("nosay нет голоса на телефоне"); return; }
+    static int16_t pcm[3 * ASK_RATE];
+    for (int i = 0; i < 3 * ASK_RATE; i++) pcm[i] = (int16_t)((i / 20 & 1 ? 6000 : -6000));
+    ask_adpcm(pcm, 3 * ASK_RATE, fs.data);
+    fs.at = 0, fs.lost = false;
+    char line[24];
+    snprintf(line, sizeof line, "say %d", (int)sizeof fs.data);
+    ask_line(line);
+    fs.t = lv_timer_create(fake_say_send, 20, NULL);
+}
+
+static void fake_say(bool start)
+{
+    if (fs.t) lv_timer_delete(fs.t), fs.t = NULL;
+    if (start) fake_later(fake_say_begin, 400);
+}
+
+void fake_voice_init(void) { ask_on_send(fake_voice), ask_on_say(fake_say); }
 void fake_voice_phone(int mode) { fv.mode = mode; }
 const char *fake_voice_report(void)
 {

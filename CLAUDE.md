@@ -192,8 +192,11 @@ its own key `k1.<address>.<tag>`, written at the factory by `tools/askkey.py`, w
 or `ask error <why>` (ask.h; a line to Bib holds 399 bytes over Bluetooth, 199 over the cable). An app that never says
 `think` shows the question only. With the app closed the recognizer works only through a foreground service of the
 microphone's kind (`BibService`), which Android grants when it is started from the screen: after a phone restart, once
-the app is opened. On the answer a drag scrolls, a held finger asks again. The answer is laid out whole and uncovered a word every 100 ms (two boxes of `th->bg` over the label), the text scrolling after it until a finger touches it (status `typed=<bytes>`). bibsim `v0..v6`, status
-`ask=… reply=<bytes>@<scrolled>`; the Worker has `npm test`.
+the app is opened. On the answer a drag scrolls, a held finger asks again. The answer is laid out whole and uncovered a word every 100 ms (two boxes of `th->bg` over the label), the text scrolling after it until a finger touches it (status `typed=<bytes>`). A tap on the answer reads it aloud: Bib `@A say`, the app makes a WAV with the phone's voice (`BibSay.kt`, Google's
+engine), answers `ask say <bytes>` and streams 16 kHz ADPCM on the update characteristic as `[offset][bytes]` (`@A say
+resend <offset>` after a gap, `@A say stop`), or `ask nosay <why>`; it plays as it comes (`voice_stream`, 45 s at most).
+bibsim `v0..v8`, status
+`ask=… reply=<bytes>@<scrolled> say=…`; the Worker has `npm test`.
 
 **Boba and Biba** (`ui/friend.c`, protocol in friend.h): two Bibs introduced once hear each other's 8-byte marker in
 the scan response (ble.c: short listens as `friend_listen` says, no connection). Magic `p` = presence (mood, a feeling,

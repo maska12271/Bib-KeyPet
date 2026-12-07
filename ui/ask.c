@@ -21,6 +21,9 @@
 #define EYES 240                        /* the thinking face */
 #define TEXT_W 340
 #define FOOT 390                        /* a typed line is kept above this: the round edge */
+#define SAY_MAX (ASK_RATE / 2 * 45)     /* bytes: 45 s of speech */
+#define SAY_LEAD ASK_RATE               /* bytes in before the first sound: two seconds */
+#define SAY_WAIT_MS 10000               /* the phone has this long to begin */
 
 enum { A_IDLE, A_REC, A_WAIT, A_THINK, A_HEARD, A_ANSWER, A_ERROR };
 static const char *const state_name[] = {"idle", "rec", "wait", "think", "heard", "answer", "error"};
@@ -81,6 +84,115 @@ static void normalize(int16_t *s, int n) /* the voice up to about -2 dBFS at its
     g = g > 8 ? 8 : g;
     if (g <= 1.05f) return;
     for (int i = 0; i < n; i++) s[i] = (int16_t)(s[i] * g);
+}
+
+/* ---------- the answer read aloud: the phone's voice comes in as ADPCM and plays as it comes ---------- */
+enum { SAY_OFF, SAY_ASKED, SAY_ON, SAY_FAILED };
+static struct {
+    void (*ask)(bool);
+    uint8_t *data;          /* kept once there: the speaker's task reads it */
+    volatile int total, have;
+    int at, pred, index, starved; /* the speaker's side: samples played, the decoder, samples waited for */
+    bool gap;               /* told to send again from have */
+    int state;
+    uint32_t since;
+    char why[96];
+    lv_obj_t *pill;
+} say;
+
+static bool say_next(int16_t *out) /* the speaker's task */
+{
+    int byte = say.at / 2, lead = say.total < SAY_LEAD ? say.total : SAY_LEAD;
+    if (byte >= say.total) return false;
+    if (byte >= say.have || (!say.at && say.have < lead)) {
+        *out = 0;
+        return ++say.starved < ASK_RATE * 5; /* five seconds of nothing: the link is gone */
+    }
+    say.starved = 0;
+    int code = say.data[byte] >> (say.at & 1 ? 4 : 0) & 15, step = steps[say.index], delta = step >> 3;
+    if (code & 4) delta += step;
+    if (code & 2) delta += step >> 1;
+    if (code & 1) delta += step >> 2;
+    say.pred += code & 8 ? -delta : delta;
+    say.pred = say.pred > 32767 ? 32767 : say.pred < -32768 ? -32768 : say.pred;
+    say.index += index_step[code & 7];
+    say.index = say.index < 0 ? 0 : say.index > 88 ? 88 : say.index;
+    say.at++;
+    *out = (int16_t)say.pred;
+    return true;
+}
+
+int ask_say_data(const uint8_t *p, int n)
+{
+    if (say.state != SAY_ON || n <= 4) return -1;
+    int at = (int)(p[0] | p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24), len = n - 4;
+    if (at != say.have) {
+        if (say.gap || at < say.have) return -1;
+        say.gap = true;
+        return say.have;
+    }
+    if (len > say.total - at) len = say.total - at;
+    if (len > 0) memcpy(say.data + at, p + 4, (size_t)len), say.have = at + len, say.gap = false;
+    return -1;
+}
+
+static void say_show(void) /* the line at the top of an answer: that it can be heard, what the voice is doing */
+{
+    if (!say.pill) return;
+    bool on = ak.state == A_ANSWER && say.ask;
+    lv_obj_set_flag(say.pill, LV_OBJ_FLAG_HIDDEN, !on);
+    if (on) lv_label_set_text(say.pill, th_label(say.state == SAY_ASKED ? "…" : say.state == SAY_ON ? tr(TX_ASK_TAP_STOP)
+                                                 : say.state == SAY_FAILED ? say.why : tr(TX_ASK_TAP_LISTEN)));
+}
+
+static void say_stop(void)
+{
+    if (say.state == SAY_OFF) return;
+    voice_stream(NULL);
+    if (say.state != SAY_FAILED && say.ask) say.ask(false);
+    say.state = SAY_OFF;
+    say_show();
+}
+
+static void say_failed(const char *why)
+{
+    voice_stream(NULL);
+    say.state = SAY_FAILED, say.since = lv_tick_get();
+    snprintf(say.why, sizeof say.why, "%s", why);
+    phone_drawable_only(say.why);
+    say_show();
+}
+
+static void say_tapped(void)
+{
+    if (say.state == SAY_ASKED || say.state == SAY_ON) { say_stop(); return; }
+    if (!say.ask) return;
+    if (voice_volume() <= 0) { say_failed(tr(TX_ASK_VOLUME_OFF)); return; }
+    say.state = SAY_ASKED, say.since = lv_tick_get();
+    say_show();
+    say.ask(true);
+}
+
+static void say_line(const char *line) /* "say <bytes>", "nosay <why>" */
+{
+    if (say.state != SAY_ASKED) return;
+    if (!strncmp(line, "nosay ", 6)) { say_failed(line + 6); return; }
+    int bytes = atoi(line + 4);
+    if (bytes <= 0) return;
+    if (!say.data) say.data = malloc(SAY_MAX); /* PSRAM on the board */
+    if (!say.data) { say_stop(); return; }
+    say.total = bytes > SAY_MAX ? SAY_MAX : bytes;
+    say.have = say.at = say.pred = say.index = say.starved = 0, say.gap = false;
+    say.state = SAY_ON;
+    say_show();
+    voice_stream(say_next);
+}
+
+static void say_tick(void)
+{
+    if (say.state == SAY_ON && !voice_streaming()) say_stop(); /* said, or cut off */
+    if (say.state == SAY_ASKED && lv_tick_elaps(say.since) > SAY_WAIT_MS) say_failed(tr(TX_ASK_PHONE_SILENT));
+    if (say.state == SAY_FAILED && lv_tick_elaps(say.since) > 3000) say.state = SAY_OFF, say_show();
 }
 
 /* ---------- the screen ---------- */
@@ -173,6 +285,7 @@ static void paint(void)
     if (held) lv_obj_add_flag(ak.from, LV_OBJ_FLAG_HIDDEN);
     if (held) lv_obj_add_flag(ak.q, LV_OBJ_FLAG_HIDDEN);
     if (reading()) lay_out();
+    say_show();
 
     lv_label_set_text(ak.hint, th_label(rec ? tr(TX_ASK_RELEASE) : ak.state == A_WAIT ? tr(TX_ASK_LISTENING)
                                         : ak.state == A_THINK ? tr(TX_ASK_THINKING) : ""));
@@ -232,6 +345,7 @@ static void fail(const char *why)
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    say_tick();
     if (ak.state == A_REC) {
         ak.samples = mic_recorded();
         float db = mic_db(); /* the level: 40 dB nothing, 85 a shout */
@@ -266,7 +380,9 @@ static void touch(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     bool on_box = lv_event_get_current_target(e) == ak.box; /* on the text a drag scrolls: only a held finger asks */
     if (code == LV_EVENT_PRESSED && on_box) ak.follow = false;
+    if (code == LV_EVENT_SHORT_CLICKED && on_box && ak.state == A_ANSWER) say_tapped(); /* a tap: read it aloud, or stop */
     if (code == (on_box ? LV_EVENT_LONG_PRESSED : LV_EVENT_PRESSED) && ak.state != A_REC && !waiting() && ak.pcm && ak.answer) {
+        say_stop();
         ak.before = ak.state, ak.from_box = on_box;
         if (ak.state == A_ANSWER) ak.typed = (int)strlen(ak.answer); /* back to it, it is all there */
         ak.state = A_REC, ak.samples = 0;
@@ -284,14 +400,20 @@ static void listen_touch(lv_obj_t *o)
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(o, touch, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(o, touch, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(o, touch, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_event_cb(o, touch, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(o, touch, LV_EVENT_PRESS_LOST, NULL);
 }
 
 void ask_on_send(bool (*send)(const uint8_t *, int, int)) { ak.send = send; }
+void ask_on_say(void (*cb)(bool)) { say.ask = cb; }
 
 void ask_line(const char *line)
 {
+    if (!strncmp(line, "say ", 4) || !strncmp(line, "nosay ", 6)) {
+        if (ak.scr && ak.state == A_ANSWER) say_line(line);
+        return;
+    }
     if (!ak.scr || !waiting()) return; /* nobody is waiting for it any more */
     if (!strcmp(line, "think")) {
         ak.coming = true;
@@ -371,6 +493,12 @@ void ask_open(lv_obj_t *scr)
         lv_obj_remove_flag(ak.cover[i], LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(ak.cover[i], LV_OBJ_FLAG_HIDDEN);
     }
+    say.pill = th_text_at(scr, th->tiny, th->dim, "", -1, 24); /* over the text, which scrolls under it */
+    lv_obj_set_width(say.pill, 230), lv_label_set_long_mode(say.pill, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(say.pill, LV_TEXT_ALIGN_CENTER, 0), lv_obj_align(say.pill, LV_ALIGN_TOP_MID, 0, 28);
+    lv_obj_set_style_bg_color(say.pill, lv_color_hex(th->bg), 0), lv_obj_set_style_bg_opa(say.pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_ver(say.pill, 6, 0);
+    lv_obj_add_flag(say.pill, LV_OBJ_FLAG_HIDDEN);
 
     listen_touch(scr);
     listen_touch(ak.box);
@@ -380,6 +508,8 @@ void ask_open(lv_obj_t *scr)
 
 void ask_close(void)
 {
+    say_stop();
+    say.pill = NULL;
     mic_record(NULL, 0);
     if (ak.t) lv_timer_delete(ak.t), ak.t = NULL;
     if (ak.eyes) lv_obj_delete(ak.eyes), ak.eyes = NULL; /* the screen may still be sliding away: not from freed pixels */
@@ -392,7 +522,7 @@ void ask_close(void)
 }
 
 /* left on a whole answer, the page sleeps like any other */
-bool ask_held(void) { return ak.scr && (ak.state == A_REC || waiting() || (ak.state == A_ANSWER && ak.answer[ak.typed])); }
+bool ask_held(void) { return ak.scr && (ak.state == A_REC || waiting() || say.state != SAY_OFF || (ak.state == A_ANSWER && ak.answer[ak.typed])); }
 
 bool ask_button(int id) { return id == BIB_BTN_PWR; } /* top: nothing (a key cannot be held); bottom: back */
 
@@ -406,8 +536,9 @@ const char *ask_report(void)
     for (char *c = t; *c; c++)
         if (*c == ' ') *c = '_';
     /* "reply": the answer's bytes and how far the text is scrolled; "typed": the bytes of it uncovered */
-    snprintf(r, sizeof r, "%s:%d:%s reply=%d@%d typed=%d from=%s", state_name[ak.state], ak.samples, *t ? t : "-",
+    snprintf(r, sizeof r, "%s:%d:%s reply=%d@%d typed=%d from=%s say=%s", state_name[ak.state], ak.samples, *t ? t : "-",
              ak.state == A_ANSWER ? (int)strlen(ak.answer) : 0, ak.scr && reading() ? (int)lv_obj_get_scroll_y(ak.box) : 0,
-             ak.state == A_ANSWER ? ak.typed : 0, ak.state == A_ANSWER && *ak.site ? ak.site : "-");
+             ak.state == A_ANSWER ? ak.typed : 0, ak.state == A_ANSWER && *ak.site ? ak.site : "-",
+             (const char *[]){"off", "asked", "on", "failed"}[say.state]);
     return r;
 }

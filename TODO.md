@@ -160,8 +160,8 @@ Boba and Biba
     «no internet», show the source's name under the answer (S–M). Works on Boba; the name on its own small line since firmware 1.26.0;
     deployed 2026-12-07, not tried on Bib yet. Later maybe: the app sends the weather town, so «weather
     tomorrow» needs no town named
-  - [ ] 4. A spoken answer: tap it to hear it; text to speech from the Worker, the sound sent to Bib. First one test clip
-    on the speaker to judge it (ask before playing anything) (L)
+  - [ ] 4. A spoken answer: tap it to hear it. Built 2026-12-07 with the phone's own voice (free; decided instead of a
+    paid service in the Worker), not tried on Bib yet: is it clear on that speaker, is there an Estonian voice? (L)
 - [ ] **Idea: open an answer's source on the phone** (S–M): a tap on the site's name under an answer on Bib opens that
   page in the phone's browser. The Worker would send the full link too (only the name today), the app keeps it and Bib
   asks to open it

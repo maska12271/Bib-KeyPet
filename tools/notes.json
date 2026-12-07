@@ -1,5 +1,16 @@
 {
  "firmware": {
+  "1.31.0": {
+   "ru": [
+    "«Спросить» вслух: коснись ответа, и Биб прочитает его голосом телефона. Коснись ещё раз — замолчит. Нужно приложение 1.24.0"
+   ],
+   "en": [
+    "“Ask” out loud: tap an answer and Bib reads it in your phone’s voice. Tap again to stop. Needs app 1.24.0"
+   ],
+   "et": [
+    "„Küsi“ häälega: puuduta vastust ja Bib loeb selle telefoni häälega ette. Puuduta uuesti, et peatada. Vajab äppi 1.24.0"
+   ]
+  },
   "1.30.0": {
    "ru": [
     "В кармане Биб больше не светит почём зря: поворот будит его, только если до этого он три секунды лежал спокойно, а от одной тряски экран горит не дольше минуты"
@@ -240,6 +251,17 @@
   ]
  },
  "app": {
+  "1.24.0": {
+   "ru": [
+    "Ответы «Спросить» теперь можно слушать на Бибе: коснись ответа. Читает голос телефона, это бесплатно. Нужна прошивка 1.31.0"
+   ],
+   "en": [
+    "Answers from “Ask” can now be heard on Bib: tap the answer. Your phone’s voice reads it, free. Needs firmware 1.31.0"
+   ],
+   "et": [
+    "„Küsi“ vastuseid saab nüüd Bibil kuulata: puuduta vastust. Loeb telefoni hääl, tasuta. Vajab püsivara 1.31.0"
+   ]
+  },
   "1.23.0": {
    "ru": [
     "Города в погоде теперь перетаскиваются: потяни за три полоски слева. Первый в списке — главный",

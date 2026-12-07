@@ -212,6 +212,9 @@ X(TX_ASK_NO_ANSWER, "no answer came", "vastust ei tulnud", "ответ не пр
 X(TX_ASK_EMPTY, "the answer is empty", "vastus on tühi", "ответ пустой")
 X(TX_ASK_TITLE, "ask", "küsi", "спросить")
 X(TX_ASK_AGAIN, "hold: ask again", "hoia: uus küsimus", "держи палец: ещё вопрос")
+X(TX_ASK_TAP_LISTEN, "tap to listen", "puuduta: kuula", "коснись: вслух")
+X(TX_ASK_TAP_STOP, "tap to stop", "puuduta: stopp", "коснись: стоп")
+X(TX_ASK_VOLUME_OFF, "the volume is off", "heli on maas", "звук выключен")
 
 /* ---------- the other Bib ---------- */
 X(TX_FEEL_LOVE, "love you", "armastan", "люблю") /* eight in a row: friend.c feelings 1..8 */

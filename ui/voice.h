@@ -45,6 +45,10 @@ void voice_stop(void); /* whatever is playing stops now */
 void voice_alarm(float gain);
 bool voice_loud(void); /* shouting or an alarm: the board turns its speaker up */
 bool voice_busy(void);
+/* Speech from outside (ask.c: an answer read aloud), 16 kHz: next() gives a sample, false when it is over. At Bib's volume,
+   even at night: it was asked for. NULL stops it. */
+void voice_stream(bool (*next)(int16_t *s));
+bool voice_streaming(void);
 void voice_on_say(void (*cb)(void)); /* called when a sound is asked for (the board wakes its speaker loop) */
 /* Fill n mono 16-bit samples (silence when idle); returns true if anything was audible. */
 bool voice_render(int16_t *out, int n);

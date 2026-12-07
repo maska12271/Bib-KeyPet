@@ -277,6 +277,7 @@ static void list_keep(const char *key, const void *data, size_t size)
     nvs_close(h);
 }
 static bool voice_send(const uint8_t *adpcm, int bytes, int samples);
+static void say_ask(bool start) { put(start ? "@A say\n" : "@A say stop\n"); } /* the answer, read aloud */
 static void alarm_keep(const void *data, size_t size) { list_keep("alm", data, size); }
 static void alarm_told(void) { put("@A alarm\n"); } /* changed on Bib: the phone asks "alarm list" */
 static void alarm_out(const char *line)
@@ -334,6 +335,7 @@ void weather_load(void)
     friend_on_far(far_send);
     friend_on_crypto(friend_keypair, friend_agree);
     ask_on_send(voice_send);
+    ask_on_say(say_ask);
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     for (int i = 0; i < WEATHER_TOWNS; i++) {
         size_t n = sizeof s;

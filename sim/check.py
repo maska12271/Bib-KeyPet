@@ -796,6 +796,15 @@ _, held = run(ASK + " 2.6:u 6.2:d233,233 6.75:u", 7.0)
 ok &= check("ask: a tap leaves it typing; held too briefly -> the whole answer at once", typed(st)[0] < typed(st)[1] and typed(held)[0] == typed(held)[1] > 0, (typed(st), typed(held)))
 _, st = run("0.05:v7 " + ASK + " 2.6:u", 9.0)
 ok &= check("ask: a searched answer shows its source apart from the text", st["from"] == "ilmateenistus.ee" and typed(st)[0] == typed(st)[1] == len("Погоду я отсюда не вижу: интернета у меня нет. Загляни в «Погоду» в меню, там всё есть.".encode()), (st["from"], typed(st)))
+# a tap on the answer reads it aloud: the pretend phone sends three seconds, one packet of it lost and sent again
+TAP = " 2.6:u 9.0:d233,233 9.05:u"
+_, a = run(ASK + TAP, 10.5)
+_, b = run(ASK + TAP, 14.5)
+ok &= check("ask: a tap on the answer plays it to its end, a lost packet sent again", (a["say"], b["say"]) == ("on", "off"), (a["say"], b["say"]))
+_, st = run(ASK + TAP + " 10.2:d233,233 10.25:u", 10.6)
+ok &= check("ask: another tap stops it", st["say"] == "off", st["say"])
+_, st = run("0.05:v8 " + ASK + TAP, 10.0)
+ok &= check("ask: a phone with no voice for it says so", st["say"] == "failed", st["say"])
 LONG = "0.05:v4 " + ASK + " 2.6:u"
 _, st = run(LONG, 17.0)
 ok &= check("ask: a long answer is followed as it is typed", typed(st)[0] == typed(st)[1] and reply(st)[1] > 100, (typed(st), st["reply"]))

@@ -73,6 +73,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- the phone's voice, to read Bib's answers aloud -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
         <!-- the apps to choose whose notifications reach Bib -->
         <intent>
             <action android:name="android.intent.action.MAIN"/>

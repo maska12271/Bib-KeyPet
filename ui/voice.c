@@ -266,6 +266,13 @@ void voice_shout(bool on)
 }
 bool voice_shouting(void) { return shout; }
 static float alarm_g = -1;
+static bool (*stream)(int16_t *);
+void voice_stream(bool (*next)(int16_t *))
+{
+    stream = next;
+    if (next && on_say) on_say();
+}
+bool voice_streaming(void) { return stream != NULL; }
 void voice_tune(int t)
 {
     v.pending = VOICE_COUNT + (t < 0 || t >= VOICE_TUNES ? 0 : t);
@@ -273,8 +280,8 @@ void voice_tune(int t)
 }
 void voice_stop(void) { v.pending = VOICE_COUNT + VOICE_TUNES; }
 void voice_alarm(float gain) { alarm_g = gain < 0 ? -1 : gain > 3 ? 3 : gain; }
-bool voice_loud(void) { return shout || alarm_g >= 0; }
-bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n || al.tune >= 0; }
+bool voice_loud(void) { return shout || alarm_g >= 0 || stream; }
+bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n || al.tune >= 0 || stream; }
 
 const char *voice_name(int sound)
 {
@@ -326,7 +333,14 @@ bool voice_render(int16_t *out, int n)
         if (al.tune >= 0) y += al_sample();
         y *= shout ? up : alarm_g >= 0 ? alarm_g : muted ? 0 : v.volume * 0.6f;
         y = y / (1 + fabsf(y)); /* soft clip */
-        out[k] = (int16_t)(y * 32000);
+        int32_t o = (int32_t)(y * 32000);
+        bool (*next)(int16_t *) = stream;
+        if (next) { /* speech from outside: at his volume, past the soft clip; a call or an alarm ends it */
+            int16_t w;
+            if (shout || alarm_g >= 0 || !next(&w)) stream = NULL;
+            else o += (int32_t)(w * v.volume), loud |= w > 320 || w < -320;
+        }
+        out[k] = (int16_t)(o > 32767 ? 32767 : o < -32768 ? -32768 : o);
         if (fabsf(y) > 0.01f) loud = true;
     }
     return loud;
