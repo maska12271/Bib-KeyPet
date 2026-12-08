@@ -9,7 +9,7 @@ add_subdirectory(../third_party/lvgl lvgl)
 
 file(GLOB THEME_FONTS ../ui/fonts/font_*_*.c)
 set(UI ../ui/face.c ../ui/imu.c ../ui/bib.c ../ui/doodle.c ../ui/pet.c ../ui/play.c ../ui/shell.c ../ui/apps.c ../ui/voice.c
-       ../ui/theme.c ../ui/phone.c ../ui/mic.c ../ui/maze.c ../ui/weather.c ../ui/todo.c ../ui/friend.c ../ui/games.c ../ui/ask.c ../ui/alarm.c ../ui/lang.c ${THEME_FONTS})
+       ../ui/theme.c ../ui/phone.c ../ui/mic.c ../ui/maze.c ../ui/weather.c ../ui/todo.c ../ui/qr.c ../ui/friend.c ../ui/games.c ../ui/ask.c ../ui/alarm.c ../ui/lang.c ${THEME_FONTS})
 
 if(EMSCRIPTEN)
     # emcmake cmake -S sim -B build-web && cmake --build build-web  ->  sim/web/bib.js + bib.wasm

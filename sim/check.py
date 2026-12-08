@@ -393,7 +393,7 @@ _, st = run("" + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u 2.2:d2
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> weather", st["screen"] == "weather", st)
 _, st = run("0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 3.0:P", 3.4)  # the second: into the games
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "weather", "list"), st)
-app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm", "about"]
+app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm", "about", "qr"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -835,13 +835,35 @@ _, st = run(ASK + " 0.9:u", 1.4)
 ok &= check("ask: a quick tap sends nothing", st["ask"].startswith("idle:") and st["vsent"] == "0/0", (st["ask"], st["vsent"]))
 _, st = run(ASK + " 10:u", 10.5, fps=10)
 ok &= check("ask: 8 s at most, then it goes by itself", st["ask"] == "wait:128000:-" or st["ask"].startswith("think:"), st["ask"])
-# three named lists
+# notes: several open on their names (rows of 92 from y 108), a tap opens one
 _, st = run("0.1:l3 0.3:olist", 1.0)
-ok &= check("lists: the first of three", st["list"] == "0/3@1/3", st["list"])
-_, st = run("0.1:l3 0.3:olist 0.8:d330,233 0.85:m260,233 0.9:m180,233 0.95:m120,233 1.0:u", 1.6)
-ok &= check("lists: a flick left shows the next one, nothing ticked", (st["screen"], st["list"]) == ("list", "0/2@2/3"), (st["screen"], st["list"]))
+ok &= check("notes: several open on their names", st["list"] == "notes:3", st["list"])
+L3B = "0.1:l3 0.3:olist 0.8:d233,240 0.85:u"  # the second name
+_, st = run(L3B, 1.4)
+ok &= check("notes: a tap on a name opens that note", (st["screen"], st["list"]) == ("list", "0/2@2/3"), (st["screen"], st["list"]))
+_, st = run(L3B + " 1.4:d330,233 1.45:m260,233 1.5:m180,233 1.55:m120,233 1.6:u", 2.2)
+ok &= check("notes: a flick left shows the next one, nothing ticked", (st["screen"], st["list"]) == ("list", "0/1@3/3"), (st["screen"], st["list"]))
+_, st = run(L3B + " 1.4:d120,233 1.45:m200,233 1.5:m280,233 1.55:m340,233 1.6:u", 2.2)
+ok &= check("notes: a flick right goes back to their names", (st["screen"], st["list"]) == ("list", "notes:3"), (st["screen"], st["list"]))
+_, st = run(L3B + " 1.4:B", 2.0)
+ok &= check("notes: the bottom button goes back to their names", (st["screen"], st["list"]) == ("list", "notes:3"), (st["screen"], st["list"]))
+_, st = run(L3B + " 1.4:B 2.0:B", 2.6)
+ok &= check("notes: ...and again, out", st["screen"] == "menu", st["screen"])
 _, st = run("0.1:l3 0.3:olist 0.8:d120,233 0.85:m200,233 0.9:m280,233 0.95:m340,233 1.0:u", 1.6)
-ok &= check("lists: a flick right on the first goes back", st["screen"] == "menu", st["screen"])
+ok &= check("notes: a flick right on their names goes back", st["screen"] == "menu", st["screen"])
+# lines of every kind: text and bullets take no tick, a box does (the first note: text 108.., the box "Полить цветы" lower)
+L4 = "0.1:l4 0.3:olist 0.8:d233,150 0.85:u"
+_, st = run(L4, 1.4)
+ok &= check("notes: only the boxes are counted", st["list"] == "1/2@1/2", st["list"])
+_, st = run(L4 + " 1.4:d200,200 1.45:u 1.8:d200,290 1.85:u", 2.4)
+ok &= check("notes: a tap on text or a bullet ticks nothing", (st["list"], st["phone"]) == ("1/2@1/2", "-"), (st["list"], st["phone"]))
+_, st = run(L4 + " 1.4:d200,345 1.45:u", 2.0)
+ok &= check("notes: a tap on a box ticks it and tells the phone", (st["list"], st["phone"]) == ("2/2@1/2", "list_done"), (st["list"], st["phone"]))
+img, st = run("0.1:l4x 0.3:olist 0.8:d233,400 0.85:m233,330 0.9:m233,260 0.95:m233,200 1.0:u", 2.0)
+ok &= check("notes: a long answer in pieces, joined and scrolled", (st["screen"], st["list"]) == ("list", "0/0") and
+            max(img.crop((80, 60, 400, 400)).getdata()) > 200, (st["screen"], st["list"]))
+_, st = run("0.1:l40 0.3:olist 0.8:d233,400 0.85:m233,300 0.9:m233,200 0.95:u", 1.6)
+ok &= check("notes: ten names, scrolled, nothing opened", (st["screen"], st["list"]) == ("list", "notes:10"), (st["screen"], st["list"]))
 # the pocket lock: x of the lock button, then the circle in the middle
 lock = "0.3:osettings 0.7:d371,344 0.75:u"
 _, st = run(lock, 1.4)
@@ -882,6 +904,38 @@ _, st = run("0.2:P 0.5:d233,300 0.55:m233,260 0.6:m233,244 0.9:u 1.5:P", 1.9)
 ok &= check("list: drag up a row, top button opens the focused app -> weather", st["screen"] == "weather", st)
 _, st = run("0.2:ostopwatch 0.5:B", 0.9)
 ok &= check("stopwatch at zero: bottom button leaves -> menu", st["screen"] == "menu", st)
+
+# the menu arranged from the phone: its rows, «Other» as the last one, the rest hidden
+ARR = "0.1:#clock,weather|noise,games,camera|remote,music,list,friend,ask,alarm,timer,stopwatch,qr"
+_, st = run(ARR + " 0.2:P", 0.8)
+ok &= check("menu arranged: its rows, then Other", st["menu"] == "-:0:clock,weather,other", st["menu"])
+_, st = run(ARR + " 0.2:oother", 0.8)
+ok &= check("Other lists what was put there", (st["screen"], st["menu"]) == ("menu", "other:0:noise,games,camera"), st["menu"])
+_, st = run(ARR + " 0.2:oxo 0.6:B 1.2:B", 2.0)
+ok &= check("Games inside Other: back goes game -> games -> Other", st["menu"] == "other:1:noise,games,camera", st["menu"])
+_, st = run(ARR + " 0.2:oxo 0.6:B 1.2:B 1.7:B 2.2:B", 2.9)
+ok &= check("... -> the menu on Other -> Bib", (st["screen"], st["menu"]) == ("bib", "-:2:clock,weather,other"), (st["screen"], st["menu"]))
+_, st = run(ARR + " 0.2:otimer 0.6:B", 1.4)
+ok &= check("a hidden app still opens by a shortcut, back to the menu", st["menu"] == "-:0:clock,weather,other", st["menu"])
+_, st = run("0.2:oother", 0.8)
+ok &= check("nothing under Other: no such row and nothing opens", st["screen"] == "bib" and "other" not in st["menu"], (st["screen"], st["menu"]))
+_, st = run("0.1:#||clock,weather,list,friend,ask,noise,alarm,timer,stopwatch,games,music,camera,remote,qr 0.2:P", 0.8)
+ok &= check("all hidden: the menu as it came, never empty", st["menu"].startswith("-:0:clock,weather,list,"), st["menu"])
+_, st = run("0.1:#games,clock||weather,list,friend,ask,noise,alarm,timer,stopwatch,music,camera,remote 0.2:P", 0.8)
+ok &= check("an app the arrangement does not name (a new one) joins the menu", st["menu"] == "-:0:games,clock,qr", st["menu"])
+
+# QR codes from the phone: black code on a white card, dark around it; the top button and a flick go through them
+img, st = run("0.2:&3 0.3:oqr", 1.0)
+ok &= check("QR: the first of three, black on a white card", st["qr"] == "1/3" and img.getpixel((80, 233)) > 240 and img.getpixel((40, 233)) < 20 and
+            min(img.crop((100, 100, 366, 366)).getdata()) < 20, (st["qr"], img.getpixel((80, 233)), img.getpixel((40, 233))))
+_, st = run("0.2:&3 0.3:oqr 0.6:P 0.9:P 1.2:P", 1.5)
+ok &= check("QR: the top button goes round", st["qr"] == "1/3", st["qr"])
+_, st = run("0.2:&3 0.3:oqr 0.8:d360,233 0.85:m260,233 0.9:m160,233 0.95:m90,233 1.0:u", 1.6)
+ok &= check("QR: a flick left shows the next one", st["qr"] == "2/3" and st["screen"] == "qr", st["qr"])
+_, st = run("0.2:&3 0.3:oqr", 100)
+ok &= check("QR: stays lit while held up to be scanned", st["display"] == "1", st["display"])
+_, st = run("0.2:&3 0.3:oqr", 170)
+ok &= check("QR: not for ever", st["display"] == "0", st["display"])
 
 # Settings, like a phone: pulled down from Bib, two sliders (brightness at x 177, volume at x 289, y 88..248) and four
 # round buttons in two rows: at y 252 energy saving 73, sleep 153, Bib's voice 233, do not disturb 313, Bluetooth 393;

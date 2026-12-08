@@ -182,6 +182,17 @@ static float glyph(int icon, float x, float y)
             d = fminf(d, fminf(box(x + 24, y - i * 21, 7, 7, 3), segment(x, y, -6, i * 21, 30, i * 21, 5)));
         return d;
     }
+    case ICON_QR: { /* a QR code: three corner squares and a few of its dots */
+        float d = 1e9f;
+        static const float eye[3][2] = {{-20, -20}, {20, -20}, {-20, 20}};
+        static const float dot[4][2] = {{11, 11}, {29, 11}, {20, 20}, {29, 29}};
+        for (int i = 0; i < 3; i++) {
+            float u = x - eye[i][0], v = y - eye[i][1];
+            d = fminf(d, fminf(fabsf(box(u, v, 13, 13, 3)) - 3.5f, box(u, v, 4, 4, 1)));
+        }
+        for (int i = 0; i < 4; i++) d = fminf(d, box(x - dot[i][0], y - dot[i][1], 4.5f, 4.5f, 1));
+        return d;
+    }
     case ICON_FRIEND: { /* a heart: two lobes and a square turned on its corner */
         float u = (x - (y - 6)) * 0.7071f, v = (x + (y - 6)) * 0.7071f;
         return fminf(fminf(circle(x, y, -12, -7, 17), circle(x, y, 12, -7, 17)), box(u, v, 17, 17, 3));

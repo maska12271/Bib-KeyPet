@@ -50,7 +50,7 @@ tools/bibdebug.sh                 # debug page http://localhost:8765 (USB, or th
 ## The panel (what end users get)
 
 `docs/index.html`: connect (Web Serial, VID 0x303A, or Web Bluetooth), weather for up to three towns (Open-Meteo, the app's line),
-lists (kept in the browser per keychain name, sent only if made there), «Позвать Биба», forgetting the friend, the update
+notes (kept in the browser per keychain name, sent only if made there), «Позвать Биба», forgetting the friend, the update
 over Bluetooth (the app part of `docs/firmware/firmware.js`, ota.c's protocol), settings (sleep timer,
 brightness, features, notification privacy) and flashing with esptool-js (parts at their own addresses, so NVS -
 pet, settings, bonds - survives). On a phone it is Bluetooth only (Bluefy on the iPhone, Chrome on Android). iOS keeps one link per device, so a page
@@ -111,6 +111,12 @@ none ignores it, it never leaves), bottom = back. A page worked by tilting, shak
 List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
 text live, it costs ~45 ms a frame on the board.
 
+**The menu's arrangement** (shell.c `menu_read`): the owner orders the menu in the app (Bib settings → Apps on Bib) or
+the panel, moves apps under «Other» (the menu's last row, a group like the games; `apps[]` id `other`) or hides them
+(still opened by shortcuts). One line, `<rows>|<other>|<hidden>`: `menu <spec>`, `menu -` (as it came), `menu` (asks) ->
+`@A menu <spec>`, NVS `menu`. An app it does not name joins the end of the menu, so new ones show up by themselves. A
+new menu app needs its name in the app's `_menuNames` and the panel's `MENU` too. bibsim event `#<spec>`, status `menu=`.
+
 **Pocket lock** (`shell_lock`, a panel button): a see-through layer on `lv_layer_sys` takes every touch; buttons only
 raise it; a press that starts on its circle and holds 1.5 s opens. `bib_lock`: no wake or keep-alive from motion or
 resting touches, the screen sleeps after 6 s. Not kept across a restart.
@@ -118,7 +124,7 @@ resting touches, the screen sleeps after 6 s. Not kept across a restart.
 **Languages** (English by default, Estonian, Russian): never write a user's text straight into a page. On Bib it is a row
 of `ui/words.h`, `X(TX_…, "en", "et", "ru")`, read by `tr(TX_…)` (some rows are consecutive and indexed: days, feelings,
 weather…); `lang_test` (run by check.py) wants the same %s/%d in all three and only letters the fonts have
-(`tools/fonts.sh`: Estonian needs the latin-ext files). In the app it is `tr('en', 'et', 'ru')` where it is used
+(`tools/fonts.sh`: Estonian needs the latin-ext files; Greek, arrows and math come from the full TTFs in assets/fonts). In the app it is `tr('en', 'et', 'ru')` where it is used
 (`lib/lang.dart`; Kotlin's own is in `BibLang.kt`), in the panel `T(en, et, ru)` for innerHTML or three `span[lang]` in the
 page. The app asks once at its first start, the panel at its first opening; both send `lang en|et|ru` on every
 connection and on a change; Bib keeps it (NVS `lang`, `@C` `lang`; `shell_language` rebuilds the screens). Two friends'
@@ -181,9 +187,20 @@ Music screen buttons y 344 (shuffle/repeat at the ends, y 330); bibsim status `m
 (a button on the settings panel) `@A find_phone` / `@A find_stop` (only the app answers: `findack`, `findover`). While Bib calls, `voice_shout` ignores
 volume and night, starting soft and rising over `VOICE_SHOUT_S`. The app's per-app filter is its own (prefs `muted`), Android only; so is «Когда» (prefs `when`: 1 only while the phone is locked or dark).
 
-**Lists** (`ui/todo.c`, `BibList.kt`): up to 3 named, sent whole (`list begin`, then per list `list name <name>` and
-`list item <id> <done> <text>`, then `list end`; 60 lines in all), kept in NVS `todo` and `todon`; a tick on Bib -> `@A list_done|list_undone <id>`, dirty until `list seen <id>`
-or the next list; on connect the app asks `list ticks` (…`@A list_ticks_end`) before it sends. Android only.
+**Notes** («Заметки», app id `list`: `ui/todo.c`, `BibList.kt`, the panel's card; once the lists): up to 30 named notes of 5,000
+letters each (the editors keep to that), 1000 lines and 96 KB of text in all (one pool), each line a box, a bullet,
+numbered or plain; sent whole (`list begin`, then per note `list name <name>` and `list item <id> <state> <text>`, state
+0/1 a box, 2 text, 3 a bullet, 4 numbered, a longer line going on in `list more <text>` pieces of 360 bytes, none ending
+in a space; then `list end`). Bib wraps the note shown once (his font is monospaced) and draws only the rows on screen.
+Kept in the
+`storage` partition at 1 MB (debug.c: two 128 KB slots in turn, the newest whole one counts, written by the debug task), not NVS (24 KB, nearly
+full): the lists' NVS `todo`/`todon` are read once, become notes and are erased. Several notes open on their names (a tap
+opens one, bottom key or a flick right back to them, a flick left the next; bibsim `list=notes:<n>`, events `l3`, `l4`,
+`l40`, `l4x` an exam's answer). A tick on Bib -> `@A list_done|list_undone <id>`, dirty until `list seen <id>` or the next notes; on connect the
+app asks `list ticks` (…`@A list_ticks_end`) before it sends. The
+app edits a note like Samsung Notes: + opens it at once, a title and one text, a line's kind being the one character it
+starts with (`_NoteController` draws it; Enter goes on with the kind), kept 3 s after the typing stops; the home page
+lists the first five; the panel as text (`[ ]`/`[x]` a box, `- ` a bullet, `1. ` numbered). Android only (and the panel).
 
 **«Спросить»** (`ui/ask.c`, `BibVoice.kt`, `BibAsk.kt`, `worker/`): a finger held records, Bib sends `@V` lines (debug.c),
 the phone's recognizer makes text, the app sends it to the Cloudflare Worker (it holds the Claude key; each keychain carries
@@ -212,6 +229,12 @@ markers 'k'; the host does the sums: `friend_on_crypto`, the Bluetooth stack's t
 fakephone.c), keep 10 bytes of secret
 and tell the phone as `far` in `@C` (`@A friend` when it changes). A friendship from before keeps the code typed in then. The iPhone side works only while the panel is open. bibsim events `y0|1|2`.
 
+**QR codes** (`ui/qr.c`, app id `qr`): links, Wi-Fi (`WIFI:…`) and contacts (`MECARD:…`) drawn by `lv_qrcode`, black on
+a white card, dark around it; up to 8, a name of 32 bytes and 200 bytes of text each (more is too fine to scan). Bib keeps them (NVS
+`qr`), the app and the panel ask and send the whole set: `qr list` -> `@A qr <name>|<text>`… `@A qr_end`; `qr begin`,
+`qr add <name>|<text>`, `qr end` (the USB line holds 399 bytes for this, as Bluetooth's). The screen stays lit 2 minutes.
+bibsim `&0|1|3|4`, status `qr=<shown>/<all>`.
+
 **Alarms** (`ui/alarm.c`, `BibAlarm.kt`): up to 8 kept on Bib (NVS `alm`), edited on Bib (the «Будильник» page: a tap
 edits one, its switch switches it) or in the app (the whole set: `alarm begin`, `alarm add <on> <hhmm> <days> <vol> <tune>
 <how> <level> <ramp> <limit> [name]`, `alarm end`; `alarm list` -> `@M …` lines and `@M end`; `alarm test <tune> <vol>`;
@@ -239,7 +262,7 @@ out: `@A hello`, `@A <phone_command_name> <uid>` for what is done on Bib (dismis
 Also out: `@A input 0|1` (the phone listens to Bib's HID keys, the camera's shutter: Android only after «Ввод» is switched on
 for Bib in its Bluetooth settings; ble.c watches the subscription, Bib's camera page and the app's checklist say so) and
 `@A askkey <key>` (the answer to `askkey`). The app's screen (lib/main.dart): home = Bib's face, battery, «Где ты?», «Состояние» (sends `pet` every 3 s -> `@A pet
-<food> <energy> <fun> <love> <walk> <steps> <asleep>`), then the weather (towns reordered there, the first is the main one) and the lists cards; the app's settings
+<food> <energy> <fun> <love> <walk> <steps> <asleep>`), then the weather (towns reordered there, the first is the main one) and the notes card; the app's settings
 page holds the rest (Bib's own settings, the theme: system/light/dark in prefs `theme`, Спросить, камера, уведомления, друг,
 батарея, permissions, updates, version); a manual (common questions, guides). Colours come from the palette `P` (`Pal`,
 dark and light): never a fixed white or black for text; icons are drawn by `Ico` (no stock Material icons).

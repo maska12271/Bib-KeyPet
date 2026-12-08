@@ -108,12 +108,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "removeCity" -> { BibWeather.remove(this, call.argument<Int>("index") ?: -1); result.success(status()) }
                 "cityMove" -> { BibWeather.move(this, call.argument<Int>("from") ?: -1, call.argument<Int>("to") ?: -1); result.success(status()) }
-                "listAdd" -> { BibList.add(this, call.argument<Int>("list") ?: 0, call.argument<String>("text") ?: ""); result.success(BibList.all(this)) }
-                "listToggle" -> { BibList.toggle(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
-                "listRemove" -> { BibList.remove(this, call.argument<Int>("id") ?: 0); result.success(BibList.all(this)) }
-                "listClear" -> { BibList.clearDone(this, call.argument<Int>("list") ?: 0); result.success(BibList.all(this)) }
-                "listNew" -> { BibList.newList(this, call.argument<String>("name") ?: ""); result.success(BibList.all(this)) }
-                "listRename" -> { BibList.rename(this, call.argument<Int>("list") ?: 0, call.argument<String>("name") ?: ""); result.success(BibList.all(this)) }
+                "noteSet" -> {
+                    BibList.setNote(this, call.argument<Int>("list") ?: 0, call.argument<String>("name") ?: "", call.argument<List<Map<String, Any?>>>("items") ?: emptyList())
+                    result.success(BibList.all(this))
+                }
+                "listNew" -> { BibList.newList(this); result.success(BibList.all(this)) }
                 "listDelete" -> { BibList.deleteList(this, call.argument<Int>("list") ?: 0); result.success(BibList.all(this)) }
                 "alarmsSave" -> {
                     BibAlarm.save(this, call.argument<List<Map<String, Any?>>>("alarms") ?: emptyList())
@@ -132,6 +131,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "nightNow" -> {
                     BibLink.setNightNow(call.argument<Boolean>("on") ?: false)
+                    result.success(status())
+                }
+                "qrSave" -> {
+                    BibLink.saveQr(call.argument<List<List<String>>>("codes") ?: emptyList())
                     result.success(status())
                 }
                 "bibSetting" -> {
@@ -237,6 +240,8 @@ class MainActivity : FlutterActivity() {
         "when" to BibNotifications.whenSent(this),
         "night" to BibLink.night,
         "bib" to BibLink.settings,
+        "menu" to BibLink.menu,
+        "qr" to BibLink.qr,
         "pet" to BibLink.pet,
         "farReady" to BibFar.code(this).isNotEmpty(),
         "farFriend" to BibLink.farFriend,

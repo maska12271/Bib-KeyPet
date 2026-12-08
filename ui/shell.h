@@ -3,6 +3,7 @@
 #include "lang.h"
 #include "lvgl.h"
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 
@@ -16,6 +17,10 @@ bool shell_calm(void);                                  /* a plain page: the boa
 bool shell_open(const char *id);                        /* jump straight into an app */
 void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
 void shell_language(int lang);                          /* LANG_*: the phone said which; the host keeps it */
+/* the menu as the owner arranged it: "<its rows>|<under Other>|<hidden>", app ids with commas; NULL: as it comes */
+void shell_menu_set(const char *spec);
+void shell_menu(char *out, size_t size);                /* what it is now, all three parts */
+const char *shell_menu_report(void);                    /* for the checks: the list shown, its row, its rows */
 
 /* ---------- for the apps ---------- */
 typedef struct {

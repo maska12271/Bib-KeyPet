@@ -120,11 +120,31 @@ object BibLink {
     @Volatile var privacy: Int? = null
         private set
 
+    /** Bib's menu as it answers "menu": "<rows>|<under Other>|<hidden>", app ids with commas; null until it does. */
+    @Volatile var menu: String? = null
+        private set
+
+    /** Bib's QR codes as it answers "qr list": [name, what the code says] each; null until it does. */
+    @Volatile var qr: List<List<String>>? = null
+        private set
+    private val qrComing = ArrayList<List<String>>()
+
+    /** The whole set to Bib, which keeps it; then back from Bib, as it took it. */
+    fun saveQr(codes: List<List<String>>) {
+        if (state != "on") return
+        send("qr begin")
+        for (c in codes) send("qr add ${c[0]}|${c[1]}")
+        send("qr end")
+        send("qr list")
+        qr = codes // shown at once
+    }
+
     /** One setting, as the web panel sends it ("bright 60", "feat 3 0", "btname Boba"); Bib's answer confirms it. */
     fun setting(line: String) {
         if (state != "on") return
         send(line)
         send("config")
+        if (line.startsWith("menu ") && line != "menu -") menu = line.substring(5) // till Bib's answer, or the rows jump back
     }
 
     private fun privacyIs(p: Int) {
@@ -184,7 +204,7 @@ object BibLink {
         if (s != "on") { bibBattery = -1; bibCharging = false; input = null }
         state = s
         if (s != "on") night = null // whose it was: unknown until a Bib says so again
-        if (s != "on") { settings = null; privacy = null; pet = null }
+        if (s != "on") { settings = null; privacy = null; pet = null; menu = null; qr = null; qrComing.clear() }
         main.post { watchers.forEach { it() } }
     }
 
@@ -334,6 +354,12 @@ object BibLink {
             } catch (_: JSONException) {}
             return
         }
+        if (l.startsWith("@A qr ")) { // a code's text may hold spaces: the line is not split
+            val c = l.substring(6)
+            val bar = c.indexOf('|')
+            if (bar >= 0) qrComing.add(listOf(c.substring(0, bar), c.substring(bar + 1)))
+            return
+        }
         val p = l.split(" ")
         if (p.firstOrNull() == "@O") { BibUpdate.onLine(p); return }
         if (p.size < 2 || p[0] != "@A") return
@@ -344,6 +370,8 @@ object BibLink {
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
             "pet" -> p.drop(2).mapNotNull { it.toIntOrNull() }.takeIf { it.size == 7 }?.let { pet = it; set(state) }
             "night" -> send("config") // switched on Bib, or by its clock
+            "menu" -> p.getOrNull(2)?.let { menu = it; set(state) }
+            "qr_end" -> { qr = qrComing.toList(); qrComing.clear(); set(state) }
             "input" -> p.getOrNull(2)?.toIntOrNull()?.let { input = if (it < 0) null else it; set(state) }
             "askkey" -> p.getOrNull(2)?.let { BibAsk.setKey(ctx, it); set(state) }
             "privacy" -> p.getOrNull(2)?.toIntOrNull()?.let { privacyIs(it); send("config") }
@@ -511,6 +539,9 @@ object BibLink {
         send("askkey")
         set("on")
         send("config")
+        send("menu")
+        qrComing.clear()
+        send("qr list")
         BibFar.link(app, true)
         app?.let { BibWeather.send(it); BibWeather.refresh(it, false) }
         main.postDelayed({ BibNotifications.sendAll() }, 500)

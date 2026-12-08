@@ -71,6 +71,14 @@ main{min-width:0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card h3{font:600 12px/1 var(--mono);margin:0;color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
 .card h3 b{color:var(--acc);font-weight:600}
+.menu{list-style:none;margin:0;padding:0}
+.menu li{display:flex;align-items:center;gap:6px;padding:3px 0}
+.menu li span.name{flex:1;min-width:0}
+.menu li button{min-height:36px;min-width:40px;padding:0 8px}
+.menu li.head{color:var(--dim);font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.1em;padding:14px 0 4px}
+.menu li.off span.name{color:var(--dim)}
+#qrAdd{display:flex;flex-direction:column;gap:8px}
+#qrList small{display:block;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .muted{color:var(--dim);font-size:14px;margin:0}
 .notice{border:1px solid #5a3018;background:#22150e;color:#ffb28f;border-radius:12px;padding:12px 14px;margin:0 0 16px}
 
@@ -82,8 +90,8 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label,.lbl{display:block;font-size:13px;color:var(--dim);margin:0 0 4px}
-input[type=text],select{width:100%;max-width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
-input:focus,select:focus{border-color:var(--acc);outline:none}
+input[type=text],select,textarea{width:100%;max-width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);outline:none}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .saved{color:var(--good);font-size:14px;opacity:0;transition:opacity .3s}
 .saved.show{opacity:1}
@@ -123,6 +131,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .x{min-height:36px;min-width:36px;padding:0;background:none;border:0;color:var(--dim);flex:none}
 .chips button.on{border-color:var(--acc);color:var(--acc)}
 .add{display:flex;gap:10px}
+textarea{resize:vertical;min-height:200px;line-height:1.45;margin:8px 0}
 .add input{flex:1;min-width:0}
 .news{margin:4px 0 0;padding-left:18px;font-size:14px}
 .news li{margin:2px 0}
@@ -210,6 +219,29 @@ details p{margin:8px 0 0}
             <div class="range"><input type="range" id="bright" min="10" max="100" step="5" value="80"><output id="brightOut">80%</output></div></div>
         </div>
 
+        <div class="card" id="menuCard" hidden>
+          <h3><span lang="en">Apps on Bib</span><span lang="et">Rakendused Bibil</span><span lang="ru">Приложения на Бибе</span></h3>
+          <p class="muted"><span lang="en">The arrows move an app, down past “Other” or “Hidden” too. Bib changes at once.</span><span lang="et">Nooled liigutavad rakendust, ka „Muu“ ja „Peidetud“ alla. Bib muutub kohe.</span><span lang="ru">Стрелки двигают приложение, в том числе в «Прочее» и «Скрытые». Биб меняется сразу.</span></p>
+          <ul class="menu" id="menuList"></ul>
+          <div class="row"><button id="menuReset"><span lang="en">As it was at first</span><span lang="et">Taasta algne</span><span lang="ru">Вернуть как было</span></button></div>
+        </div>
+
+        <div class="card" id="qrCard" hidden>
+          <h3><span lang="en">QR codes</span><span lang="et">QR-koodid</span><span lang="ru">QR-коды</span></h3>
+          <ul class="menu" id="qrList"></ul>
+          <div id="qrAdd">
+            <div class="row chips" id="qrKinds"><button data-kind="link" class="on"><span lang="en">Link</span><span lang="et">Link</span><span lang="ru">Ссылка</span></button><button data-kind="wifi">Wi-Fi</button><button data-kind="contact"><span lang="en">Contact</span><span lang="et">Kontakt</span><span lang="ru">Контакт</span></button></div>
+            <input type="text" id="qrName" data-ph="Name on Bib|Nimi Bibil|Название на Бибе" autocomplete="off" data-aria="Name on Bib|Nimi Bibil|Название на Бибе">
+            <input type="text" id="qr1" autocomplete="off" autocapitalize="off">
+            <input type="text" id="qr2" autocomplete="off" autocapitalize="off" hidden>
+            <input type="text" id="qr3" autocomplete="off" autocapitalize="off" hidden>
+            <p class="muted" id="qrWifiNote" hidden><span lang="en">Anyone holding Bib can scan it and join.</span><span lang="et">Igaüks, kelle käes Bib on, saab selle skannida ja võrguga liituda.</span><span lang="ru">Любой, у кого Биб в руках, сможет отсканировать и подключиться.</span></p>
+            <p class="muted" id="qrError" hidden style="color:var(--bad)"></p>
+            <div class="row"><button class="main" id="qrSave"><span lang="en">Add the code</span><span lang="et">Lisa kood</span><span lang="ru">Добавить код</span></button></div>
+          </div>
+          <p class="muted" style="font-size:12px"><span lang="en">Up to eight. Open “QR codes” on the keychain and show it to a phone’s camera; swipe sideways for the next one.</span><span lang="et">Kuni kaheksa. Ava võtmehoidjal „QR-koodid“ ja näita telefoni kaamerale; järgmise saab küljele tõmmates.</span><span lang="ru">До восьми. Открой на брелоке «QR-коды» и покажи камере телефона; следующий — свайпом в сторону.</span></p>
+        </div>
+
         <div class="card">
           <h3><span lang="en">Weather</span><span lang="et">Ilm</span><span lang="ru">Погода</span></h3>
           <ul class="towns" id="towns"></ul>
@@ -222,15 +254,14 @@ details p{margin:8px 0 0}
         </div>
 
         <div class="card">
-          <h3><span lang="en">Lists</span><span lang="et">Nimekirjad</span><span lang="ru">Списки</span></h3>
+          <h3><span lang="en">Notes</span><span lang="et">Märkmed</span><span lang="ru">Заметки</span></h3>
           <div class="row chips" id="listTabs"></div>
-          <div class="add" id="listAdd" hidden><input type="text" id="itemText" data-ph="Buy, do…|Osta, tee…|Купить, сделать…" autocomplete="off"
-              enterkeyhint="done" data-aria="New line|Uus rida|Новая строка"><button id="itemAdd"><span lang="en">Add</span><span lang="et">Lisa</span><span lang="ru">Добавить</span></button></div>
-          <ul class="items" id="items"></ul>
-          <div class="row" id="listTools" hidden><button id="listClear"><span lang="en">Remove ticked</span><span lang="et">Eemalda märgitud</span><span lang="ru">Убрать отмеченные</span></button><button id="listDelete"><span lang="en">Delete list</span><span lang="et">Kustuta nimekiri</span><span lang="ru">Удалить список</span></button></div>
-          <div class="add" id="listNewBox"><input type="text" id="listName" data-ph="Shopping, to-dos…|Ostud, tegemised…|Покупки, дела…" autocomplete="off"
-              enterkeyhint="done" data-aria="Name of the new list|Uue nimekirja nimi|Название нового списка"><button id="listNew"><span lang="en">New list</span><span lang="et">Uus nimekiri</span><span lang="ru">Новый список</span></button></div>
-          <p class="muted" style="font-size:12px"><span lang="en">Up to three lists and 60 lines. Tick here or on the keychain (the “List” app, swipe sideways for another list). The lists are kept in this browser and replace those on the keychain.</span><span lang="et">Kuni kolm nimekirja ja 60 rida. Märkida saab siin ja võtmehoidjal (äpp „Nimekiri“, teise nimekirja juurde küljele tõmmates). Nimekirjad hoitakse selles brauseris ja need asendavad võtmehoidja omad.</span><span lang="ru">До трёх списков и 60 строк. Отмечать можно здесь и на брелоке (приложение «Список», другой список — свайпом в сторону). Списки хранятся в этом браузере и заменяют на брелоке те, что там были.</span></p>
+          <div id="noteBox" hidden><input type="text" id="noteName" maxlength="40" autocomplete="off" data-aria="Name of the note|Märkme nimi|Название заметки">
+            <textarea id="noteText" spellcheck="true" data-aria="The note|Märge|Заметка"></textarea></div>
+          <div class="row" id="listTools" hidden><button id="listClear"><span lang="en">Remove ticked</span><span lang="et">Eemalda märgitud</span><span lang="ru">Убрать отмеченные</span></button><button id="listDelete"><span lang="en">Delete note</span><span lang="et">Kustuta märge</span><span lang="ru">Удалить заметку</span></button></div>
+          <div class="add" id="listNewBox"><input type="text" id="listName" maxlength="40" data-ph="Shopping, ideas…|Ostud, mõtted…|Покупки, мысли…" autocomplete="off"
+              enterkeyhint="done" data-aria="Name of the new note|Uue märkme nimi|Название новой заметки"><button id="listNew"><span lang="en">New note</span><span lang="et">Uus märge</span><span lang="ru">Новая заметка</span></button></div>
+          <p class="muted" style="font-size:12px"><span lang="en">A line starting with [ ] is a checkbox ([x] ticked), with - a bullet point, with 1. a numbered one; the rest is text. Up to 30 notes of 5,000 letters each. Tick here or on the keychain (the “Notes” app). The notes are kept in this browser and replace those on the keychain.</span><span lang="et">Rida, mis algab [ ], on märkeruut ([x] märgitud), - on täpp, 1. nummerdatud rida; ülejäänu on tekst. Kuni 30 märget, igaühes 5000 tähte. Märkida saab siin ja võtmehoidjal (äpp „Märkmed“). Märkmeid hoitakse selles brauseris ja need asendavad võtmehoidja omad.</span><span lang="ru">Строка, начатая с [ ], — галочка ([x] отмечена), с - — пункт, с 1. — нумерованная; остальное — текст. До 30 заметок по 5000 знаков. Отмечать можно здесь и на брелоке (приложение «Заметки»). Заметки хранятся в этом браузере и заменяют на брелоке те, что там были.</span></p>
         </div>
 
         <div class="card">
@@ -414,6 +445,9 @@ function onLine(l) {
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
   else if (l.startsWith('@A far ')) BibFar.marker(l.slice(7).trim());
   else if (l.trim() === '@A friend') send('config'); /* introduced, or forgotten: what do they share now? */
+  else if (l.startsWith('@A menu ')) menuShow(l.slice(8).trim());
+  else if (l.startsWith('@A qr ')) qrIn.push(l.slice(6));
+  else if (l.trim() === '@A qr_end') { qrShow(qrIn); qrIn = []; }
   else if (l.startsWith('@A ')) answer(l.slice(3).trim().split(' '));
   else if (l.startsWith('@B ') && batRows) {
     if (l === '@B end') { batShow(batRows); batRows = null; }
@@ -424,7 +458,7 @@ function onLine(l) {
 function ready(on) {
   document.body.classList.toggle('ready', on);
   if (on) document.body.classList.remove('fresh');
-  else { cfg = null; BibFar.stop(); }
+  else { cfg = null; BibFar.stop(); $('menuCard').hidden = true; $('qrCard').hidden = true; }
 }
 async function readLoop() {
   const dec = new TextDecoder();
@@ -535,8 +569,132 @@ function fill() {
   farShow();
   ready(true);
   otaInfo();
-  if (!greeted) { greeted = true; if (chosen) send('lang ' + lang); sendTime(); listShown = 0; listShow(); listConnected(); weather(false); } /* on every connection */
+  if (!greeted) { greeted = true; if (chosen) send('lang ' + lang); sendTime(); listShown = 0; listShow(); listConnected(); weather(false); send('menu'); qrIn = []; send('qr list'); } /* on every connection */
 }
+/* Bib's menu: "<rows>|<under Other>|<hidden>", shown as one column with the two headings among the rows. An older
+   Bib never answers "menu", and the card stays away. Names as Bib has them (ui/words.h). */
+const MENU = {clock: 'Clock|Kell|Часы', weather: 'Weather|Ilm|Погода', list: 'Notes|Märkmed|Заметки', friend: 'Friend|Sõber|Друг',
+  ask: 'Ask|Küsi|Спросить', noise: 'Sound meter|Müramõõtja|Шумомер', alarm: 'Alarm|Äratus|Будильник', timer: 'Timer|Taimer|Таймер',
+  stopwatch: 'Stopwatch|Stopper|Секундомер', games: 'Games|Mängud|Игры', music: 'Music|Muusika|Музыка', camera: 'Camera|Kaamera|Камера',
+  remote: 'Remote|Pult|Пульт', qr: 'QR codes|QR-koodid|QR-коды'};
+let menuRows = [];
+function menuShow(spec) {
+  const [top = '', other = '', hidden = ''] = spec.split('|');
+  const ids = p => p.split(',').filter(Boolean);
+  menuRows = [...ids(top), '>other', ...ids(other), '>hidden', ...ids(hidden)];
+  menuDraw();
+}
+function menuDraw() {
+  const ul = $('menuList'), off = menuRows.indexOf('>hidden');
+  ul.textContent = '';
+  menuRows.forEach((id, i) => {
+    const li = ul.appendChild(document.createElement('li'));
+    if (id[0] === '>') {
+      li.className = 'head';
+      li.innerHTML = id === '>other' ? T('Under “Other”', '„Muu“ all', 'В «Прочем»') : T('Hidden', 'Peidetud', 'Скрытые');
+      return;
+    }
+    if (i > off) li.className = 'off';
+    const name = li.appendChild(document.createElement('span'));
+    name.className = 'name';
+    if (id === 'friend' && cfg && cfg.friend) name.textContent = cfg.friend;
+    else name.innerHTML = MENU[id] ? T(...MENU[id].split('|')) : esc(id);
+    const button = (label, aria, act) => {
+      const b = li.appendChild(document.createElement('button'));
+      b.innerHTML = label, b.setAttribute('aria-label', aria), b.onclick = act;
+    };
+    button('↑', 'up', () => menuMove(i, i - 1));
+    button('↓', 'down', () => menuMove(i, i + 1));
+    /* straight there and back, without a dozen taps */
+    if (i > off) button(T('Show', 'Näita', 'Вернуть'), 'show', () => menuMove(i, menuRows.indexOf('>other')));
+    else button(T('Hide', 'Peida', 'Скрыть'), 'hide', () => menuMove(i, menuRows.length - 1));
+  });
+  $('menuCard').hidden = false;
+}
+function menuMove(from, to) {
+  if (to < 0 || to >= menuRows.length) return;
+  const rows = menuRows.slice();
+  rows.splice(to, 0, ...rows.splice(from, 1));
+  if (rows.indexOf('>hidden') < 2) return; /* one app at least stays within reach */
+  menuRows = rows;
+  menuDraw();
+  const o = rows.indexOf('>other'), h = rows.indexOf('>hidden');
+  send('menu ' + [rows.slice(0, o), rows.slice(o + 1, h), rows.slice(h + 1)].map(p => p.join(',')).join('|'));
+}
+$('menuReset').onclick = () => send('menu -');
+
+/* «QR codes»: Bib keeps them (ui/qr.h: 8 codes, a name of 32 bytes, 200 bytes of text); the page asks for the set and
+   sends the whole set back. An older Bib never answers, and the card stays away. */
+let qrIn = [], qrCodes = [], qrKind = 'link';
+const QR_HINTS = { /* the fields of each kind */
+  link: [['Link or text', 'Link või tekst', 'Ссылка или текст']],
+  wifi: [['Network name', 'Võrgu nimi', 'Имя сети'], ['Password (empty: open network)', 'Parool (tühi: avatud võrk)', 'Пароль (пусто: открытая сеть)']],
+  contact: [['Full name', 'Täisnimi', 'Имя и фамилия'], ['Phone', 'Telefon', 'Телефон'], ['Email', 'E-post', 'Почта']],
+};
+function qrFields() {
+  [1, 2, 3].forEach((i, k) => {
+    const el = $('qr' + i), used = k < QR_HINTS[qrKind].length;
+    el.hidden = !used;
+    if (!used) return;
+    el.dataset.ph = el.dataset.aria = QR_HINTS[qrKind][k].join('|'); /* relang() follows the language by these */
+    el.placeholder = tr(...QR_HINTS[qrKind][k]), el.setAttribute('aria-label', el.placeholder);
+  });
+  $('qrWifiNote').hidden = qrKind !== 'wifi';
+  $('qrError').hidden = true;
+}
+function qrShow(lines) {
+  qrCodes = lines.map(l => [l.slice(0, l.indexOf('|')), l.slice(l.indexOf('|') + 1)]);
+  qrDraw();
+}
+function qrDraw() {
+  const ul = $('qrList');
+  ul.textContent = '';
+  qrCodes.forEach(([name, data], i) => {
+    const li = ul.appendChild(document.createElement('li'));
+    const what = li.appendChild(document.createElement('span'));
+    what.className = 'name';
+    what.textContent = name;
+    const small = what.appendChild(document.createElement('small'));
+    if (data.startsWith('WIFI:')) small.innerHTML = T('Wi-Fi network', 'Wi-Fi võrk', 'Сеть Wi-Fi');
+    else if (data.startsWith('MECARD:')) small.innerHTML = T('Contact', 'Kontakt', 'Контакт');
+    else small.textContent = data;
+    const b = li.appendChild(document.createElement('button'));
+    b.innerHTML = T('Remove', 'Eemalda', 'Убрать'), b.onclick = () => qrSend(qrCodes.filter((_, k) => k !== i));
+  });
+  $('qrAdd').hidden = qrCodes.length >= 8;
+  $('qrCard').hidden = false;
+}
+async function qrSend(codes) {
+  qrCodes = codes;
+  qrDraw();
+  await send('qr begin');
+  for (const [name, data] of codes) await send(`qr add ${name}|${data}`);
+  await send('qr end');
+  await send('qr list');
+}
+const qrEscape = s => s.replace(/[\\;,:"]/g, '\\$&');
+document.querySelectorAll('#qrKinds button').forEach(b => b.onclick = () => {
+  qrKind = b.dataset.kind;
+  document.querySelectorAll('#qrKinds button').forEach(x => x.classList.toggle('on', x === b));
+  $('qr1').value = $('qr2').value = $('qr3').value = '';
+  qrFields();
+});
+$('qrSave').onclick = () => {
+  const a = $('qr1').value.trim(), b = $('qr2').value, c = $('qr3').value.trim();
+  const data = qrKind === 'link' ? a : !a ? ''
+    : qrKind === 'wifi' ? (b ? `WIFI:T:WPA;S:${qrEscape(a)};P:${qrEscape(b)};;` : `WIFI:T:nopass;S:${qrEscape(a)};;`)
+    : `MECARD:N:${qrEscape(a)};${b.trim() ? `TEL:${qrEscape(b.trim())};` : ''}${c ? `EMAIL:${qrEscape(c)};` : ''};`;
+  let name = $('qrName').value.replace(/\|/g, ' ').trim() || (qrKind === 'link' ? tr('Link', 'Link', 'Ссылка') : a);
+  while (bytes(name) > 32) name = name.slice(0, -1);
+  const error = !data ? T('Fill in the first field.', 'Täida esimene väli.', 'Заполни первое поле.')
+    : bytes(data) > 200 ? T('Too long for Bib’s screen. Shorten it.', 'Bibi ekraanile liiga pikk. Lühenda.', 'Слишком длинно для экрана Биба. Сократи.') : '';
+  $('qrError').innerHTML = error, $('qrError').hidden = !error;
+  if (error) return;
+  $('qrName').value = $('qr1').value = $('qr2').value = $('qr3').value = '';
+  qrSend([...qrCodes, [name, data]]);
+};
+qrFields();
+
 /* the clock: an iPhone and the app set it themselves, a computer's page is the only one to tell it otherwise */
 const sendTime = () => send(`time ${Math.floor(Date.now() / 1000)} ${-new Date().getTimezoneOffset()}`);
 function showBtName(name) {
@@ -851,8 +1009,9 @@ function farShow() {
     : T('Introduced keychains send feelings and play from afar too, over the internet.', 'Tutvunud võtmehoidjad saadavad tundeid ja mängivad ka kaugelt, interneti kaudu.', 'Познакомленные брелоки шлют чувства и играют и издалека, через интернет.');
 }
 
-/* ---------- «Список» (ui/todo.h): up to three named lists, sent whole; Bib's ticks come back ----------
-   Kept in this browser for each keychain (by its name). Nothing is sent for a keychain with no lists made here, so the
+/* ---------- «Заметки» (ui/todo.h): up to thirty notes, sent whole; Bib's ticks come back ----------
+   A note is written as text: a line "[ ] …" is a box ("[x]" ticked), "- …" a bullet, "1. …" numbered, the rest plain text.
+   Kept in this browser for each keychain (by its name). Nothing is sent for a keychain with no notes made here, so the
    ones the Android app gave it stay. */
 let listShown = 0;
 function listKey() { return 'bib.lists.' + (cfg && cfg.btname || localStorage.getItem('bib.btname') || 'Bib'); }
@@ -871,8 +1030,12 @@ async function sendLists() {
   if (!(port || ble) || !hasBook()) return;
   const lines = ['list begin'];
   for (const l of book().lists) {
-    lines.push('list name ' + cut(l.name, 39));
-    for (const i of l.items) lines.push(`list item ${i.id} ${i.done ? 1 : 0} ${cut(i.text, 63)}`);
+    lines.push('list name ' + cut(l.name, 79));
+    for (const i of l.items) {
+      const [first, ...more] = pieces(cut(i.text, 15000));
+      lines.push(`list item ${i.id} ${kind(i) === 'text' ? 2 : kind(i) === 'bullet' ? 3 : kind(i) === 'number' ? 4 : i.done ? 1 : 0} ${first}`);
+      for (const p of more) lines.push('list more ' + p);
+    }
   }
   lines.push('list end');
   await Promise.all(lines.map(send)); /* queued together: a second change cannot cut in half-way */
@@ -892,7 +1055,47 @@ function answer(p) { /* "@A <what> [id]" from Bib */
   else if (p[0] === 'privacy') $('privacy').value = p[1]; /* changed on Bib */
 }
 function change(act) { const b = book(); act(b, b.lists[listShown]); keepBook(b); }
-function listShow() {
+const kind = i => i.kind || 'check';
+/* a line's text in pieces that fit a line to Bib (Bluetooth's hold 399 bytes), none ending in a space */
+function pieces(text) {
+  const out = [];
+  let rest = text;
+  while (rest) {
+    let p = cut(rest, 360);
+    while (p.length < rest.length && p.length > 1 && /\s$/.test(p)) p = p.slice(0, -1);
+    out.push(p);
+    rest = rest.slice(p.length);
+  }
+  return out.length ? out : [''];
+}
+function noteText(l) {
+  let n = 0;
+  return l.items.map(i => {
+    n = kind(i) === 'number' ? n + 1 : 0;
+    return kind(i) === 'text' ? i.text : kind(i) === 'bullet' ? '- ' + i.text : n ? `${n}. ${i.text}` : (i.done ? '[x] ' : '[ ] ') + i.text;
+  }).join('\n');
+}
+function noteRead(b, l, text) { /* the text back into lines; a line kept as it was keeps its number (Bib's ticks name it) */
+  const old = l.items.slice(), items = [];
+  let letters = 0;
+  for (const raw of text.split('\n')) {
+    let m, k = 'text', done = false, t = raw;
+    if ((m = raw.match(/^\s*\[([ xX]?)\]\s?(.*)$/))) k = 'check', done = /x/i.test(m[1]), t = m[2];
+    else if ((m = raw.match(/^\s*[-•*]\s+(.*)$/))) k = 'bullet', t = m[1];
+    else if ((m = raw.match(/^\s*\d{1,3}[.)]\s+(.*)$/))) k = 'number', t = m[1];
+    const some = [...t.trim()].slice(0, Math.max(0, 5000 - letters)); /* 5000 letters a note */
+    t = cut(some.join(''), 15000);
+    letters += some.length + 1;
+    if (k !== 'text' && !t) continue;
+    const at = old.findIndex(o => kind(o) === k && o.text === t);
+    items.push({id: at >= 0 ? old.splice(at, 1)[0].id : b.next++, kind: k, done, text: t});
+  }
+  while (items.length && items[items.length - 1].kind === 'text' && !items[items.length - 1].text) items.pop();
+  const others = b.lists.reduce((n, x) => x === l ? n : n + x.items.length, 0);
+  let pool = 96 * 1024 - b.lists.reduce((n, x) => x === l ? n : n + x.items.reduce((m, i) => m + bytes(i.text) + 1, 0), 0);
+  l.items = items.slice(0, Math.max(0, 1000 - others)).filter(i => (pool -= bytes(i.text) + 1) >= 0); /* what Bib can keep */
+}
+function listShow(fresh) {
   const b = book();
   listShown = Math.max(0, Math.min(listShown, b.lists.length - 1));
   const l = b.lists[listShown];
@@ -900,47 +1103,43 @@ function listShow() {
     const t = document.createElement('button');
     t.textContent = x.name;
     t.className = i === listShown ? 'on' : '';
-    t.onclick = () => { listShown = i; listShow(); };
+    t.onclick = () => { noteWrite(); listShown = i; listShow(true); };
     return t;
   }));
-  $('listAdd').hidden = $('listTools').hidden = !l;
-  $('listNewBox').hidden = b.lists.length >= 3;
-  $('items').replaceChildren(...(l ? l.items : []).map(item => {
-    const li = document.createElement('li'), tick = document.createElement('input'), text = document.createElement('span'), x = document.createElement('button');
-    li.className = item.done ? 'done' : '';
-    tick.type = 'checkbox';
-    tick.checked = item.done;
-    tick.setAttribute('aria-label', item.text);
-    tick.onchange = () => change((_, now) => now.items.find(i => i.id === item.id).done = tick.checked);
-    text.textContent = item.text;
-    x.className = 'x';
-    x.textContent = '✕';
-    x.setAttribute('aria-label', tr('Remove ', 'Eemalda ', 'Убрать ') + item.text);
-    x.onclick = () => change((_, now) => now.items = now.items.filter(i => i.id !== item.id));
-    li.append(tick, text, x);
-    return li;
-  }));
+  $('noteBox').hidden = $('listTools').hidden = !l;
+  $('listNewBox').hidden = b.lists.length >= 30;
+  if (!l) return;
+  /* what is being typed stays as it is; a tick from Bib or another note shows */
+  if (fresh || document.activeElement !== $('noteText')) $('noteText').value = noteText(l);
+  if (fresh || document.activeElement !== $('noteName')) $('noteName').value = l.name;
 }
-function addItem() {
-  const text = $('itemText').value.trim();
-  if (!text || book().lists.reduce((n, l) => n + l.items.length, 0) >= 60) return;
-  $('itemText').value = '';
-  change((b, l) => l.items.push({id: b.next++, text, done: false}));
+let noteLater = 0;
+function noteWrite() {
+  if (!noteLater) return;
+  clearTimeout(noteLater), noteLater = 0;
+  change((b, l) => {
+    if (!l) return;
+    noteRead(b, l, $('noteText').value);
+    if ($('noteName').value.trim()) l.name = $('noteName').value.trim();
+  });
 }
+$('noteText').oninput = $('noteName').oninput = () => { clearTimeout(noteLater); noteLater = setTimeout(noteWrite, 800); };
+$('noteText').onblur = $('noteName').onblur = noteWrite;
 function newList() {
   const name = $('listName').value.trim(), b = book();
-  if (!name || b.lists.length >= 3) return;
+  if (!name || b.lists.length >= 30) return;
+  noteWrite();
   $('listName').value = '';
   listShown = b.lists.length;
   b.lists.push({name, items: []});
   keepBook(b);
+  listShow(true);
+  $('noteText').focus();
 }
-$('itemAdd').onclick = addItem;
-$('itemText').onkeydown = e => { if (e.key === 'Enter') addItem(); };
 $('listNew').onclick = newList;
 $('listName').onkeydown = e => { if (e.key === 'Enter') newList(); };
-$('listClear').onclick = () => change((_, l) => l.items = l.items.filter(i => !i.done));
-sure($('listDelete'), ['Really delete?', 'Kas tõesti kustutada?', 'Точно удалить?'], () => change(b => b.lists.splice(listShown, 1)));
+$('listClear').onclick = () => { noteWrite(); change((_, l) => l.items = l.items.filter(i => kind(i) !== 'check' || !i.done)); listShow(true); };
+sure($('listDelete'), ['Really delete?', 'Kas tõesti kustutada?', 'Точно удалить?'], () => { clearTimeout(noteLater), noteLater = 0; change(b => b.lists.splice(listShown, 1)); listShow(true); });
 listShow();
 
 /* ---------- the update over Bluetooth (firmware/main/ota.c): the app part of the panel's firmware ----------

@@ -10,6 +10,7 @@
 #include "voice.h"
 #include "weather.h"
 #include "todo.h"
+#include "qr.h"
 #include "friend.h"
 #include "games.h"
 #include "ask.h"
@@ -2908,6 +2909,10 @@ const app_t apps[] = {
      .button = phone_camera_button, .awake = true},
     {.id = "remote", .title = TX_APP_REMOTE, .icon = ICON_REMOTE, .open = phone_remote_open, .close = phone_remote_close,
      .button = phone_remote_button, .vertical = true},
+    {.id = "qr", .title = TX_APP_QR, .icon = ICON_QR, .open = qr_open, .close = qr_close, .button = qr_button,
+     .held = qr_held, .horizontal = true, .gesture = qr_gesture},
+    /* the menu's last row when the owner put apps away under it: a group the shell fills (never opened itself) */
+    {.id = "other", .title = TX_APP_OTHER, .icon = ICON_LIST},
     /* the games, listed by "games" and not in the menu */
     {.id = "ball", .title = TX_APP_BALL, .icon = ICON_GAME, .open = game_open, .close = game_close, .imu = game_imu,
      .button = game_button, .group = "games"},
@@ -2947,7 +2952,7 @@ const app_t apps[] = {
      .button = torch_button, .awake = true, .vertical = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 18; /* not in the menu: the games (11), settings, notifications, find, bt, about, care, torch */
+const int app_count = app_total - 19; /* not the menu's own: other, the games (11), settings, notifications, find, bt, about, care, torch */
 
 void apps_init(void)
 {

@@ -1,5 +1,25 @@
 {
  "firmware": {
+  "1.32.0": {
+   "ru": [
+    "Вместо списков «Заметки»: обычный текст, пункты, галочки и нумерованные списки, до 30 заметок по 5000 букв. Нужно приложение 1.25.0",
+    "Новое приложение «QR-коды»: ссылки, Wi-Fi и контакты, до восьми штук. Задаются в приложении или на панели",
+    "Меню можно переставить под себя: порядок, раздел «Прочее», скрытые приложения. В списке вместо номеров значки",
+    "Биб показывает греческие буквы, стрелки и математические знаки"
+   ],
+   "en": [
+    "Lists are now Notes: plain text, bullets, checkboxes and numbered lists, up to 30 notes of 5,000 letters each. Needs app 1.25.0",
+    "A new QR codes app: links, Wi-Fi and contacts, up to eight. Set them in the app or on the panel",
+    "The menu can be arranged your way: order, an “Other” folder, hidden apps. The list shows icons instead of numbers",
+    "Bib draws Greek letters, arrows and math symbols"
+   ],
+   "et": [
+    "Loendite asemel on nüüd „Märkmed“: tavaline tekst, täpid, märkeruudud ja nummerdatud loendid, kuni 30 märget, igaühes 5000 tähemärki. Vajab äppi 1.25.0",
+    "Uus QR-koodide rakendus: lingid, Wi-Fi ja kontaktid, kuni kaheksa. Lisa need äpis või paneelil",
+    "Menüü saab seada oma maitse järgi: järjekord, kaust „Muu“, peidetud rakendused. Loendis on numbrite asemel ikoonid",
+    "Bib näitab kreeka tähti, nooli ja matemaatikamärke"
+   ]
+  },
   "1.31.0": {
    "ru": [
     "«Спросить» вслух: коснись ответа, и Биб прочитает его голосом телефона. Коснись ещё раз — замолчит. Нужно приложение 1.24.0"
@@ -251,6 +271,23 @@
   ]
  },
  "app": {
+  "1.25.0": {
+   "ru": [
+    "Заметки как в обычном телефоне: «+» сразу открывает новую, пункты, галочки и нумерация одной кнопкой. Первые пять видны на главной. Нужна прошивка 1.32.0",
+    "QR-коды для Биба: ссылки, Wi-Fi и контакты",
+    "«Приложения на Бибе» в настройках: порядок меню, «Прочее», скрытые"
+   ],
+   "en": [
+    "Notes like on a phone: “+” opens a new one at once; bullets, checkboxes and numbering are one button away. The first five show on the home screen. Needs firmware 1.32.0",
+    "QR codes for Bib: links, Wi-Fi and contacts",
+    "“Apps on Bib” in settings: menu order, “Other”, hidden apps"
+   ],
+   "et": [
+    "Märkmed nagu telefonis: „+“ avab kohe uue; täpid, märkeruudud ja nummerdus on ühe nupu kaugusel. Esimesed viis on avalehel näha. Vajab püsivara 1.32.0",
+    "QR-koodid Bibile: lingid, Wi-Fi ja kontaktid",
+    "„Rakendused Bibil“ seadetes: menüü järjekord, „Muu“, peidetud rakendused"
+   ]
+  },
   "1.24.0": {
    "ru": [
     "Ответы «Спросить» теперь можно слушать на Бибе: коснись ответа. Читает голос телефона, это бесплатно. Нужна прошивка 1.31.0"

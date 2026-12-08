@@ -5,7 +5,7 @@
 /* ---------- names of the apps ---------- */
 X(TX_APP_CLOCK, "Clock", "Kell", "Часы")
 X(TX_APP_WEATHER, "Weather", "Ilm", "Погода")
-X(TX_APP_LIST, "List", "Nimekiri", "Список")
+X(TX_APP_LIST, "Notes", "Märkmed", "Заметки")
 X(TX_APP_ASK, "Ask", "Küsi", "Спросить")
 X(TX_APP_NOISE, "Sound meter", "Mürameeter", "Шумомер")
 X(TX_APP_ALARM, "Alarm", "Äratus", "Будильник")
@@ -15,6 +15,8 @@ X(TX_APP_GAMES, "Games", "Mängud", "Игры")
 X(TX_APP_MUSIC, "Music", "Muusika", "Музыка")
 X(TX_APP_CAMERA, "Camera", "Kaamera", "Камера")
 X(TX_APP_REMOTE, "Remote", "Pult", "Пульт")
+X(TX_APP_OTHER, "Other", "Muu", "Прочее")
+X(TX_APP_QR, "QR codes", "QR-koodid", "QR-коды")
 X(TX_APP_BALL, "Ball", "Pall", "Шарик")
 X(TX_APP_XO, "Tic-tac-toe", "Trips-traps", "Крестики-нолики")
 X(TX_APP_EIGHT, "Magic 8 ball", "Võlukuul", "Шар-восьмёрка")
@@ -389,11 +391,13 @@ X(TX_DONT_SWITCH_OFF, "Don't switch me off", "Ära lülita välja", "Не вык
 X(TX_CHECKING, "checking…", "kontrollin…", "проверка…")
 X(TX_RECEIVING, "receiving", "laadin", "приём и запись")
 
-/* ---------- list, weather ---------- */
+/* ---------- notes, weather ---------- */
 X(TX_N_OF_N, "%d of %d", "%d / %d", "%d из %d")
-X(TX_LIST, "list", "nimekiri", "список")
-X(TX_LIST_EMPTY, "empty\nadd things in the\nBib app or the panel", "tühi\nlisa asju Bibi äpis\nvõi paneelis",
-  "пусто\nдобавь в приложении\n«Биб» или в панели")
+X(TX_LIST, "note", "märge", "заметка")
+X(TX_LIST_EMPTY, "empty\nwrite notes in the\nBib app or the panel", "tühi\nkirjuta märkmeid\nBibi äpis või paneelis",
+  "пусто\nпиши заметки в\nприложении «Биб»\nили в панели")
+X(TX_QR_EMPTY, "no codes yet\nadd them in the\nBib app or the panel", "koode veel pole\nlisa need Bibi äpis\nvõi paneelis",
+  "кодов пока нет\nдобавь в приложении\n«Биб» или в панели")
 X(TX_SKY_CLEAR, "clear", "selge", "ясно") /* eleven in a row: weather.c SKY_* */
 X(TX_SKY_PARTLY, "partly cloudy", "vahelduv pilvisus", "переменная облачность")
 X(TX_SKY_CLOUDY, "cloudy", "pilves", "облачно")

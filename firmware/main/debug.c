@@ -15,6 +15,7 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_partition.h"
+#include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -26,6 +27,7 @@
 #include "shell.h"
 #include "weather.h"
 #include "todo.h"
+#include "qr.h"
 #include "friend.h"
 #include "ask.h"
 #include "alarm.h"
@@ -276,6 +278,86 @@ static void list_keep(const char *key, const void *data, size_t size)
     if (size ? nvs_set_blob(h, key, data, size) == ESP_OK : nvs_erase_key(h, key) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
+/* «Заметки» (todo.h): too big for NVS (24 KB, nearly full), so in the "storage" partition at 1 MB, in two 128 KB slots
+   written in turn (a power cut while writing leaves the other one). Each starts with its head; the newest whole one
+   counts. Written by the debug task, not the UI: erasing the sectors takes a while. */
+#define NOTES_AT (1024 * 1024)
+#define NOTES_SLOT (128 * 1024)
+#define NOTES_MAGIC 0x4E544942 /* "BITN" */
+typedef struct { uint32_t magic, seq, size, sum; } notes_head_t;
+static uint8_t *notes_due, *notes_out; /* what the UI left to be written, and the debug task's copy */
+static size_t notes_due_n;
+static bool notes_new, notes_old; /* something to write; the lists of before are still in NVS */
+static uint32_t notes_seq, notes_sum, notes_size; /* the slot that counts: what is in it */
+static int notes_slot;
+
+static void notes_keep(const void *data, size_t size) /* the UI task, holding the lock */
+{
+    if (size > NOTES_SLOT - sizeof(notes_head_t)) return;
+    if (!notes_due && !(notes_due = heap_caps_malloc(NOTES_SLOT, MALLOC_CAP_SPIRAM))) return;
+    memcpy(notes_due, data, size);
+    notes_due_n = size, notes_new = true;
+}
+
+static bool notes_load(void) /* at the start: the newest whole slot to todo.c */
+{
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
+    if (!p) return false;
+    notes_head_t h[2];
+    int best = -1;
+    for (int i = 0; i < 2; i++)
+        if (esp_partition_read(p, NOTES_AT + i * NOTES_SLOT, &h[i], sizeof h[i]) == ESP_OK && h[i].magic == NOTES_MAGIC &&
+            h[i].size <= NOTES_SLOT - sizeof h[i] && (best < 0 || h[i].seq > h[best].seq)) {
+            uint8_t *d = heap_caps_malloc(h[i].size ? h[i].size : 1, MALLOC_CAP_SPIRAM);
+            bool whole = d && esp_partition_read(p, NOTES_AT + i * NOTES_SLOT + sizeof h[i], d, h[i].size) == ESP_OK &&
+                         esp_rom_crc32_le(0, d, h[i].size) == h[i].sum;
+            free(d);
+            if (whole) best = i;
+        }
+    if (best < 0) return false;
+    notes_seq = h[best].seq, notes_slot = best, notes_sum = h[best].sum, notes_size = h[best].size;
+    uint8_t *d = heap_caps_malloc(h[best].size ? h[best].size : 1, MALLOC_CAP_SPIRAM);
+    if (d && esp_partition_read(p, NOTES_AT + best * NOTES_SLOT + sizeof h[best], d, h[best].size) == ESP_OK)
+        todo_restore("notes", d, h[best].size);
+    free(d);
+    return true;
+}
+
+static void notes_pump(void) /* the debug task: the newest notes into the other slot */
+{
+    if (!notes_new) return;
+    if (!notes_out && !(notes_out = heap_caps_malloc(NOTES_SLOT, MALLOC_CAP_SPIRAM))) return;
+    ui_lock();
+    size_t n = notes_due_n;
+    memcpy(notes_out + sizeof(notes_head_t), notes_due, n);
+    notes_new = false;
+    ui_unlock();
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
+    if (!p) return;
+    notes_head_t h = {NOTES_MAGIC, notes_seq + 1, (uint32_t)n, esp_rom_crc32_le(0, notes_out + sizeof h, n)};
+    if (h.sum == notes_sum && h.size == notes_size && !notes_old) return; /* the same again (the phone sends them on every connection) */
+    memcpy(notes_out, &h, sizeof h);
+    int slot = !notes_slot;
+    size_t at = NOTES_AT + slot * NOTES_SLOT, len = (sizeof h + n + 4095) & ~(size_t)4095;
+    if (esp_partition_erase_range(p, at, len) != ESP_OK || esp_partition_write(p, at, notes_out, sizeof h + n) != ESP_OK) {
+        ESP_LOGW("notes", "not written");
+        return;
+    }
+    notes_seq = h.seq, notes_slot = slot, notes_sum = h.sum, notes_size = h.size;
+    ESP_LOGI("notes", "%u bytes kept, slot %d", (unsigned)n, slot);
+    if (notes_old) { /* the lists of before are notes now: NVS gets its room back */
+        nvs_handle_t nv;
+        if (nvs_open("keypet", NVS_READWRITE, &nv) == ESP_OK) nvs_erase_key(nv, "todo"), nvs_erase_key(nv, "todon"), nvs_commit(nv), nvs_close(nv);
+        notes_old = false;
+    }
+}
+
+static void list_save(const char *key, const void *data, size_t size)
+{
+    if (!strcmp(key, "notes")) notes_keep(data, size);
+    else list_keep(key, data, size);
+}
+
 static bool voice_send(const uint8_t *adpcm, int bytes, int samples);
 static void say_ask(bool start) { put(start ? "@A say\n" : "@A say stop\n"); } /* the answer, read aloud */
 static void alarm_keep(const void *data, size_t size) { list_keep("alm", data, size); }
@@ -328,7 +410,8 @@ void weather_load(void)
 {
     nvs_handle_t h;
     static char s[400];
-    todo_on_save(list_keep);
+    todo_on_save(list_save);
+    qr_on_save(list_keep);
     alarm_on_save(alarm_keep);
     alarm_on_change(alarm_told);
     friend_on_save(friend_keep);
@@ -336,24 +419,32 @@ void weather_load(void)
     friend_on_crypto(friend_keypair, friend_agree);
     ask_on_send(voice_send);
     ask_on_say(say_ask);
+    bool notes_had = notes_load();
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    size_t menu_len = sizeof s;
+    if (nvs_get_blob(h, "menu", s, &menu_len) == ESP_OK && menu_len && !s[menu_len - 1]) shell_menu_set(s);
     for (int i = 0; i < WEATHER_TOWNS; i++) {
         size_t n = sizeof s;
         if (nvs_get_str(h, wx_keys[i], s, &n) == ESP_OK) weather_set_town(i, s);
     }
-    static const char *const lists[] = {"todo", "todon", "friend", "alm"};
-    for (int i = 0; i < 4; i++) {
+    static const char *const lists[] = {"todo", "todon", "friend", "alm", "qr"};
+    for (int i = 0; i < 5; i++) {
         size_t size = 0;
         if (nvs_get_blob(h, lists[i], NULL, &size) != ESP_OK || !size) continue;
         void *data = malloc(size);
         if (data && nvs_get_blob(h, lists[i], data, &size) == ESP_OK) {
-            if (i < 2) todo_restore(lists[i], data, size);
+            if (i < 2) { /* the lists of before: read unless the notes in flash came already */
+                if (!notes_had) todo_restore(lists[i], data, size);
+                notes_old = true;
+            }
             else if (i == 2) friend_restore(data, size);
-            else alarm_restore(data, size);
+            else if (i == 3) alarm_restore(data, size);
+            else qr_restore(data, size);
         }
         free(data);
     }
     nvs_close(h);
+    if (notes_old) todo_save(); /* the old lists become the notes kept in flash (written again if they were already) */
 }
 
 /* «Спросить»: a recording for the phone. The app hands it over (LVGL task); this task sends it as lines:
@@ -394,6 +485,13 @@ static void list_tell(uint32_t id, bool done)
 {
     char t[40];
     snprintf(t, sizeof t, "@A %s %u\n", done ? "list_done" : "list_undone", (unsigned)id);
+    put(t);
+}
+
+static void qr_out(const char *name, const char *data)
+{
+    char t[16 + QR_NAME + QR_DATA];
+    snprintf(t, sizeof t, "@A qr %s|%s\n", name, data);
     put(t);
 }
 
@@ -446,14 +544,38 @@ static bool app_line(char *line)
         ui_lock(), alarm_command(line + 6, alarm_out), ui_unlock();
         return true;
     }
-    if (!strncmp(line, "list ", 5)) { /* «Список»: the phone's list whole, or what it asks about ticks */
+    if (!strcmp(line, "menu") || !strncmp(line, "menu ", 5)) { /* the menu's arrangement (shell.h); "menu -": as it came */
+        char t[200] = "@A menu ";
+        bool set = line[4] != 0, reset = set && !strcmp(line + 5, "-");
+        ui_lock();
+        if (set) shell_menu_set(reset ? NULL : line + 5);
+        shell_menu(t + 8, sizeof t - 9);
+        ui_unlock();
+        if (set) list_keep("menu", t + 8, reset ? 0 : strlen(t + 8) + 1);
+        strcat(t, "\n");
+        put(t);
+        return true;
+    }
+    if (!strncmp(line, "qr ", 3)) { /* «QR codes»: the phone's set whole ("qr begin", "qr add name|text", "qr end"), or
+                                      "qr list": what is kept comes back as "@A qr name|text" lines, then "@A qr_end" */
+        const char *c = line + 3;
+        ui_lock();
+        if (!strcmp(c, "begin")) qr_begin();
+        else if (!strncmp(c, "add ", 4)) qr_add(c + 4);
+        else if (!strcmp(c, "end")) qr_end();
+        else if (!strcmp(c, "list")) qr_each(qr_out), put("@A qr_end\n");
+        ui_unlock();
+        return true;
+    }
+    if (!strncmp(line, "list ", 5)) { /* «Заметки»: the phone's notes whole (todo.h), or what it asks about ticks */
         const char *c = line + 5;
         unsigned id;
         int done, at = 0;
         ui_lock();
         if (!strcmp(c, "begin")) todo_begin();
-        else if (!strncmp(c, "name ", 5)) todo_name(c + 5);
-        else if (sscanf(c, "item %u %d %n", &id, &done, &at) == 2 && at) todo_add(id, done != 0, c + at);
+        else if (!strncmp(c, "name", 4)) todo_name(c[4] ? c + 5 : ""); /* a note may be nameless */
+        else if (sscanf(c, "item %u %d %n", &id, &done, &at) == 2 && at) todo_add(id, done, c + at);
+        else if (!strncmp(c, "more ", 5)) todo_more(c + 5);
         else if (!strcmp(c, "end")) todo_end();
         else if (!strcmp(c, "ticks")) todo_ticks(list_tell), put("@A list_ticks_end\n");
         else if (sscanf(c, "seen %u", &id) == 1) todo_seen(id);
@@ -651,11 +773,11 @@ static void debug_task(void *arg)
 {
     (void)arg;
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    cfg.rx_buffer_size = 512;
-    ble_lines = xQueueCreateWithCaps(80, 400, MALLOC_CAP_SPIRAM); /* the lists arrive at once; internal RAM is scarce */
+    cfg.rx_buffer_size = 4096; /* the panel sends the notes at once */
+    ble_lines = xQueueCreateWithCaps(200, 400, MALLOC_CAP_SPIRAM); /* the notes arrive at once, run as they come; internal RAM is scarce */
     hist_load();
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) vTaskDelete(NULL);
-    static char line[200];
+    static char line[400]; /* as long as Bluetooth's: a QR code's line */
     int len = 0;
     int64_t next_status = 0, next_hist = 0;
     for (;;) {
@@ -670,6 +792,7 @@ static void debug_task(void *arg)
         }
         while (xQueueReceive(ble_lines, bl, 0)) command(bl);
         voice_pump();
+        notes_pump();
         int64_t now = esp_timer_get_time();
         if (now >= next_status) next_status = now + 1000000, ota_active() ? (void)0 : report(); /* quiet while updating */
         if (now >= next_hist && time(NULL) > 1735689600) { next_hist = now + 60000000; ui_lock(), hist_add(), ui_unlock(); }

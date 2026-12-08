@@ -2,6 +2,7 @@
 // so it keeps going with the screen closed; this screen picks the keychain, asks for the permissions and shows how
 // it is going. Channels: "bib/link" (methods), "bib/events" (status, keychains found, Bib's lines).
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show mapEquals;
@@ -85,7 +86,7 @@ class _HomePageState extends State<HomePage> {
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
-  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Список»: [{name, items}], also ticked on Bib
+  final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Заметки»: [{name, items}], also ticked on Bib
   final alarms = ValueNotifier<List<Map<String, dynamic>>>([]); // «Будильник»: Bib's set, also switched on Bib
   final bib = ValueNotifier<Map<String, dynamic>?>(null); // Bib's own settings, null while it has not said
   String? offeredApp; // versions already offered in a window since the app was opened
@@ -656,8 +657,6 @@ class _HomePageState extends State<HomePage> {
   int get _pct => (st['bibBattery'] as num?)?.toInt() ?? -1;
   final homeScroll = ScrollController();
   int wxShown = 0; // the town on the weather card
-  int listShown = 0; // the list on the lists card
-  final listField = TextEditingController();
 
   /// What Bib says about himself, by how things stand.
   String _says(String state) {
@@ -880,29 +879,12 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _listDo(String method, Map<String, dynamic> args) async {
-    final r = await _call(method, args);
-    if (r is List) {
-      todo.value = _lists(r);
-      setState(() {});
-    }
-  }
-
-  void _listAdd() {
-    final t = listField.text.trim();
-    if (t.isEmpty) return;
-    listField.clear();
-    _listDo('listAdd', {'list': listShown, 'text': t});
-  }
-
+  /// The notes: the first five, each its name and how it starts; a tap opens it.
   Widget _listCard() {
-    final lists = todo.value;
-    if (listShown >= lists.length) listShown = 0;
-    final items = lists.isEmpty ? const <Map<String, dynamic>>[] : lists[listShown]['items'] as List<Map<String, dynamic>>;
-    final shown = items.take(5).toList();
-    void all() => _push(_ListPage(call: _call, items: todo));
+    final notes = todo.value;
+    final shown = notes.take(5).toList();
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 14, 10, 18),
+      padding: const EdgeInsets.fromLTRB(18, 10, 8, 12),
       decoration: BoxDecoration(
         color: P.card,
         borderRadius: BorderRadius.circular(24),
@@ -911,103 +893,43 @@ class _HomePageState extends State<HomePage> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                if (lists.isEmpty) Text(tr('Lists', 'Nimekirjad', 'Списки'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
-                for (final (i, l) in lists.indexed)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Material(
-                      color: i == listShown ? P.accentSoft : Colors.transparent,
-                      shape: const StadiumBorder(),
-                      child: InkWell(
-                        customBorder: const StadiumBorder(),
-                        onTap: () => setState(() => listShown = i),
-                        child: Container(
-                          height: 32,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.center,
-                          child: Text(
-                              '${l['name']} · ${(l['items'] as List).where((it) => (it as Map)['done'] != true).length}',
-                              style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: i == listShown ? FontWeight.w600 : FontWeight.w400,
-                                  color: i == listShown ? P.accentText : P.sub)),
-                        ),
-                      ),
-                    ),
-                  ),
+          Expanded(child: Text(tr('Notes', 'Märkmed', 'Заметки'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text))),
+          if (notes.isNotEmpty && notes.length < 30)
+            IconButton(tooltip: tr('New note', 'Uus märge', 'Новая заметка'), icon: const Ico('plus', size: 20), onPressed: () => _newNote(context, _call, todo)),
+        ]),
+        if (notes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 2, 10, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr('No notes yet. Write to-dos, shopping or answers here, read and tick them on Bib.', 'Märkmeid veel pole. Kirjuta siia tegemised, ostud või vastused, loe ja märgi neid Bibil.', 'Заметок пока нет. Пиши здесь дела, покупки или ответы, читай и отмечай их на Бибе.'),
+                  style: TextStyle(fontSize: 15, color: P.sub)),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                  onPressed: () => _newNote(context, _call, todo),
+                  icon: const Ico('plus', size: 18, color: _onAccent),
+                  label: Text(tr('Add the first note', 'Lisa esimene märge', 'Добавить первую заметку'))),
+            ]),
+          ),
+        for (final (i, n) in shown.indexed)
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openNote(context, _call, todo, i),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),
+              decoration: BoxDecoration(border: i < shown.length - 1 ? Border(bottom: BorderSide(color: P.line)) : null),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_noteTitle(n), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text)),
+                const SizedBox(height: 2),
+                Text(_notePreview(n['items'] as List<Map<String, dynamic>>),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: P.sub)),
               ]),
             ),
           ),
-          TextButton(onPressed: all, child: Text(lists.isEmpty ? tr('Create', 'Loo', 'Создать') : tr('All', 'Kõik', 'Все'))),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (lists.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(tr('To-dos and shopping: write here, tick on Bib.', 'Tegemised ja ostud: kirjuta siia, märgi Bibil.', 'Дела и покупки: пиши здесь, отмечай на Бибе.'), style: TextStyle(fontSize: 15, color: P.sub)),
-              )
-            else ...[
-              if (shown.isEmpty)
-                Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(tr('Nothing yet.', 'Veel tühi.', 'Пока пусто.'), style: TextStyle(color: P.sub))),
-              for (final (i, it) in shown.indexed)
-                InkWell(
-                  onTap: () => _listDo('listToggle', {'id': it['id']}),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    decoration: BoxDecoration(border: i < shown.length - 1 ? Border(bottom: BorderSide(color: P.line)) : null),
-                    child: Row(children: [
-                      _Tick(it['done'] == true),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(it['text'] as String,
-                            style: TextStyle(
-                                fontSize: 16,
-                                color: it['done'] == true ? P.faint : P.text,
-                                decoration: it['done'] == true ? TextDecoration.lineThrough : null)),
-                      ),
-                    ]),
-                  ),
-                ),
-              if (items.length > shown.length)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(tr('and ${items.length - shown.length} more', 'ja veel ${items.length - shown.length}', 'и ещё ${items.length - shown.length}'), style: TextStyle(fontSize: 13, color: P.sub)),
-                ),
-              const SizedBox(height: 10),
-              Container(
-                height: 46,
-                padding: const EdgeInsets.only(left: 14, right: 5),
-                decoration: BoxDecoration(color: P.field, borderRadius: BorderRadius.circular(14)),
-                child: Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: listField,
-                      textCapitalization: TextCapitalization.sentences,
-                      onSubmitted: (_) => _listAdd(),
-                      style: TextStyle(fontSize: 15, color: P.text),
-                      decoration: InputDecoration.collapsed(hintText: tr('Add…', 'Lisa…', 'Добавить…'), hintStyle: TextStyle(color: P.faint)),
-                    ),
-                  ),
-                  Material(
-                    color: P.dark ? P.chip : P.card,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: _listAdd,
-                      child: const SizedBox.square(dimension: 36, child: Center(child: Ico('plus', size: 18))),
-                    ),
-                  ),
-                ]),
-              ),
-            ],
-          ]),
-        ),
+        if (notes.length > shown.length)
+          TextButton(
+              onPressed: () => _push(_NotesPage(call: _call, items: todo)),
+              child: Text(tr('All notes (${notes.length})', 'Kõik märkmed (${notes.length})', 'Все заметки (${notes.length})'))),
       ]),
     );
   }
@@ -1424,6 +1346,14 @@ class _SettingsPageState extends State<_SettingsPage> {
     final power = (p['power'] as num).toInt();
     final eco = p['eco'] == true;
     return [
+      _Group(tr('Menu', 'Menüü', 'Меню'), [
+        _Row(
+          icon: 'apps',
+          title: tr('Apps on Bib', 'Rakendused Bibil', 'Приложения на Бибе'),
+          sub: tr('Their order, what goes under “Other”, what is hidden', 'Järjekord, mis läheb „Muu“ alla, mis peidetakse', 'Порядок, что убрать в «Прочее», что скрыть'),
+          onTap: () => h._push(_MenuPage(host: h)),
+        ),
+      ]),
       _Group(tr('Screen and sleep', 'Ekraan ja uni', 'Экран и сон'), [
         Column(children: [
           _Row(
@@ -1528,6 +1458,288 @@ class _SettingsPageState extends State<_SettingsPage> {
             ]);
           },
         ),
+      );
+}
+
+/// The apps of Bib's menu by their ids (ui/apps.c), as Bib calls them (ui/words.h).
+Map<String, String> get _menuNames => {
+  'clock': tr('Clock', 'Kell', 'Часы'),
+  'weather': tr('Weather', 'Ilm', 'Погода'),
+  'list': tr('Notes', 'Märkmed', 'Заметки'),
+  'friend': tr('Friend', 'Sõber', 'Друг'),
+  'ask': tr('Ask', 'Küsi', 'Спросить'),
+  'noise': tr('Sound meter', 'Müramõõtja', 'Шумомер'),
+  'alarm': tr('Alarm', 'Äratus', 'Будильник'),
+  'timer': tr('Timer', 'Taimer', 'Таймер'),
+  'stopwatch': tr('Stopwatch', 'Stopper', 'Секундомер'),
+  'games': tr('Games', 'Mängud', 'Игры'),
+  'music': tr('Music', 'Muusika', 'Музыка'),
+  'camera': tr('Camera', 'Kaamera', 'Камера'),
+  'remote': tr('Remote', 'Pult', 'Пульт'),
+  'qr': tr('QR codes', 'QR-koodid', 'QR-коды'),
+};
+
+/// Bib's menu: drag an app up or down, past «Other» to put it away there, past «Hidden» to take it out of the menu.
+class _MenuPage extends StatefulWidget {
+  const _MenuPage({required this.host});
+  final _HomePageState host;
+
+  @override
+  State<_MenuPage> createState() => _MenuPageState();
+}
+
+class _MenuPageState extends State<_MenuPage> {
+  static const _other = '>other', _hidden = '>hidden'; // the two headings, as rows that stay put
+
+  _HomePageState get h => widget.host;
+
+  @override
+  void initState() {
+    super.initState();
+    h._bibSet('menu'); // Bib says how it is now
+  }
+
+  /// "a,b|c|d" as one column: a, b, the «Other» heading, c, the «Hidden» heading, d.
+  List<String> _rows(String spec) {
+    final parts = spec.split('|');
+    List<String> ids(int i) => i < parts.length ? parts[i].split(',').where((s) => s.isNotEmpty).toList() : [];
+    return [...ids(0), _other, ...ids(1), _hidden, ...ids(2)];
+  }
+
+  String _spec(List<String> rows) {
+    final a = rows.indexOf(_other), b = rows.indexOf(_hidden);
+    return [rows.sublist(0, a), rows.sublist(a + 1, b), rows.sublist(b + 1)].map((p) => p.join(',')).join('|');
+  }
+
+  void _send(String line) {
+    if (line != 'menu -') setState(() => h.st['menu'] = line.substring(5));
+    h._bibSet(line);
+  }
+
+  void _move(List<String> rows, int from, int to) {
+    final next = List.of(rows);
+    next.insert(to, next.removeAt(from));
+    // «Other» stays above «Hidden», and one app at least stays within reach
+    if (next.indexOf(_other) > next.indexOf(_hidden) || next.indexOf(_hidden) < 2) return;
+    _send('menu ${_spec(next)}');
+  }
+
+  Widget _heading(String title, String note) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: P.sub)),
+          Text(note, style: TextStyle(fontSize: 12, color: P.faint)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: Text(tr('Apps on Bib', 'Rakendused Bibil', 'Приложения на Бибе'))),
+        body: ListenableBuilder(
+          listenable: h.changes,
+          builder: (_, __) {
+            final spec = h.st['menu'] as String?;
+            if (spec == null) {
+              return Padding(
+                padding: const EdgeInsets.all(22),
+                child: Text(
+                  h._linked
+                      ? tr('Reading the menu from Bib… If nothing appears, update Bib.', 'Loen menüüd Bibilt… Kui midagi ei ilmu, uuenda Bibi.', 'Читаю меню с Биба… Если ничего не появляется, обнови Биба.')
+                      : tr('Appears when Bib is connected.', 'Ilmub, kui Bib on ühendatud.', 'Появится, когда Биб на связи.'),
+                  style: TextStyle(color: P.sub),
+                ),
+              );
+            }
+            final rows = _rows(spec), names = _menuNames;
+            final friend = h.st['friendName'] as String? ?? '';
+            if (friend.isNotEmpty) names['friend'] = friend; // Bib's menu shows the friend's own name
+            return ReorderableListView(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
+              buildDefaultDragHandles: false,
+              onReorderItem: (from, to) => _move(rows, from, to),
+              proxyDecorator: (child, index, animation) => Material(color: P.card, elevation: 6, borderRadius: BorderRadius.circular(14), child: child),
+              header: Text(tr('Hold the lines and drag. Bib changes at once.', 'Hoia triipudest ja lohista. Bib muutub kohe.', 'Тяни за полоски. Биб меняется сразу.'), style: TextStyle(color: P.sub)),
+              footer: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: () => _send('menu -'), child: Text(tr('As it was at first', 'Taasta algne', 'Вернуть как было'))),
+              ),
+              children: [
+                for (final (i, id) in rows.indexed)
+                  if (id == _other)
+                    KeyedSubtree(key: const ValueKey(_other), child: _heading(tr('Under “Other”', '„Muu“ all', 'В «Прочем»'), tr('One row at the end of the menu opens them', 'Menüü viimane rida avab need', 'Открываются последней строкой меню')))
+                  else if (id == _hidden)
+                    KeyedSubtree(key: const ValueKey(_hidden), child: _heading(tr('Hidden', 'Peidetud', 'Скрытые'), tr('Not in Bib’s menu', 'Pole Bibi menüüs', 'Их нет в меню Биба')))
+                  else
+                    Row(key: ValueKey(id), children: [
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: SizedBox.square(dimension: 48, child: Center(child: Ico('drag', size: 20, color: P.faint))),
+                      ),
+                      Expanded(child: Text(names[id] ?? id, style: TextStyle(fontSize: 16, color: i > rows.indexOf(_hidden) ? P.faint : P.text))),
+                    ]),
+              ],
+            );
+          },
+        ),
+      );
+}
+
+/// What a camera reads in these codes: the special letters of their forms are escaped with a backslash.
+String _qrEscape(String s) => s.replaceAllMapped(RegExp(r'[\\;,:"]'), (m) => '\\${m[0]}');
+
+/// Bib keeps up to eight codes, a name of 32 bytes and 200 bytes of text each (ui/qr.h).
+const _qrMax = 8, _qrNameBytes = 32, _qrDataBytes = 200;
+
+class _QrPage extends StatelessWidget {
+  const _QrPage({required this.host});
+  final _HomePageState host;
+
+  static List<List<String>> _codes(dynamic r) => [for (final c in r as List) [for (final s in c as List) s as String]];
+
+  Future<void> _save(List<List<String>> codes) async {
+    host.setState(() => host.st['qr'] = codes);
+    await host._call('qrSave', {'codes': codes});
+  }
+
+  Future<void> _add(BuildContext context, List<List<String>> codes) async {
+    final code = await showDialog<List<String>>(context: context, builder: (_) => const _QrDialog());
+    if (code != null) await _save([...codes, code]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: Text(tr('QR codes', 'QR-koodid', 'QR-коды'))),
+        body: ListenableBuilder(
+          listenable: host.changes,
+          builder: (ctx, _) {
+            final dim = TextStyle(color: P.sub, height: 1.4);
+            final codes = host.st['qr'] == null ? null : _codes(host.st['qr']);
+            return ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
+              Text(tr('Open “QR codes” on Bib and show it to another phone’s camera. Swipe sideways for the next code.', 'Ava Bibil „QR-koodid“ ja näita teise telefoni kaamerale. Järgmise koodi saab küljele tõmmates.', 'Открой на Бибе «QR-коды» и покажи камере другого телефона. Следующий код — свайпом в сторону.'), style: dim),
+              const SizedBox(height: 14),
+              if (codes == null)
+                Text(
+                  host._linked
+                      ? tr('Reading the codes from Bib… If nothing appears, update Bib.', 'Loen koode Bibilt… Kui midagi ei ilmu, uuenda Bibi.', 'Читаю коды с Биба… Если ничего не появляется, обнови Биба.')
+                      : tr('Appears when Bib is connected.', 'Ilmub, kui Bib on ühendatud.', 'Появится, когда Биб на связи.'),
+                  style: dim,
+                )
+              else ...[
+                for (final (i, c) in codes.indexed)
+                  Row(children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(c[0], style: TextStyle(fontSize: 16, color: P.text)),
+                          Text(c[1].startsWith('WIFI:') ? tr('Wi-Fi network', 'Wi-Fi võrk', 'Сеть Wi-Fi') : c[1].startsWith('MECARD:') ? tr('Contact', 'Kontakt', 'Контакт') : c[1],
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: P.sub)),
+                        ]),
+                      ),
+                    ),
+                    IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('trash', size: 20, color: P.sub), onPressed: () => _save([...codes]..removeAt(i))),
+                  ]),
+                const SizedBox(height: 10),
+                if (codes.length < _qrMax)
+                  FilledButton(onPressed: () => _add(ctx, codes), child: Text(tr('Add a code', 'Lisa kood', 'Добавить код')))
+                else
+                  Text(tr('Eight codes is the most.', 'Rohkem kui kaheksa koodi ei mahu.', 'Больше восьми кодов не помещается.'), style: dim),
+              ],
+            ]);
+          },
+        ),
+      );
+}
+
+/// A new code: a link or any text, a Wi-Fi network, or a contact. Gives back [name, what the code says].
+class _QrDialog extends StatefulWidget {
+  const _QrDialog();
+
+  @override
+  State<_QrDialog> createState() => _QrDialogState();
+}
+
+class _QrDialogState extends State<_QrDialog> {
+  String kind = 'link';
+  final name = TextEditingController(), one = TextEditingController(), two = TextEditingController(), three = TextEditingController();
+  String error = '';
+
+  @override
+  void dispose() {
+    for (final c in [name, one, two, three]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _done() {
+    String line(TextEditingController c) => c.text.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+    final a = line(one), b = two.text, c = line(three);
+    final data = switch (kind) {
+      'wifi' => a.isEmpty ? '' : (b.isEmpty ? 'WIFI:T:nopass;S:${_qrEscape(a)};;' : 'WIFI:T:WPA;S:${_qrEscape(a)};P:${_qrEscape(b)};;'),
+      'contact' => a.isEmpty ? '' : 'MECARD:N:${_qrEscape(a)};${b.trim().isEmpty ? '' : 'TEL:${_qrEscape(b.trim())};'}${c.isEmpty ? '' : 'EMAIL:${_qrEscape(c)};'};',
+      _ => a,
+    };
+    var title = line(name).replaceAll('|', ' ');
+    if (title.isEmpty) title = kind == 'link' ? tr('Link', 'Link', 'Ссылка') : a;
+    while (utf8.encode(title).length > _qrNameBytes) {
+      title = title.substring(0, title.length - 1);
+    }
+    if (data.isEmpty) {
+      setState(() => error = tr('Fill in the first field.', 'Täida esimene väli.', 'Заполни первое поле.'));
+    } else if (utf8.encode(data).length > _qrDataBytes) {
+      setState(() => error = tr('Too long for Bib’s screen. Shorten it.', 'Bibi ekraanile liiga pikk. Lühenda.', 'Слишком длинно для экрана Биба. Сократи.'));
+    } else {
+      Navigator.pop(context, [title, data]);
+    }
+  }
+
+  Widget _field(TextEditingController c, String label, [TextInputType? type]) => TextField(
+        controller: c,
+        keyboardType: type,
+        autocorrect: false,
+        decoration: InputDecoration(labelText: label),
+      );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: P.card,
+        title: Text(tr('New code', 'Uus kood', 'Новый код')),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _Seg(
+              options: [('link', tr('Link', 'Link', 'Ссылка')), ('wifi', 'Wi-Fi'), ('contact', tr('Contact', 'Kontakt', 'Контакт'))],
+              value: kind,
+              onPick: (v) => setState(() {
+                kind = v;
+                error = '';
+                one.clear();
+                two.clear();
+                three.clear();
+              }),
+            ),
+            _field(name, tr('Name on Bib', 'Nimi Bibil', 'Название на Бибе')),
+            if (kind == 'link') _field(one, tr('Link or text', 'Link või tekst', 'Ссылка или текст'), TextInputType.url),
+            if (kind == 'wifi') ...[
+              _field(one, tr('Network name', 'Võrgu nimi', 'Имя сети')),
+              _field(two, tr('Password (empty: open network)', 'Parool (tühi: avatud võrk)', 'Пароль (пусто: открытая сеть)')),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(tr('Anyone holding Bib can scan it and join.', 'Igaüks, kelle käes Bib on, saab selle skannida ja võrguga liituda.', 'Любой, у кого Биб в руках, сможет отсканировать и подключиться.'), style: TextStyle(fontSize: 12, color: P.faint)),
+              ),
+            ],
+            if (kind == 'contact') ...[
+              _field(one, tr('Full name', 'Täisnimi', 'Имя и фамилия'), TextInputType.name),
+              _field(two, tr('Phone', 'Telefon', 'Телефон'), TextInputType.phone),
+              _field(three, tr('Email', 'E-post', 'Почта'), TextInputType.emailAddress),
+            ],
+            if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error, style: TextStyle(color: P.accentText))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel', 'Katkesta', 'Отменить'))),
+          FilledButton(onPressed: _done, child: Text(tr('Save', 'Salvesta', 'Сохранить'))),
+        ],
       );
 }
 
@@ -1661,7 +1873,7 @@ class _Need extends StatelessWidget {
       );
 }
 
-/// The lists as the phone side gives them: [{name, items: [{id, text, done}]}].
+/// The notes as the phone side gives them: [{name, items: [{id, text, done, kind}]}].
 List<Map<String, dynamic>> _lists(dynamic r) => [
       if (r is List)
         for (final l in r)
@@ -1671,63 +1883,359 @@ List<Map<String, dynamic>> _lists(dynamic r) => [
           },
     ];
 
-/// «Список»: up to three named lists; add, tick, remove. Ticks made on Bib show up here by themselves.
-class _ListPage extends StatefulWidget {
-  const _ListPage({required this.call, required this.items});
+/// «Заметки»: up to thirty notes, each a title and a text with boxes, bullets and numbers where wanted.
+class _NotesPage extends StatelessWidget {
+  const _NotesPage({required this.call, required this.items});
   final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
   final ValueNotifier<List<Map<String, dynamic>>> items;
 
   @override
-  State<_ListPage> createState() => _ListPageState();
+  Widget build(BuildContext context) => ValueListenableBuilder<List<Map<String, dynamic>>>(
+        valueListenable: items,
+        builder: (context, notes, __) => Scaffold(
+          appBar: AppBar(leading: const _Back(), title: Text(tr('Notes', 'Märkmed', 'Заметки'))),
+          floatingActionButton: notes.length < 30
+              ? FloatingActionButton.extended(
+                  onPressed: () => _newNote(context, call, items), icon: const Ico('plus', size: 20), label: Text(tr('Note', 'Märge', 'Заметка')))
+              : null,
+          body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 96), children: [
+            if (notes.isEmpty)
+              Padding(padding: const EdgeInsets.all(8), child: Text(tr('No notes yet.', 'Märkmeid veel pole.', 'Заметок пока нет.'), style: TextStyle(color: P.sub))),
+            for (final (i, n) in notes.indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: P.card,
+                  borderRadius: BorderRadius.circular(18),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => _openNote(context, call, items, i),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(_noteTitle(n), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: P.text)),
+                        const SizedBox(height: 4),
+                        Text(_notePreview(n['items'] as List<Map<String, dynamic>>),
+                            maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: P.sub)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+              child: Text(
+                  tr('On Bib, tap a note\'s name to open it; tick the boxes there or here. Up to 30 notes of 5,000 letters each.',
+                      'Bibil ava märge selle nimele vajutades; kaste saab märkida seal või siin. Kuni 30 märget, igaühes 5000 tähte.',
+                      'На Бибе заметка открывается нажатием на её название; галочки ставятся и там, и здесь. До 30 заметок по 5000 знаков.'),
+                  style: TextStyle(color: P.faint, fontSize: 12)),
+            ),
+          ]),
+        ),
+      );
 }
 
-class _ListPageState extends State<_ListPage> {
-  final field = TextEditingController();
+/// How a note looks in a list: how much is ticked when it is all boxes, else how it starts.
+String _notePreview(List<Map<String, dynamic>> lines) {
+  if (lines.isEmpty) return tr('Empty', 'Tühi', 'Пусто');
+  final boxes = lines.where((l) => l['kind'] == 'check').toList();
+  if (boxes.length == lines.length) {
+    final done = boxes.where((l) => l['done'] == true).length;
+    return tr('$done of ${boxes.length} ticked', '${boxes.length}-st märgitud $done', 'Отмечено $done из ${boxes.length}');
+  }
+  return lines.map((l) => l['text'] as String).where((t) => t.isNotEmpty).join(' · ');
+}
+
+/// Asks nothing: a new note opens at once, the cursor in its title. Left empty, it goes.
+Future<void> _newNote(BuildContext context, Future<dynamic> Function(String, [Map<String, dynamic>?]) call,
+    ValueNotifier<List<Map<String, dynamic>>> items) async {
+  final before = items.value.length;
+  final r = await call('listNew');
+  if (r is! List) return;
+  items.value = _lists(r);
+  if (items.value.length > before && context.mounted) _openNote(context, call, items, items.value.length - 1, fresh: true);
+}
+
+void _openNote(BuildContext context, Future<dynamic> Function(String, [Map<String, dynamic>?]) call,
+        ValueNotifier<List<Map<String, dynamic>>> items, int index, {bool fresh = false}) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => _NoteEditor(call: call, items: items, index: index, fresh: fresh)));
+
+String _noteTitle(Map<String, dynamic> n) =>
+    (n['name'] as String).isEmpty ? tr('Untitled', 'Nimeta', 'Без названия') : n['name'] as String;
+
+// A line's kind is the one character it starts with; it is drawn as a box, a dot or its number.
+const _mBox = '\u2610', _mDone = '\u2611', _mDot = '\u2022', _mNum = '\uE000';
+bool _isMark(String c) => c == _mBox || c == _mDone || c == _mDot || c == _mNum;
+
+const _noteLetters = 5000; // a note
+const _notesBytes = 96 * 1024, _notesLines = 1000; // all of them: what Bib keeps
+
+int _letters(String text) => text.runes.where((r) => r != 0x2610 && r != 0x2611 && r != 0x2022 && r != 0xE000).length;
+
+class _Bullet extends StatelessWidget {
+  const _Bullet(this.size, this.color);
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(width: size, height: size, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
+}
+
+/// The text as written, the marks at its lines' starts drawn; a tap on a box ticks it.
+class _NoteController extends TextEditingController {
+  void tick(int at) {
+    if (at >= text.length) return;
+    value = value.copyWith(text: text.replaceRange(at, at + 1, text[at] == _mBox ? _mDone : _mBox), composing: TextRange.empty);
+  }
+
+  @override
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    final spans = <InlineSpan>[];
+    var at = 0, number = 0;
+    final all = text.split('\n');
+    for (final (i, line) in all.indexed) {
+      var body = line;
+      var done = false;
+      final mark = line.isEmpty ? '' : line[0];
+      number = mark == _mNum ? number + 1 : 0;
+      if (_isMark(mark)) {
+        done = mark == _mDone;
+        body = line.substring(1);
+        final here = at;
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: mark == _mBox || mark == _mDone
+              ? GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => tick(here),
+                  child: Padding(padding: const EdgeInsets.only(right: 10, top: 2, bottom: 2), child: _Tick(done)))
+              : SizedBox(
+                  width: 32, // as wide as a box and its gap: the lines' texts start together
+                  child: mark == _mDot
+                      ? const Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Padding(padding: EdgeInsets.fromLTRB(5, 6, 0, 6), child: _Bullet(12, _accent)))
+                      : Text('$number.', style: style?.copyWith(color: _accent, fontWeight: FontWeight.w700))),
+        ));
+      }
+      spans.add(TextSpan(
+          text: i < all.length - 1 ? '$body\n' : body,
+          style: done ? TextStyle(color: P.faint, decoration: TextDecoration.lineThrough) : null));
+      at += line.length + 1;
+    }
+    return TextSpan(style: style, children: spans);
+  }
+}
+
+/// Enter goes on with the line's kind (on an empty one: back to plain); nothing past what Bib keeps.
+class _NoteRules extends TextInputFormatter {
+  _NoteRules({required this.room, required this.onFull});
+  final bool Function(String) room;
+  final VoidCallback onFull;
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    var v = newValue;
+    final c = v.selection.baseOffset;
+    if (c > 0 && v.text[c - 1] == '\n' && '\n'.allMatches(v.text).length == '\n'.allMatches(oldValue.text).length + 1) {
+      final end = c - 1;
+      final start = end == 0 ? 0 : v.text.lastIndexOf('\n', end - 1) + 1;
+      final mark = start < end ? v.text[start] : '';
+      if (_isMark(mark)) {
+        if (end - start == 1) {
+          v = TextEditingValue(text: v.text.replaceRange(start, c, ''), selection: TextSelection.collapsed(offset: start));
+        } else {
+          v = TextEditingValue(text: v.text.replaceRange(c, c, mark == _mDone ? _mBox : mark), selection: TextSelection.collapsed(offset: c + 1));
+        }
+      }
+    }
+    if (v.text.length > oldValue.text.length && !room(v.text)) {
+      onFull();
+      return oldValue;
+    }
+    return v;
+  }
+}
+
+/// One note, like Samsung Notes: a title and a text; the bar below makes the lines under the cursor boxes, bullets or
+/// numbers. Kept a few seconds after the typing stops, and on leaving; ticks made on Bib meanwhile show up.
+class _NoteEditor extends StatefulWidget {
+  const _NoteEditor({required this.call, required this.items, required this.index, required this.fresh});
+  final Future<dynamic> Function(String, [Map<String, dynamic>?]) call;
+  final ValueNotifier<List<Map<String, dynamic>>> items;
+  final int index;
+  final bool fresh;
+
+  @override
+  State<_NoteEditor> createState() => _NoteEditorState();
+}
+
+class _NoteEditorState extends State<_NoteEditor> {
+  final name = TextEditingController();
+  final body = _NoteController();
   final focus = FocusNode();
-  int shown = 0; // which list
+  var known = <Map<String, dynamic>>[]; // the lines as last kept, with their numbers: Bib's ticks name them
+  Timer? later;
+  String kept = ''; // title and text as last kept
+  bool dirty = false, deleted = false;
+
+  Map<String, dynamic>? get note => widget.index < widget.items.value.length ? widget.items.value[widget.index] : null;
+  String get now => '${name.text}\n${body.text}';
+
+  @override
+  void initState() {
+    super.initState();
+    final n = note;
+    name.text = n?['name'] as String? ?? '';
+    known = (n?['items'] as List<Map<String, dynamic>>?) ?? [];
+    body.text = [
+      for (final l in known)
+        '${switch (l['kind']) { 'check' => l['done'] == true ? _mDone : _mBox, 'bullet' => _mDot, 'number' => _mNum, _ => '' }}${l['text']}'
+    ].join('\n');
+    kept = now;
+    name.addListener(_changed);
+    body.addListener(_changed);
+    widget.items.addListener(_ticks);
+  }
+
+  void _ticks() { // a box ticked on Bib
+    final n = note;
+    if (n == null) return;
+    final lines = body.text.split('\n');
+    var changed = false;
+    for (final i in n['items'] as List<Map<String, dynamic>>) {
+      final was = known.where((k) => k['id'] == i['id']).firstOrNull;
+      if (i['kind'] != 'check' || was == null || was['done'] == i['done']) continue;
+      final at = lines.indexOf('${was['done'] == true ? _mDone : _mBox}${i['text']}');
+      if (at >= 0) {
+        lines[at] = '${i['done'] == true ? _mDone : _mBox}${i['text']}';
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    known = n['items'] as List<Map<String, dynamic>>;
+    body.value = body.value.copyWith(text: lines.join('\n'), composing: TextRange.empty);
+  }
+
+  void _changed() {
+    if (now == kept) return; // only the cursor moved
+    dirty = true;
+    later?.cancel();
+    later = Timer(const Duration(seconds: 3), _save); // all the notes go to Bib each time: not at every pause
+  }
+
+  /// The text as lines; a line that stayed as it was keeps its number.
+  List<Map<String, dynamic>> _lines() {
+    final old = [...known];
+    final out = <Map<String, dynamic>>[];
+    for (final line in body.text.split('\n')) {
+      final mark = line.isEmpty ? '' : line[0];
+      final kind = switch (mark) { _mBox || _mDone => 'check', _mDot => 'bullet', _mNum => 'number', _ => 'text' };
+      final text = (kind == 'text' ? line : line.substring(1)).trimRight();
+      if (kind != 'text' && text.isEmpty) continue; // being written
+      final at = old.indexWhere((o) => o['kind'] == kind && o['text'] == text);
+      out.add({'id': at < 0 ? 0 : old.removeAt(at)['id'], 'kind': kind, 'done': mark == _mDone, 'text': text});
+    }
+    while (out.isNotEmpty && out.last['kind'] == 'text' && out.last['text'] == '') {
+      out.removeLast();
+    }
+    return out;
+  }
+
+  Future<void> _save() async {
+    later?.cancel();
+    if (!dirty || deleted || note == null) return;
+    dirty = false;
+    kept = now;
+    final r = await widget.call('noteSet', {'list': widget.index, 'name': name.text, 'items': _lines()});
+    if (r is! List) return;
+    final fresh = _lists(r);
+    if (widget.index < fresh.length) known = fresh[widget.index]['items'] as List<Map<String, dynamic>>;
+    widget.items.value = fresh;
+  }
+
+  Future<void> _drop() async {
+    deleted = true;
+    later?.cancel();
+    final r = await widget.call('listDelete', {'list': widget.index});
+    if (r is List) widget.items.value = _lists(r);
+  }
 
   @override
   void dispose() {
-    field.dispose();
+    widget.items.removeListener(_ticks);
+    later?.cancel();
+    if (!deleted && name.text.trim().isEmpty && _lines().isEmpty) {
+      _drop();
+    } else {
+      _save();
+    }
+    name.dispose();
+    body.dispose();
     focus.dispose();
     super.dispose();
   }
 
-  Future<void> _do(String method, [Map<String, dynamic>? args]) async {
-    final r = await widget.call(method, args);
-    if (r is List) widget.items.value = _lists(r);
+  bool _room(String text) {
+    var bytes = 0, lines = 0;
+    for (final (i, n) in widget.items.value.indexed) {
+      if (i == widget.index) continue;
+      for (final l in n['items'] as List<Map<String, dynamic>>) {
+        bytes += utf8.encode(l['text'] as String).length + 1;
+        lines++;
+      }
+    }
+    return _letters(text) <= _noteLetters &&
+        bytes + utf8.encode(text).length + 1 <= _notesBytes &&
+        lines + '\n'.allMatches(text).length + 1 <= _notesLines;
   }
 
-  void _add() {
-    final text = field.text.trim();
-    if (text.isEmpty) return;
-    field.clear();
-    focus.requestFocus(); // the next one right away
-    _do('listAdd', {'list': shown, 'text': text});
+  void _full() => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+        content: Text(tr('No more fits: 5,000 letters a note, and Bib’s memory for all notes.', 'Rohkem ei mahu: 5000 tähte märkmes ja Bibi mälu kõigile märkmetele.',
+            'Больше не помещается: 5000 знаков в заметке и память Биба на все заметки.'))));
+
+  /// The lines under the cursor (or the selection) become this kind; already so, plain again.
+  void _mark(String mark) {
+    var text = body.text;
+    final sel = body.selection.isValid ? body.selection : TextSelection.collapsed(offset: text.length);
+    final first = sel.start == 0 ? 0 : text.lastIndexOf('\n', sel.start - 1) + 1;
+    final starts = [first];
+    for (var i = text.indexOf('\n', first); i >= 0 && i < sel.end; i = text.indexOf('\n', i + 1)) {
+      starts.add(i + 1);
+    }
+    bool has(int s) => s < text.length && (text[s] == mark || (mark == _mBox && text[s] == _mDone));
+    final off = starts.every(has);
+    var base = sel.baseOffset, extent = sel.extentOffset;
+    for (final s in starts.reversed) {
+      final marked = s < text.length && _isMark(text[s]);
+      if (off) {
+        text = text.replaceRange(s, s + 1, '');
+        if (base > s) base--;
+        if (extent > s) extent--;
+      } else if (marked) {
+        if (!has(s)) text = text.replaceRange(s, s + 1, mark);
+      } else {
+        text = text.replaceRange(s, s, mark);
+        if (base >= s) base++;
+        if (extent >= s) extent++;
+      }
+    }
+    if (text.length > body.text.length && !_room(text)) return _full();
+    body.value = TextEditingValue(text: text, selection: TextSelection(baseOffset: base, extentOffset: extent));
+    focus.requestFocus();
   }
 
-  Future<String?> _askName(String title, [String name = '']) =>
-      showDialog<String>(context: context, builder: (_) => _NameDialog(title: title, name: name));
-
-  Future<void> _new() async {
-    final name = await _askName(tr('New list', 'Uus nimekiri', 'Новый список'));
-    if (name == null) return;
-    await _do('listNew', {'name': name});
-    if (mounted) setState(() => shown = widget.items.value.length - 1);
-  }
-
-  Future<void> _rename() async {
-    final name = await _askName(tr('List name', 'Nimekirja nimi', 'Название списка'), widget.items.value[shown]['name'] as String);
-    if (name != null) await _do('listRename', {'list': shown, 'name': name});
+  void _clearTicked() {
+    body.text = body.text.split('\n').where((l) => !l.startsWith(_mDone)).join('\n');
   }
 
   Future<void> _delete() async {
-    final name = widget.items.value[shown]['name'];
+    final title = name.text.isEmpty ? tr('Untitled', 'Nimeta', 'Без названия') : name.text;
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(tr('Delete “$name”?', 'Kustutada „$name“?', 'Удалить «$name»?')),
-        content: Text(tr('The list and all its lines will be gone here and on the keychain.', 'Nimekiri ja kõik selle read kaovad siit ja võtmehoidjalt.', 'Список и все его строки пропадут и здесь, и на брелоке.')),
+        title: Text(tr('Delete “$title”?', 'Kustutada „$title“?', 'Удалить «$title»?')),
+        content: Text(tr('The note will be gone here and on the keychain.', 'Märge kaob siit ja võtmehoidjalt.', 'Заметка пропадёт и здесь, и на брелоке.')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel', 'Loobu', 'Отмена'))),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete', 'Kustuta', 'Удалить'))),
@@ -1735,77 +2243,91 @@ class _ListPageState extends State<_ListPage> {
       ),
     );
     if (yes != true) return;
-    final index = shown;
-    setState(() => shown = 0);
-    await _do('listDelete', {'list': index});
+    await _drop();
+    if (mounted) Navigator.of(context).pop();
   }
 
+  Widget _tool(String tip, Widget icon, String mark) => Tooltip(
+        message: tip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _mark(mark),
+          child: SizedBox(width: 56, height: 46, child: Center(child: icon)),
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<List<Map<String, dynamic>>>(
-        valueListenable: widget.items,
-        builder: (_, lists, __) {
-          if (shown >= lists.length) shown = 0;
-          final items = lists.isEmpty ? const <Map<String, dynamic>>[] : lists[shown]['items'] as List<Map<String, dynamic>>;
-          return Scaffold(
-            appBar: AppBar(leading: const _Back(), title: Text(tr('Lists', 'Nimekirjad', 'Списки')), actions: [
-              if (lists.isNotEmpty) IconButton(tooltip: tr('Rename', 'Nimeta ümber', 'Переименовать'), icon: const Ico('edit'), onPressed: _rename),
-              if (lists.length > 1) IconButton(tooltip: tr('Delete list', 'Kustuta nimekiri', 'Удалить список'), icon: const Ico('trash'), onPressed: _delete),
-            ]),
-            body: Column(children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(spacing: 8, children: [
-                    for (final (i, l) in lists.indexed)
-                      ChoiceChip(label: Text(l['name'] as String), selected: i == shown, onSelected: (_) => setState(() => shown = i)),
-                    if (lists.length < 3) ActionChip(avatar: const Ico('plus', size: 18), label: Text(tr('List', 'Nimekiri', 'Список')), onPressed: _new),
-                  ]),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: TextField(
-                  controller: field,
-                  focusNode: focus,
-                  textInputAction: TextInputAction.done,
-                  textCapitalization: TextCapitalization.sentences,
-                  onSubmitted: (_) => _add(),
-                  decoration: InputDecoration(
-                    hintText: tr('Buy, do…', 'Osta, tee…', 'Купить, сделать…'),
-                    suffixIcon: IconButton(icon: const Ico('plus'), onPressed: _add),
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), actions: [
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: body,
+            builder: (_, v, __) => v.text.contains(_mDone)
+                ? TextButton(onPressed: _clearTicked, child: Text(tr('Remove ticked', 'Eemalda märgitud', 'Убрать отмеченные')))
+                : const SizedBox(),
+          ),
+          IconButton(tooltip: tr('Delete note', 'Kustuta märge', 'Удалить заметку'), icon: const Ico('trash'), onPressed: _delete),
+        ]),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: TextField(
+              controller: name,
+              autofocus: widget.fresh,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => focus.requestFocus(),
+              inputFormatters: [LengthLimitingTextInputFormatter(40)],
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: P.text),
+              decoration: InputDecoration.collapsed(hintText: tr('Title', 'Pealkiri', 'Название'), hintStyle: TextStyle(color: P.faint)),
+            ),
+          ),
+          Expanded(
+            child: TextField(
+              controller: body,
+              focusNode: focus,
+              expands: true,
+              maxLines: null,
+              textAlignVertical: TextAlignVertical.top,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: [_NoteRules(room: _room, onFull: _full)],
+              style: TextStyle(fontSize: 17, height: 1.5, color: P.text),
+              decoration: InputDecoration(
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+                  hintText: tr('Write here…', 'Kirjuta siia…', 'Пиши здесь…'),
+                  hintStyle: TextStyle(color: P.faint)),
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(color: P.card, border: Border(top: BorderSide(color: P.line))),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(children: [
+                  _tool(tr('Checkbox', 'Märkeruut', 'Галочка'), const _Tick(false), _mBox),
+                  _tool(tr('Bullets', 'Täpid', 'Пункты'), _Bullet(12, P.text), _mDot),
+                  _tool(tr('Numbered list', 'Nummerdatud loend', 'Нумерованный список'),
+                      Text('1.', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.text)), _mNum),
+                  const Spacer(),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: body,
+                    builder: (_, v, __) {
+                      final n = _letters(v.text);
+                      return Text('$n / $_noteLetters',
+                          style: TextStyle(fontSize: 13, color: n > _noteLetters - 200 ? _accent : P.sub, fontFeatures: const [FontFeature.tabularFigures()]));
+                    },
                   ),
-                ),
-              ),
-              Expanded(
-                child: ListView(children: [
-                  if (items.isEmpty)
-                    Padding(padding: EdgeInsets.all(18), child: Text(tr('Nothing yet.', 'Veel tühi.', 'Пока пусто.'), style: TextStyle(color: P.sub))),
-                  for (final i in items)
-                    ListTile(
-                      leading: Checkbox(value: i['done'] == true, onChanged: (_) => _do('listToggle', {'id': i['id']})),
-                      title: Text(i['text'] as String,
-                          style: i['done'] == true
-                              ? TextStyle(color: P.faint, decoration: TextDecoration.lineThrough)
-                              : null),
-                      onTap: () => _do('listToggle', {'id': i['id']}),
-                      trailing: IconButton(icon: Ico('close', size: 20, color: P.sub), onPressed: () => _do('listRemove', {'id': i['id']})),
-                    ),
-                  if (items.any((i) => i['done'] == true))
-                    Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: TextButton(onPressed: () => _do('listClear', {'list': shown}), child: Text(tr('Remove ticked', 'Eemalda märgitud', 'Убрать отмеченные'))),
-                    ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(18, 8, 18, 18),
-                    child: Text(tr('On Bib, swipe sideways between lists. 60 lines fit in all.', 'Bibil saab nimekirju vahetada küljele tõmmates. Kokku mahub 60 rida.', 'На Бибе списки листаются свайпом в сторону. Всего помещается 60 строк.'),
-                        style: TextStyle(color: P.faint, fontSize: 12)),
-                  ),
+                  const SizedBox(width: 12),
                 ]),
               ),
-            ]),
-          );
-        },
+            ),
+          ),
+        ]),
       );
 }
 
@@ -2896,6 +3418,13 @@ class _IcoPainter extends CustomPainter {
         poly([15, 5, 8, 12, 15, 19]);
       case 'next':
         poly([9, 5, 16, 12, 9, 19]);
+      case 'qr':
+        for (final o in const [Offset(4, 4), Offset(14, 4), Offset(4, 14)]) {
+          c.drawRRect(RRect.fromRectAndRadius(o & const Size(6, 6), const Radius.circular(1.2)), s);
+        }
+        for (final o in const [Offset(14, 14), Offset(18.4, 14), Offset(16.2, 16.2), Offset(18.4, 18.4)]) {
+          c.drawRect(o & const Size(2, 2), f);
+        }
       case 'drag':
         line(5, 8, 19, 8);
         line(5, 12, 19, 12);
@@ -3671,6 +4200,12 @@ class _AppSettingsPage extends StatelessWidget {
         ),
       ]),
       _Group(tr('Features', 'Võimalused', 'Возможности'), [
+        _Row(
+            icon: 'qr',
+            tint: const Color(0xFF4FB8D8),
+            title: tr('QR codes', 'QR-koodid', 'QR-коды'),
+            sub: tr('Links, Wi-Fi and contacts on Bib’s screen', 'Lingid, Wi-Fi ja kontaktid Bibi ekraanil', 'Ссылки, Wi-Fi и контакты на экране Биба'),
+            onTap: () => h._push(_QrPage(host: h))),
         _Row(
             icon: 'mic',
             title: tr('Ask', 'Küsi', 'Спросить'),

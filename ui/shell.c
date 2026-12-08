@@ -1,6 +1,6 @@
 #include "shell.h"
 #include "friend.h"
-#define APPS_MAX 32 /* apps[] may hold this many */
+#define APPS_MAX 40 /* apps[] may hold this many */
 #include "doodle.h"
 #include "alarm.h"
 #include "phone.h"
@@ -43,10 +43,10 @@ static struct {
     uint32_t press_tick, last_tick;
     int64_t now;
     int tz;
-    /* the list shows apps lo..lo+n-1: the menu, or a group (the games) in place of it */
-    int lo, n;
+    /* the list's rows, as indices into apps[]: the menu, or in its place a group (the games, «Other») */
+    int8_t list[APPS_MAX];
+    int n;
     const char *group;
-    float saved_pos; /* where the menu was before the group */
 } sh = {.open = -1};
 
 
@@ -181,7 +181,7 @@ const char *shell_where(void)
    and shake pages, the radio's (remote, camera, find, friend, bt) or the microphone's (ask, noise) */
 bool shell_calm(void)
 {
-    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch", "about"};
+    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch", "about", "qr"};
     const char *w = shell_where();
     for (int i = 0; i < (int)(sizeof calm / sizeof calm[0]); i++)
         if (!strcmp(w, calm[i])) return true;
@@ -266,6 +266,77 @@ static void shrink(const uint8_t *src, int sstride, int w, int h, uint8_t *dst, 
         }
 }
 
+/* ---------- what the menu holds ----------
+   The owner arranges it from the phone (shell_menu_set): its own rows, «Other» (a list opened by the menu's last row)
+   and the hidden ones, which only a shortcut still opens. */
+enum { MENU_TOP, MENU_OTHER, MENU_HIDDEN, MENU_PARTS };
+static struct { int8_t at[MENU_PARTS][APPS_MAX]; uint8_t n[MENU_PARTS]; } mn;
+
+static int app_index(const char *id)
+{
+    for (int i = 0; i < app_total; i++)
+        if (!strcmp(apps[i].id, id)) return i;
+    return -1;
+}
+
+static bool menu_in(int app, int part)
+{
+    for (int k = 0; k < mn.n[part]; k++)
+        if (mn.at[part][k] == app) return true;
+    return false;
+}
+
+
+/* "clock,games|noise|camera": the three parts. A menu app not named (a new one, after an update) joins the end of the
+   menu; one named twice, or unknown, counts once or not at all. False: nothing changed. */
+static bool menu_read(const char *spec)
+{
+    __typeof__(mn) was = mn;
+    bool seen[APPS_MAX] = {0};
+    memset(&mn, 0, sizeof mn);
+    int part = 0;
+    for (const char *p = spec ? spec : ""; *p && part < MENU_PARTS;) {
+        size_t len = strcspn(p, ",|");
+        for (int i = 0; i < app_count; i++)
+            if (!seen[i] && strlen(apps[i].id) == len && !strncmp(apps[i].id, p, len)) seen[i] = true, mn.at[part][mn.n[part]++] = (int8_t)i;
+        p += len;
+        if (*p == '|') part++;
+        if (*p) p++;
+    }
+    for (int i = 0; i < app_count; i++)
+        if (!seen[i]) mn.at[MENU_TOP][mn.n[MENU_TOP]++] = (int8_t)i;
+    if (!mn.n[MENU_TOP] && !mn.n[MENU_OTHER]) return menu_read(NULL), memcmp(&was, &mn, sizeof mn) != 0; /* never an empty menu */
+    return memcmp(&was, &mn, sizeof mn) != 0;
+}
+
+void shell_menu(char *out, size_t size)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (int part = 0; part < MENU_PARTS; part++)
+        for (int k = 0; k <= mn.n[part] && n < size; k++) {
+            if (k < mn.n[part]) n += (size_t)lv_snprintf(out + n, size - n, "%s%s", k ? "," : "", apps[mn.at[part][k]].id);
+            else if (part < MENU_PARTS - 1) n += (size_t)lv_snprintf(out + n, size - n, "|");
+        }
+}
+
+static void list_fill(const char *group)
+{
+    sh.group = group, sh.n = 0;
+    if (!group || !strcmp(group, "other")) {
+        int part = group ? MENU_OTHER : MENU_TOP;
+        for (int k = 0; k < mn.n[part]; k++) sh.list[sh.n++] = mn.at[part][k];
+        if (!group && mn.n[MENU_OTHER]) sh.list[sh.n++] = (int8_t)app_index("other");
+    } else
+        for (int i = app_count; i < app_total; i++)
+            if (apps[i].group && !strcmp(apps[i].group, group)) sh.list[sh.n++] = (int8_t)i;
+}
+
+static const char *app_home(int app) /* the list it is a row of; NULL: the menu's (or hidden) */
+{
+    return apps[app].group ? apps[app].group : menu_in(app, MENU_OTHER) ? "other" : NULL;
+}
+
 /* Each row is drawn once, as an alpha mask in the big font, and shrunk ahead of time to every size from 20 to 36 px:
    scrolling then only picks a mask and tints it. (Scaling text live made LVGL render every row into a layer and
    transform it each frame: ~45 ms a menu frame on the board.)
@@ -292,14 +363,17 @@ static void rows_build(void)
     LV_ASSERT_MALLOC(row_mask);
     lv_canvas_set_draw_buf(pen, base);
     for (int i = 0; i < app_total; i++) {
-        if (i >= app_count && !apps[i].group) continue; /* settings, notifications...: never a row (0.6 MB saved) */
+        bool row = apps[i].group || menu_in(i, MENU_TOP) || menu_in(i, MENU_OTHER) || (!strcmp(apps[i].id, "other") && mn.n[MENU_OTHER]);
+        if (!row) { /* hidden, or never a row (settings, notifications...: 0.6 MB saved) */
+            lv_free(row_px[i]), row_px[i] = NULL;
+            continue;
+        }
         char text[48];
-        if (apps[i].group) lv_snprintf(text, sizeof text, "%s", app_title(&apps[i])); /* a group's rows wear a small icon instead */
-        else lv_snprintf(text, sizeof text, "%02d  %s", i + 1, app_title(&apps[i]));
+        lv_snprintf(text, sizeof text, "%s", app_title(&apps[i])); /* each row wears its app's small icon */
         const char *t = th_label(text);
         lv_point_t sz;
         lv_text_get_size(&sz, t, font, 1, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        int isz = apps[i].group ? h : 0, ix = isz ? isz + h / 4 : 0;
+        int isz = h, ix = isz + h / 4;
         int w = ix + sz.x + 2 < SCR ? ix + sz.x + 2 : SCR;
         lv_draw_buf_clear(base, NULL);
         lv_layer_t layer;
@@ -310,7 +384,7 @@ static void rows_build(void)
         lv_area_t a = {ix, 0, w - 1, h - 1};
         lv_draw_label(&layer, &dsc, &a);
         lv_canvas_finish_layer(pen, &layer);
-        if (isz) doodle_icon_mask(apps[i].icon, base->data + (h - isz) / 2 * base->header.stride, (int)base->header.stride, isz);
+        doodle_icon_mask(apps[i].icon, base->data + (h - isz) / 2 * base->header.stride, (int)base->header.stride, isz);
         int mw[ROW_SIZES], mh[ROW_SIZES];
         uint32_t stride[ROW_SIZES], total = 0;
         for (int k = 0; k < ROW_SIZES; k++) { /* the sizes first: one block holds them all */
@@ -355,10 +429,14 @@ static lv_draw_buf_t *row_at(int i, float ad)
 
 static void list_layout(void)
 {
-    for (int i = 0; i < app_total; i++) {
-        float d = i - sh.lo - sh.pos, ad = fabsf(d);
+    bool listed[APPS_MAX] = {0};
+    for (int k = 0; k < sh.n; k++) listed[sh.list[k]] = true;
+    for (int i = 0; i < app_total; i++)
+        if (!listed[i]) lv_obj_add_flag(sh.rows[i], LV_OBJ_FLAG_HIDDEN);
+    for (int k = 0; k < sh.n; k++) {
+        int i = sh.list[k];
+        float d = k - sh.pos, ad = fabsf(d);
         lv_obj_t *r = sh.rows[i];
-        if (i < sh.lo || i >= sh.lo + sh.n) { lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN); continue; }
         bool far = ad > 2.3f; /* past this it is off the dial (faded out): not drawn at all */
         lv_obj_set_flag(r, LV_OBJ_FLAG_HIDDEN, far);
         if (far) continue;
@@ -412,7 +490,7 @@ static void list_input(lv_event_code_t code, lv_point_t p)
         }
         if (abs(dx) < 12 && abs(dy) < 12) {                                                  /* tap a row */
             int row = (int)roundf(sh.pos + (p.y - SCR / 2) / ROW);
-            if (row == list_middle() && fabsf(sh.pos - row) < 0.1f) open_app(sh.lo + row);
+            if (row == list_middle() && fabsf(sh.pos - row) < 0.1f) open_app(sh.list[row]);
             else if (row >= 0 && row < sh.n) snap_to((float)row);
             return;
         }
@@ -439,26 +517,26 @@ static void menu_input(lv_event_t *e)
     sh.last = p, sh.last_tick = lv_tick_get();
 }
 
-/* a group (the games) takes the list's place; pos: the row to land on */
-static void group_enter(const char *id, int pos)
+/* the list becomes `group`'s (NULL: the menu), on that app's row; an app not in it: the same row, within the list */
+static void list_show(const char *group, int app)
 {
-    if (!sh.group) sh.saved_pos = sh.pos;
-    sh.group = id, sh.lo = -1, sh.n = 0;
-    for (int i = app_count; i < app_total; i++)
-        if (apps[i].group && !strcmp(apps[i].group, id)) sh.lo = sh.lo < 0 ? i : sh.lo, sh.n++;
-    sh.pos = (float)pos, sh.tick_row = pos;
+    list_fill(group);
+    for (int k = 0; k < sh.n; k++)
+        if (sh.list[k] == app) sh.pos = (float)k;
+    sh.pos = (float)list_middle(), sh.tick_row = list_middle(); /* no click for setting it */
     list_layout();
 }
 
-static void group_leave(void)
+static void group_leave(void) /* a step out: to the list the group's own row is in, on it */
 {
-    sh.group = NULL, sh.lo = 0, sh.n = app_count;
-    sh.pos = sh.saved_pos, sh.tick_row = (int)sh.saved_pos;
-    list_layout();
+    int owner = app_index(sh.group);
+    sh.pos = 0;
+    list_show(app_home(owner), owner);
 }
 
 static bool group_owner(int i) /* some apps are listed under this one */
 {
+    if (!strcmp(apps[i].id, "other")) return mn.n[MENU_OTHER] > 0;
     for (int k = app_count; k < app_total; k++)
         if (apps[k].group && !strcmp(apps[k].group, apps[i].id)) return true;
     return false;
@@ -472,8 +550,22 @@ static void restyle_menu(void)
     rows_build();
     lv_obj_set_style_bg_color(sh.marker, lv_color_hex(th->accent), 0);
     bat_show();
-    sh.pos = (float)list_middle(), sh.tick_row = list_middle(); /* no click for setting it */
-    list_layout();
+    list_show(sh.group, -1);
+}
+
+void shell_menu_set(const char *spec)
+{
+    if (!menu_read(spec) || !sh.menu_scr) return;
+    sh.group = NULL, sh.pos = 0; /* from the top of the new menu */
+    restyle_menu();
+}
+
+const char *shell_menu_report(void) /* "<list, - the menu>:<row in the middle>:<its rows>" */
+{
+    static char t[200];
+    size_t n = (size_t)lv_snprintf(t, sizeof t, "%s:%d:", sh.group ? sh.group : "-", list_middle());
+    for (int k = 0; k < sh.n && n < sizeof t; k++) n += (size_t)lv_snprintf(t + n, sizeof t - n, "%s%s", k ? "," : "", apps[sh.list[k]].id);
+    return t;
 }
 
 static void go(lv_obj_t *scr, lv_screen_load_anim_t anim, uint32_t ms, bool delete_old)
@@ -544,7 +636,8 @@ static void open_app(int i)
 {
     if (group_owner(i)) { /* the list turns into the group */
         sh.next_came = 0;
-        group_enter(apps[i].id, 0);
+        sh.pos = 0;
+        list_show(apps[i].id, -1);
         if (lv_screen_active() != sh.menu_scr) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
         return;
     }
@@ -584,15 +677,9 @@ static void back_to_menu(void)
     if (sh.open < 0) return;
     /* what came from Bib's face, and the pages that are not in the menu (settings, notifications), go back to him */
     if (sh.came || (sh.open >= app_count && !apps[sh.open].group)) { shell_home(); return; }
-    const char *group = apps[sh.open].group;
     int i = sh.open;
     close_app();
-    if (group) { /* or to the games in the list, on this one */
-        int lo = i;
-        while (lo > app_count && apps[lo - 1].group && !strcmp(apps[lo - 1].group, group)) lo--;
-        group_enter(group, i - lo);
-    }
-    list_layout();
+    list_show(app_home(i), i); /* the list it is in (the menu, the games, «Other»), on it */
     go(sh.menu_scr, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 250, true); /* the app's screen goes when the slide is done */
 }
 
@@ -602,17 +689,11 @@ void shell_back(void) { back_to_menu(); }
 
 bool shell_open(const char *id)
 {
-    for (int i = 0; i < app_total; i++)
-        if (!strcmp(apps[i].id, id)) {
-            if (i < app_count) {
-                if (sh.group) group_leave();
-                sh.pos = (float)i;
-            } /* a grouped one leaves the menu where it was */
-            list_layout();
-            open_app(i);
-            return true;
-        }
-    return false;
+    int i = app_index(id);
+    if (i < 0 || (!apps[i].open && !group_owner(i))) return false; /* «Other» with nothing in it */
+    if (i < app_count) list_show(app_home(i), i); /* a grouped one leaves the menu where it was */
+    open_app(i);
+    return true;
 }
 
 /* «Найти Биба» from the phone: a loud song again and again and a blinking screen, so he is heard and seen. A touch or
@@ -812,7 +893,7 @@ void shell_updating_end(void)
 void shell_home(void)
 {
     if (lv_screen_active() == sh.bib_scr) return;
-    if (sh.group) group_leave(); /* the menu comes back as the menu */
+    while (sh.group) group_leave(); /* the menu comes back as the menu */
     bool app = sh.open >= 0;
     /* back the way it came: the settings up, a side page sideways, the menu and its apps down */
     lv_screen_load_anim_t anim = app && apps[sh.open].panel ? LV_SCREEN_LOAD_ANIM_MOVE_TOP
@@ -840,8 +921,8 @@ void shell_button(int id)
         if (id == BIB_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
         else bib_meet();
     } else if (now == sh.menu_scr) {
-        if (id == BIB_BTN_PWR) open_app(sh.lo + list_middle());
-        else if (sh.group) group_leave(); /* out of the games first */
+        if (id == BIB_BTN_PWR) open_app(sh.list[list_middle()]);
+        else if (sh.group) group_leave(); /* out of the games or «Other» first */
         else shell_home();
     } else if (sh.open >= 0) {
         /* the top one is an app's main action, never a way out: an app that has none just ignores it */
@@ -920,7 +1001,7 @@ void shell_create(void)
         sh.sprites[i] = lv_draw_buf_create(ICON, ICON, LV_COLOR_FORMAT_ARGB8888, 0);
         LV_ASSERT_MALLOC(sh.sprites[i]);
     }
-    sh.lo = 0, sh.n = app_count;
+    if (!mn.n[MENU_TOP] && !mn.n[MENU_OTHER]) menu_read(NULL); /* as it comes: the host may have said before */
     for (int i = 0; i < app_total; i++) {
         sh.rows[i] = lv_image_create(sh.menu_scr); /* a tinted alpha mask, see rows_build */
         lv_obj_set_style_image_recolor_opa(sh.rows[i], LV_OPA_COVER, 0);
