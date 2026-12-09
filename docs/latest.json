@@ -1,7 +1,25 @@
 {
  "firmware": {
-  "version": "1.32.0",
+  "version": "1.33.0",
   "notes": [
+   {
+    "version": "1.33.0",
+    "new": [
+     "Новое приложение «Галерея»: до 32 фото на Бибе, сетка и просмотр на весь экран. Нужно приложение 1.26.0",
+     "Приближение двумя пальцами (или двойным нажатием), страницу с текстом можно читать; картинка двигается за пальцем плавно",
+     "Нижняя кнопка из просмотра ведёт сразу к сетке"
+    ],
+    "en": [
+     "A new Gallery app: up to 32 photos on Bib, a grid and full-screen viewing. Needs app 1.26.0",
+     "Zoom with two fingers (or a double tap) to read a page of text; the picture follows your finger smoothly",
+     "The bottom key from a photo goes straight back to the grid"
+    ],
+    "et": [
+     "Uus rakendus „Galerii“: kuni 32 fotot Bibil, ruudustik ja täisekraanivaade. Vajab rakendust 1.26.0",
+     "Suurenda kahe sõrmega (või topeltpuudutusega), et lugeda tekstilehte; pilt liigub sõrme järel sujuvalt",
+     "Alumine nupp viib fotolt otse tagasi ruudustikku"
+    ]
+   },
    {
     "version": "1.32.0",
     "new": [
@@ -360,10 +378,25 @@
   ]
  },
  "app": {
-  "version": "1.25.0",
-  "code": 30,
-  "sha256": "bc0ea6d0c6f75405e11b7e6f80686f2a858f9e9f31876890411b84d683bad028",
+  "version": "1.26.0",
+  "code": 31,
+  "sha256": "8df3b90038dfe620c8541943c325739ce822c612dcae6d48422b016e393a7246",
   "notes": [
+   {
+    "version": "1.26.0",
+    "new": [
+     "«Галерея»: выбери несколько фото, они уходят на Биба с максимумом деталей в пределах 640 КБ; страницу с текстом можно приблизить и прочитать. Нужна прошивка 1.33.0",
+     "Несколько фото можно выбрать и убрать с Биба за раз"
+    ],
+    "en": [
+     "Gallery: pick several photos; they go to Bib with as much detail as fits 640 KB, and a page of text can be zoomed in and read. Needs firmware 1.33.0",
+     "Pick several photos and remove them from Bib at once"
+    ],
+    "et": [
+     "Galerii: vali mitu fotot; need lähevad Bibile nii detailsetena kui 640 KB-sse mahub ning tekstilehte saab suurendada ja lugeda. Vajab püsivara 1.33.0",
+     "Mitu fotot saab korraga valida ja Bibilt eemaldada"
+    ]
+   },
    {
     "version": "1.25.0",
     "new": [
@@ -626,6 +659,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.25.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.26.0/bib.apk"
  }
 }
