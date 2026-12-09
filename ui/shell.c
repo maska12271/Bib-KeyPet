@@ -181,7 +181,7 @@ const char *shell_where(void)
    and shake pages, the radio's (remote, camera, find, friend, bt) or the microphone's (ask, noise) */
 bool shell_calm(void)
 {
-    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch", "about", "qr"};
+    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch", "about", "qr", "gallery"};
     const char *w = shell_where();
     for (int i = 0; i < (int)(sizeof calm / sizeof calm[0]); i++)
         if (!strcmp(w, calm[i])) return true;

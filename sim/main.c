@@ -4,6 +4,7 @@
    bibsim --out a.gif [--secs 4] [--fps 30] [--events "0.5:k2 1:d100,200 1.3:m300,200 1.5:u 2:a0,0,-1"]
    events: <sec>:k<key>         bib_key
                  d<x>,<y>       finger down    m<x>,<y> move    u  up
+                 2<x>,<y>       a second finger down or moved (while the first is down), 2u up
                  a<ax>,<ay>,<az> accelerometer (g, device axes), held until changed
                  S / W[g]       toggle shaking / walking on top of it (W0.6: a hard walk, 0.6 g bounce)
                  V<db>          room noise at about this many dB SPL; Q toggles someone blowing on the mic
@@ -29,6 +30,7 @@
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
                  =<en|et|ru>    the language (English at first); status lang=
+                 (--gallery a.bibp,b.bibp  photos in the gallery; open it with ogallery; status gal=<grid|view>:<n>/<all>:<fit|zoom@x,y>)
                  &<0|1|3|4>     QR codes from the phone: none, a link, three, the longest; status qr=<shown>/<all>
                  #<menu>|<other>|<hidden>  the menu as the phone arranges it, e.g. #games,clock|noise|remote (# alone: as it
                                 comes); status menu=<list, - the menu>:<row>:<its rows>
@@ -63,6 +65,7 @@
 #include "weather.h"
 #include "todo.h"
 #include "qr.h"
+#include "gallery.h"
 #include "friend.h"
 #include "games.h"
 #include "ask.h"
@@ -78,7 +81,7 @@
 
 static uint16_t fb[S * S];
 static uint8_t rgb[S * S * 3];
-static struct { bool down; int x, y; } ptr;
+static struct { bool down; int x, y; } ptr, ptr2; /* ptr2: a second finger (2<x>,<y>, 2u), for the gallery's pinch */
 static struct { bool on; float t, dur, hold; int x0, y0, x1, y1; } drag; /* Y, Fc, G: a finger taking food or a toy somewhere */
 static void finger(int x0, int y0, int x1, int y1, float dur, float hold) /* moves for dur s, lets go after hold s */
 {
@@ -121,6 +124,7 @@ static void read_cb(lv_indev_t *i, lv_indev_data_t *d)
     d->point.x = ptr.x;
     d->point.y = ptr.y;
     d->state = ptr.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    gal_touch2(ptr.down && ptr2.down, ptr2.x, ptr2.y);
 }
 
 /* RGB565 (byte-swapped, as the board's panel takes it) -> RGB24, with the round glass masked and a grey bezel around it */
@@ -144,6 +148,8 @@ static void run_event(const char *ev)
     int x, y;
     if (ev[0] == 'k') bib_key(ev[1]);
     else if (ev[0] == 'u') ptr.down = false;
+    else if (ev[0] == '2' && ev[1] == 'u') ptr2.down = false;
+    else if (ev[0] == '2' && sscanf(ev + 1, "%d,%d", &x, &y) == 2) ptr2.down = true, ptr2.x = x, ptr2.y = y;
     else if (ev[0] == 'S') shaking = !shaking;
     else if (ev[0] == 'V') room_db = (float)atof(ev + 1);
     else if (ev[0] == 'Q') blowing = !blowing, room_db = room_db < 0 ? 30 : room_db;
@@ -341,9 +347,39 @@ static void sim_restart(void) { sim_restarts++; }
 static int sim_force = -1; /* the torch's full, the night's dim */
 static void sim_bright_force(int pct) { sim_force = pct; }
 
+/* the gallery: photo blobs from files (--gallery a.bibp,b.bibp,...), the first one the newest */
+static uint8_t *sim_gal[GAL_MAX];
+static uint32_t sim_gal_len[GAL_MAX];
+static int sim_gal_n;
+static int sim_gal_count(void) { return sim_gal_n; }
+static uint32_t sim_gal_size(int i) { return sim_gal_len[i]; }
+static bool sim_gal_read(int i, uint32_t off, void *buf, uint32_t n)
+{
+    if (i < 0 || i >= sim_gal_n || off > sim_gal_len[i] || n > sim_gal_len[i] - off) return false;
+    memcpy(buf, sim_gal[i] + off, n);
+    return true;
+}
+static const gal_host_t sim_gal_host = {sim_gal_count, sim_gal_size, sim_gal_read};
+
+static void sim_gal_load(char *list)
+{
+    for (char *f = strtok(list, ","); f && sim_gal_n < GAL_MAX; f = strtok(NULL, ",")) {
+        FILE *fp = fopen(f, "rb");
+        if (!fp) { fprintf(stderr, "no photo %s\n", f); continue; }
+        fseek(fp, 0, SEEK_END);
+        long n = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        uint8_t *d = malloc((size_t)n);
+        if (d && fread(d, 1, (size_t)n, fp) == (size_t)n) sim_gal[sim_gal_n] = d, sim_gal_len[sim_gal_n++] = (uint32_t)n;
+        fclose(fp);
+    }
+    gal_host(&sim_gal_host);
+}
+
 int main(int argc, char **argv)
 {
     const char *out = NULL, *wav = NULL;
+    char *photos = NULL;
     char *events = NULL;
     float secs = 4;
     int fps = 30;
@@ -353,6 +389,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fps")) fps = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--events")) events = argv[i + 1];
         else if (!strcmp(argv[i], "--wav")) wav = argv[i + 1];
+        else if (!strcmp(argv[i], "--gallery")) photos = argv[i + 1];
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
     if (argc == 2 && !strcmp(argv[1], "--list")) { /* every mood, and fail if one has no table entry */
@@ -365,6 +402,7 @@ int main(int argc, char **argv)
     if (!out) { fprintf(stderr, "usage: bibsim --out file.png|gif|mp4 [--secs N] [--fps N] [--events ...]\n"); return 2; }
 
     lv_init();
+    if (photos) sim_gal_load(photos);
     lv_rand_set_seed(1);
     voice_init(16000);
     static int16_t audio[16000 * 120];
@@ -460,10 +498,10 @@ int main(int argc, char **argv)
     int base = pet_mood_why(bib_pet(), 0, &why);
     int al_on, al_all;
     alarm_counts(&al_on, &al_all);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d menu=%s qr=%s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d menu=%s qr=%s gal=%s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts, shell_menu_report(), qr_report());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts, shell_menu_report(), qr_report(), gal_report());
     return pclose(ff) ? 1 : 0;
 }

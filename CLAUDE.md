@@ -235,6 +235,25 @@ a white card, dark around it; up to 8, a name of 32 bytes and 200 bytes of text 
 `qr add <name>|<text>`, `qr end` (the USB line holds 399 bytes for this, as Bluetooth's). The screen stays lit 2 minutes.
 bibsim `&0|1|3|4`, status `qr=<shown>/<all>`.
 
+**Gallery** (`ui/gallery.c`, `firmware/main/photos.c`, `BibGallery.kt`, `tools/galpack.py`, app id `gallery`): up to 32 photos on Bib's flash,
+each a "blob" (format at the top of `ui/gallery.h`): the app keeps as many pixels as fit a size cap (636 KB all told, long edge 2560 px
+at most; quality 82..66, then pixels lowered: a page of text keeps more than a busy photo), and sends a 112 px thumbnail, a 466 px overview and
+the full picture as 256 px baseline JPEG tiles. Bib keeps them in the `storage` partition from 2 MB, a 640 KB slot each (its record, a
+4 KB sector, written last, so a photo cut short is never one), and decodes with TJpgDec (LVGL's, `LV_USE_TJPGD`; JPEG came out as B, G, R)
+straight into the one 466 x 466 frame (434 KB of PSRAM, only while a photo is open). A grid of thumbnails (decoded as the rows
+come near, a dozen at most); a tap opens one (the overview); flick sideways for the next. Two fingers zoom it (from the whole photo
+to 2x its own pixels, at least 4x the whole; a double tap: its own pixels): main.c reads the CST9217's second finger itself
+(`touch_read_two`, the driver reads one) and tells `gal_touch2`; bibsim `2<x>,<y>`/`2u`. While they move, a half-size picture of the
+screen is scaled (the quick look); then the sources (the overview while whole, else the tiles) sharpen it, the one nearest the middle
+first (`repair()`, a tile a turn). A drag moves the frame in memory at once and clears what it uncovers for `repair()`. Bottom key:
+the grid (zoomed or not), then the menu. The link: `gal list` -> `@G item <id> <bytes>`... `@G end <n> <max>`; `gal put <id> <bytes> <crc32>`
+-> `@G ready <mtu>`, then `[offset][bytes]` packets on the update characteristic as an update's (ring in PSRAM, `@G ack`/`@G resend`, a
+writer that erases and writes a sector at a time; `ble.c` hands the packets to `photos_data` while a photo is coming), `@G done <id>` or
+`@G error <battery|full|busy|too-big|exists|memory|flash|damaged|timeout>`; `gal del <id>` -> `@G gone`. Android only (the app keeps its own
+thumbnails of what it sent, `filesDir/gallery`). bibsim: `--gallery a.bibp,b.bibp` (the first is the newest; `tools/galpack.py --demo
+page|photo|small out.bibp` makes some), `ogallery`, status `gal=<grid|view>:<shown>/<all>:<fit|zoom@x,y*pct>`. Not measured on the board yet:
+the time a tile takes (the pan step is every 80 ms), the speed of a full send.
+
 **Alarms** (`ui/alarm.c`, `BibAlarm.kt`): up to 8 kept on Bib (NVS `alm`), edited on Bib (the «Будильник» page: a tap
 edits one, its switch switches it) or in the app (the whole set: `alarm begin`, `alarm add <on> <hhmm> <days> <vol> <tune>
 <how> <level> <ramp> <limit> [name]`, `alarm end`; `alarm list` -> `@M …` lines and `@M end`; `alarm test <tune> <vol>`;

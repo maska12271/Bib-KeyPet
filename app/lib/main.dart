@@ -3,6 +3,7 @@
 // it is going. Channels: "bib/link" (methods), "bib/events" (status, keychains found, Bib's lines).
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show mapEquals;
@@ -86,6 +87,7 @@ class _HomePageState extends State<HomePage> {
   bool supported = true; // false where the native side is not there yet (iPhone for now)
   Map<String, dynamic> up = {}; // the firmware update
   Map<String, dynamic> rel = {}; // the newest versions on GitHub
+  Map<String, dynamic> gal = {}; // «Галерея»: the photos on Bib, and the ones on their way
   final todo = ValueNotifier<List<Map<String, dynamic>>>([]); // «Заметки»: [{name, items}], also ticked on Bib
   final alarms = ValueNotifier<List<Map<String, dynamic>>>([]); // «Будильник»: Bib's set, also switched on Bib
   final bib = ValueNotifier<Map<String, dynamic>?>(null); // Bib's own settings, null while it has not said
@@ -161,6 +163,8 @@ class _HomePageState extends State<HomePage> {
       case 'alarms':
         alarms.value = _alarmList(m['alarms']);
         setState(() {});
+      case 'gallery':
+        setState(() => gal = m);
       case 'releases':
         setState(() => rel = m);
         _offerLater();
@@ -1477,6 +1481,7 @@ Map<String, String> get _menuNames => {
   'camera': tr('Camera', 'Kaamera', 'Камера'),
   'remote': tr('Remote', 'Pult', 'Пульт'),
   'qr': tr('QR codes', 'QR-koodid', 'QR-коды'),
+  'gallery': tr('Gallery', 'Galerii', 'Галерея'),
 };
 
 /// Bib's menu: drag an app up or down, past «Other» to put it away there, past «Hidden» to take it out of the menu.
@@ -1589,6 +1594,146 @@ String _qrEscape(String s) => s.replaceAllMapped(RegExp(r'[\\;,:"]'), (m) => '\\
 
 /// Bib keeps up to eight codes, a name of 32 bytes and 200 bytes of text each (ui/qr.h).
 const _qrMax = 8, _qrNameBytes = 32, _qrDataBytes = 200;
+
+/// «Gallery»: the photos Bib keeps (ui/gallery.h). Pick several at once; each keeps as many pixels as fit a size cap, cut into
+/// tiles and sent. On Bib two fingers zoom. Taps here pick photos, and one button takes the picked ones off Bib.
+class _GalleryPage extends StatefulWidget {
+  const _GalleryPage({required this.host});
+  final _HomePageState host;
+
+  @override
+  State<_GalleryPage> createState() => _GalleryPageState();
+}
+
+class _GalleryPageState extends State<_GalleryPage> {
+  final picked = <int>{};
+
+  Future<void> _remove() async {
+    final n = picked.length;
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: Text(n == 1
+                  ? tr('Remove this photo from Bib?', 'Kas eemaldada see foto Bibilt?', 'Убрать это фото с Биба?')
+                  : tr('Remove $n photos from Bib?', 'Kas eemaldada Bibilt $n fotot?', 'Убрать с Биба фото: $n?')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel', 'Tühista', 'Отмена'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Remove', 'Eemalda', 'Убрать'))),
+              ],
+            ));
+    if (yes != true) return;
+    final ids = picked.toList();
+    setState(picked.clear);
+    await widget.host._call('galleryDelete', {'ids': ids});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = widget.host;
+    return Scaffold(
+      appBar: AppBar(leading: const _Back(), title: Text(tr('Gallery', 'Galerii', 'Галерея'))),
+      body: ListenableBuilder(
+        listenable: h.changes,
+        builder: (ctx, _) {
+          final g = h.gal;
+          final items = [for (final i in (g['items'] as List? ?? const [])) Map<String, dynamic>.from(i as Map)];
+          final max = (g['max'] as num?)?.toInt() ?? 32;
+          final busy = g['busy'] == true;
+          final total = (g['total'] as num?)?.toInt() ?? 0, done = (g['done'] as num?)?.toInt() ?? 0, pct = (g['percent'] as num?)?.toInt() ?? 0;
+          final err = g['error'] as String? ?? '';
+          final dim = TextStyle(color: P.sub, height: 1.4);
+          return ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 32), children: [
+            Text(
+                tr('Open “Gallery” on Bib. Tap a photo to see it; spread two fingers to zoom in (or double-tap), drag to look around. A page of text stays readable.',
+                    'Ava Bibil „Galerii“. Puuduta fotot, et seda näha; suurenda kahe sõrmega (või topeltpuudutusega), lohistades saab ringi vaadata. Tekstileht jääb loetavaks.',
+                    'Открой на Бибе «Галерею». Нажми на фото, чтобы открыть; разведи два пальца, чтобы приблизить (или нажми дважды), пальцем можно двигать. Страница с текстом остаётся читаемой.'),
+                style: dim),
+            const SizedBox(height: 14),
+            if (!h._linked)
+              Text(tr('Appears when Bib is connected.', 'Ilmub, kui Bib on ühendatud.', 'Появится, когда Биб на связи.'), style: dim)
+            else if (g['supported'] != true)
+              Text(tr('Reading the photos from Bib… If nothing appears, update Bib.', 'Loen fotosid Bibilt… Kui midagi ei ilmu, uuenda Bibi.', 'Читаю фото с Биба… Если ничего не появляется, обнови Биба.'), style: dim)
+            else ...[
+              if (busy) ...[
+                LinearProgressIndicator(value: total == 0 ? null : (done + pct / 100) / total),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(
+                      child: Text(
+                          '${g['note'] ?? ''} ${tr('Photo ${done + 1} of $total', 'Foto ${done + 1} / $total', 'Фото ${done + 1} из $total')}',
+                          style: TextStyle(color: P.sub))),
+                  TextButton(onPressed: () => h._call('galleryCancel'), child: Text(tr('Cancel', 'Tühista', 'Отмена'))),
+                ]),
+              ] else
+                FilledButton.icon(
+                    onPressed: items.length >= max ? null : () => h._call('galleryAdd'),
+                    icon: const Ico('plus', size: 18, color: _onAccent),
+                    label: Text(tr('Add photos', 'Lisa fotosid', 'Добавить фото'))),
+              if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err, style: TextStyle(color: P.accentText))),
+              const SizedBox(height: 14),
+              if (picked.isEmpty)
+                SizedBox(height: 40, child: Align(alignment: Alignment.centerLeft, child: Text('${items.length} / $max', style: TextStyle(color: P.sub))))
+              else
+                SizedBox(
+                  height: 40,
+                  child: Row(children: [
+                    Expanded(child: Text(tr('Picked: ${picked.length}', 'Valitud: ${picked.length}', 'Выбрано: ${picked.length}'), style: TextStyle(color: P.text))),
+                    TextButton(onPressed: () => setState(picked.clear), child: Text(tr('Cancel', 'Tühista', 'Отмена'))),
+                    TextButton(onPressed: busy ? null : _remove, child: Text(tr('Remove', 'Eemalda', 'Убрать'))),
+                  ]),
+                ),
+              const SizedBox(height: 8),
+              GridView.count(
+                crossAxisCount: 3,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (final it in items)
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        final id = (it['id'] as num).toInt();
+                        if (!picked.remove(id)) picked.add(id);
+                      }),
+                      child: Stack(fit: StackFit.expand, children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: it['thumb'] is String
+                              ? Image.file(File(it['thumb'] as String), fit: BoxFit.cover, gaplessPlayback: true)
+                              : Container(color: P.chip, alignment: Alignment.center, child: Ico('gallery', size: 30, color: P.faint)),
+                        ),
+                        if (picked.contains((it['id'] as num).toInt())) ...[
+                          DecoratedBox(
+                              decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  border: Border.all(color: _accent, width: 3))),
+                          Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(shape: BoxShape.circle, color: _accent),
+                                  alignment: Alignment.center,
+                                  child: const Ico('check', size: 16, color: _onAccent))),
+                        ],
+                      ]),
+                    ),
+                ],
+              ),
+              if (items.isNotEmpty)
+                Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(tr('Tap photos to pick them, then Remove to take them off Bib.', 'Puuduta fotosid, et need valida, siis „Eemalda“, et need Bibilt eemaldada.', 'Нажми на фото, чтобы выбрать, затем «Убрать», чтобы удалить их с Биба.'), style: TextStyle(fontSize: 12, color: P.faint))),
+            ],
+          ]);
+        },
+      ),
+    );
+  }
+}
 
 class _QrPage extends StatelessWidget {
   const _QrPage({required this.host});
@@ -3425,6 +3570,10 @@ class _IcoPainter extends CustomPainter {
         for (final o in const [Offset(14, 14), Offset(18.4, 14), Offset(16.2, 16.2), Offset(18.4, 18.4)]) {
           c.drawRect(o & const Size(2, 2), f);
         }
+      case 'gallery':
+        c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 4.5, 17, 15), const Radius.circular(2.6)), s);
+        c.drawCircle(const Offset(9, 9.5), 1.7, f);
+        poly([4.5, 17.5, 9.5, 12.5, 13, 16, 15.5, 13.5, 19.5, 17.5]);
       case 'drag':
         line(5, 8, 19, 8);
         line(5, 12, 19, 12);
@@ -4206,6 +4355,12 @@ class _AppSettingsPage extends StatelessWidget {
             title: tr('QR codes', 'QR-koodid', 'QR-коды'),
             sub: tr('Links, Wi-Fi and contacts on Bib’s screen', 'Lingid, Wi-Fi ja kontaktid Bibi ekraanil', 'Ссылки, Wi-Fi и контакты на экране Биба'),
             onTap: () => h._push(_QrPage(host: h))),
+        _Row(
+            icon: 'gallery',
+            tint: const Color(0xFFE8A04F),
+            title: tr('Gallery', 'Galerii', 'Галерея'),
+            sub: tr('Photos on Bib, zoom in to read a page of text', 'Fotod Bibil, suurenda, et lugeda tekstilehte', 'Фото на Бибе, можно приблизить и прочитать страницу'),
+            onTap: () => h._push(_GalleryPage(host: h))),
         _Row(
             icon: 'mic',
             title: tr('Ask', 'Küsi', 'Спросить'),

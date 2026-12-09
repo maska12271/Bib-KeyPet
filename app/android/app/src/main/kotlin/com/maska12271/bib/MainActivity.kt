@@ -27,6 +27,7 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MainActivity : FlutterActivity() {
     private val PICK = 42 // the firmware file picker
+    private val PICK_PHOTOS = 43 // the gallery's pictures
     private var events: EventChannel.EventSink? = null
     private val main = Handler(Looper.getMainLooper())
     private val watch: () -> Unit = { emit(status()) }
@@ -41,6 +42,8 @@ class MainActivity : FlutterActivity() {
                 BibList.onChange = { emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity))) }
                 emit(mapOf("type" to "list", "lists" to BibList.all(this@MainActivity)))
                 BibAlarm.onChange = { emit(mapOf("type" to "alarms", "alarms" to BibAlarm.all(this@MainActivity))) }
+                BibGallery.onChange = { emit(BibGallery.state(this@MainActivity)) }
+                emit(BibGallery.state(this@MainActivity))
                 emit(mapOf("type" to "alarms", "alarms" to BibAlarm.all(this@MainActivity)))
                 BibReleases.onChange = { keepAwake(); emit(BibReleases.state(this@MainActivity)) }
                 keepAwake()
@@ -56,6 +59,7 @@ class MainActivity : FlutterActivity() {
                 BibUpdate.onChange = null
                 BibList.onChange = null
                 BibAlarm.onChange = null
+                BibGallery.onChange = null
                 BibReleases.onChange = null
             }
         })
@@ -118,6 +122,14 @@ class MainActivity : FlutterActivity() {
                     BibAlarm.save(this, call.argument<List<Map<String, Any?>>>("alarms") ?: emptyList())
                     result.success(BibAlarm.all(this))
                 }
+                "galleryAdd" -> {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK_PHOTOS)
+                    result.success(null)
+                }
+                "galleryDelete" -> { BibGallery.delete(this, (call.argument<List<Number>>("ids") ?: emptyList()).map { it.toLong() }); result.success(null) }
+                "galleryCancel" -> { BibGallery.cancel(); result.success(null) }
+                "galleryList" -> { BibGallery.list(); result.success(null) }
                 "alarmTest" -> { BibAlarm.test(call.argument<Int>("tune") ?: 0, call.argument<Int>("vol") ?: 3); result.success(null) }
                 "weatherRefresh" -> BibWeather.refresh(this, true) { result.success(status()) }
                 "pickFirmware" -> {
@@ -169,6 +181,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_PHOTOS && resultCode == Activity.RESULT_OK && data != null) {
+            val clip = data.clipData
+            val picked = if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(data.data)
+            BibGallery.add(this, picked.take((BibGallery.MAX - BibGallery.items.size).coerceAtLeast(0)))
+            return
+        }
         if (requestCode != PICK || resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
         Thread {
@@ -203,7 +221,7 @@ class MainActivity : FlutterActivity() {
 
     /** The screen stays on while Bib's firmware is on its way to him. */
     private fun keepAwake() {
-        if (BibUpdate.busy() || BibReleases.bibLoading()) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (BibUpdate.busy() || BibReleases.bibLoading() || BibGallery.busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 

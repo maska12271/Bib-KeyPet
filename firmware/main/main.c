@@ -27,6 +27,7 @@
 #include "board.h"
 #include "pet.h"
 #include "face.h"
+#include "gallery.h"
 #include "bib.h"
 #include "shell.h"
 #include "alarm.h"
@@ -889,6 +890,30 @@ static void flush_wait(lv_display_t *d)
     xSemaphoreTake(flushed, pdMS_TO_TICKS(200)); /* given by the panel task right after flush_ready */
 }
 
+/* The CST9217's driver reads one finger; the gallery's pinch wants two. The same read for both, from the same
+   register (a point is 5 bytes, the second after the count and the ack); on an error the driver's own, which resets it. */
+static esp_err_t (*touch_read_one)(esp_lcd_touch_handle_t tp);
+static esp_err_t touch_read_two(esp_lcd_touch_handle_t tp)
+{
+    uint8_t reg = 0x00, d[15];
+    if (esp_lcd_panel_io_tx_param(tp->io, 0xD0, &reg, 1) != ESP_OK) return touch_read_one(tp);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    if (esp_lcd_panel_io_rx_param(tp->io, -1, d, sizeof d) != ESP_OK) return touch_read_one(tp);
+    if (d[6] != 0xAB) return ESP_ERR_INVALID_RESPONSE;
+    int n = d[5] & 0x7F;
+    portENTER_CRITICAL(&tp->data.lock);
+    tp->data.points = 0;
+    for (int i = 0; i < n && i < 2; i++) {
+        const uint8_t *q = d + i * 5 + (i ? 2 : 0);
+        if ((q[0] & 0x0F) != 0x06) continue;
+        tp->data.coords[tp->data.points].x = (uint16_t)(q[1] << 4 | q[3] >> 4);
+        tp->data.coords[tp->data.points].y = (uint16_t)(q[2] << 4 | (q[3] & 0x0F));
+        tp->data.points++;
+    }
+    portEXIT_CRITICAL(&tp->data.lock);
+    return ESP_OK;
+}
+
 #define MENU_DEMO 0 /* 1: a pretend finger scrolls the menu after boot, to time it (bring-up bench) */
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -904,11 +929,12 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 #endif
-    esp_lcd_touch_point_data_t p;
+    esp_lcd_touch_point_data_t p[2] = {0};
     uint8_t n = 0;
     esp_lcd_touch_read_data(lcd_touch);
-    esp_lcd_touch_get_data(lcd_touch, &p, &n, 1);
-    if (n) data->point.x = p.x, data->point.y = p.y;
+    esp_lcd_touch_get_data(lcd_touch, p, &n, 2);
+    if (n) data->point.x = p[0].x, data->point.y = p[0].y;
+    gal_touch2(n > 1, p[1].x, p[1].y); /* LVGL's pointer is one finger: the gallery's pinch is told the other */
     data->state = n ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     if (n) { /* a finger: full speed now, not at the sensors loop's next look */
         poked_at = esp_timer_get_time();
@@ -985,6 +1011,7 @@ static lv_display_t *display_start(void)
 
     bsp_display_cfg_t tcfg = {.touch_flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 1}};
     ESP_ERROR_CHECK(bsp_touch_new(&tcfg, &lcd_touch));
+    touch_read_one = lcd_touch->read_data, lcd_touch->read_data = touch_read_two;
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, touch_read);

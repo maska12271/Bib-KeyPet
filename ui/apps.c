@@ -11,6 +11,7 @@
 #include "weather.h"
 #include "todo.h"
 #include "qr.h"
+#include "gallery.h"
 #include "friend.h"
 #include "games.h"
 #include "ask.h"
@@ -2911,6 +2912,8 @@ const app_t apps[] = {
      .button = phone_remote_button, .vertical = true},
     {.id = "qr", .title = TX_APP_QR, .icon = ICON_QR, .open = qr_open, .close = qr_close, .button = qr_button,
      .held = qr_held, .horizontal = true, .gesture = qr_gesture},
+    {.id = "gallery", .title = TX_APP_GALLERY, .icon = ICON_GALLERY, .open = gal_open, .close = gal_close, .button = gal_button,
+     .held = gal_held, .vertical = true, .horizontal = true, .gesture = gal_gesture},
     /* the menu's last row when the owner put apps away under it: a group the shell fills (never opened itself) */
     {.id = "other", .title = TX_APP_OTHER, .icon = ICON_LIST},
     /* the games, listed by "games" and not in the menu */

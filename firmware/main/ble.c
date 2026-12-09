@@ -875,6 +875,10 @@ static int ota_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
         ota_data(d, n);
         return 0;
     }
+    if (photos_active()) { /* a photo for the gallery comes the same way */
+        photos_data(d, n);
+        return 0;
+    }
     int again = ask_say_data(d, n); /* no update running: the sound of an answer (ask.h) */
     if (again >= 0) {
         char t[32];
@@ -1011,6 +1015,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
             dbg_conn = BLE_HS_CONN_HANDLE_NONE;
             ESP_LOGI(TAG, "debug page left");
             ota_disconnected();
+            photos_disconnected();
             if (app_phone && !b.connected) app_phone = false, ui(ui_link_off, NULL); /* the app was the phone */
             if (!b.connected || e->disconnect.conn.conn_handle != b.conn) { advertise(); break; }
             /* the phone's own link (a page in Bluefy was on it): the phone is gone as well, below */

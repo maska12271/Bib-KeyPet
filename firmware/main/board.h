@@ -51,6 +51,12 @@ void ota_command(const char *args); /* "begin <size> <sha256>", "abort", "info" 
 void ota_data(const uint8_t *d, int n); /* from the update characteristic: [offset LE32][bytes] */
 void ota_disconnected(void);
 bool ota_active(void);
+/* the gallery's photos (photos.c) */
+void photos_load(void);
+void photos_command(const char *args); /* "list", "put <id> <bytes> <crc>", "del <id>", "abort" */
+void photos_data(const uint8_t *d, int n);
+void photos_disconnected(void);
+bool photos_active(void);
 void debug_put(const char *s); /* a line out on the debug link: USB, and Bluetooth when the page or the app is there */
 void ble_debug_send(const char *s, int n); /* to the BLE debug page */
  /* the USB debug link: status out, commands in (tools/bibdebug.py) */

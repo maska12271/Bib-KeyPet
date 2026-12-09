@@ -17,6 +17,7 @@ X(TX_APP_CAMERA, "Camera", "Kaamera", "Камера")
 X(TX_APP_REMOTE, "Remote", "Pult", "Пульт")
 X(TX_APP_OTHER, "Other", "Muu", "Прочее")
 X(TX_APP_QR, "QR codes", "QR-koodid", "QR-коды")
+X(TX_APP_GALLERY, "Gallery", "Galerii", "Галерея")
 X(TX_APP_BALL, "Ball", "Pall", "Шарик")
 X(TX_APP_XO, "Tic-tac-toe", "Trips-traps", "Крестики-нолики")
 X(TX_APP_EIGHT, "Magic 8 ball", "Võlukuul", "Шар-восьмёрка")
@@ -398,6 +399,8 @@ X(TX_LIST_EMPTY, "empty\nwrite notes in the\nBib app or the panel", "tühi\nkirj
   "пусто\nпиши заметки в\nприложении «Биб»\nили в панели")
 X(TX_QR_EMPTY, "no codes yet\nadd them in the\nBib app or the panel", "koode veel pole\nlisa need Bibi äpis\nvõi paneelis",
   "кодов пока нет\nдобавь в приложении\n«Биб» или в панели")
+X(TX_GAL_EMPTY, "no photos yet\nadd them in the\nBib app", "fotosid veel pole\nlisa need Bibi äpis",
+  "фото пока нет\nдобавь в приложении\n«Биб»")
 X(TX_SKY_CLEAR, "clear", "selge", "ясно") /* eleven in a row: weather.c SKY_* */
 X(TX_SKY_PARTLY, "partly cloudy", "vahelduv pilvisus", "переменная облачность")
 X(TX_SKY_CLOUDY, "cloudy", "pilves", "облачно")

@@ -232,6 +232,7 @@ object BibLink {
         ota = null
         synchronized(queue) { queue.clear(); writing = false }
         BibUpdate.linkLost()
+        BibGallery.linkLost()
         BibSay.stop()
         set("off")
     }
@@ -263,10 +264,13 @@ object BibLink {
         val c = rx ?: return
         var next: ByteArray? = null
         var packet: ByteArray? = null
+        var from = 0 // 1 an update, 2 an answer read aloud, 3 a photo
         synchronized(queue) {
             if (writing) return
             next = queue.removeFirstOrNull()
-            if (next == null && ota != null) packet = BibUpdate.nextPacket(mtu - 3) ?: BibSay.nextPacket(mtu - 3)
+            if (next == null && ota != null) {
+                packet = BibUpdate.nextPacket(mtu - 3)?.also { from = 1 } ?: BibSay.nextPacket(mtu - 3)?.also { from = 2 } ?: BibGallery.nextPacket(mtu - 3)?.also { from = 3 }
+            }
             if (next == null && packet == null) return
             writing = true
         }
@@ -298,7 +302,7 @@ object BibLink {
                     writing = false
                     next?.let { queue.addFirst(it) }
                 }
-                p?.let { if (BibUpdate.busy()) BibUpdate.unsent(it) else BibSay.unsent(it) }
+                p?.let { when (from) { 1 -> BibUpdate.unsent(it); 2 -> BibSay.unsent(it); else -> BibGallery.unsent(it) } }
                 main.postDelayed({ pump() }, 20)
             }
         } catch (_: SecurityException) {
@@ -362,6 +366,7 @@ object BibLink {
         }
         val p = l.split(" ")
         if (p.firstOrNull() == "@O") { BibUpdate.onLine(p); return }
+        if (p.firstOrNull() == "@G") { BibGallery.onLine(p); return }
         if (p.size < 2 || p[0] != "@A") return
         val ctx = app ?: return
         when (p[1]) {
@@ -490,6 +495,7 @@ object BibLink {
                     rx = null
                     ota = null
                     BibUpdate.linkLost()
+                    BibGallery.linkLost()
                     synchronized(queue) { queue.clear(); writing = false }
                     if (gatt === g) {
                         set("connecting")
@@ -542,6 +548,7 @@ object BibLink {
         send("menu")
         qrComing.clear()
         send("qr list")
+        send("gal list") // the photos Bib holds
         BibFar.link(app, true)
         app?.let { BibWeather.send(it); BibWeather.refresh(it, false) }
         main.postDelayed({ BibNotifications.sendAll() }, 500)

@@ -419,6 +419,7 @@ void weather_load(void)
     friend_on_crypto(friend_keypair, friend_agree);
     ask_on_send(voice_send);
     ask_on_say(say_ask);
+    photos_load();
     bool notes_had = notes_load();
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     size_t menu_len = sizeof s;
@@ -498,6 +499,7 @@ static void qr_out(const char *name, const char *data)
 static bool app_line(char *line)
 {
     if (!strncmp(line, "ota ", 4)) { ota_command(line + 4); return true; }
+    if (!strncmp(line, "gal ", 4)) { photos_command(line + 4); return true; }
     if (!strcmp(line, "find") || !strcmp(line, "find stop")) { /* «Найти Биба» */
         ui_lock(), shell_find(!line[4]), ui_unlock();
         return true;

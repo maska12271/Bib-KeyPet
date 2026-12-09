@@ -8,9 +8,10 @@ from PIL import Image
 sim = sys.argv[1] if len(sys.argv) > 1 else "build/bibsim"
 tmp = tempfile.mkdtemp()
 
-def run(events, secs=1.5, name="x", fps=30):
+def run(events, secs=1.5, name="x", fps=30, gallery=None):
     path = os.path.join(tmp, name + ".png")
-    out = subprocess.run([sim, "--out", path, "--secs", str(secs), "--fps", str(fps), "--events", events],
+    out = subprocess.run([sim, "--out", path, "--secs", str(secs), "--fps", str(fps), "--events", events] +
+                         (["--gallery", gallery] if gallery else []),
                          check=True, capture_output=True, text=True).stdout
     status = dict(re.findall(r"(\w+)=(\S*)", out.splitlines()[-1]))
     # brightness = the strongest channel, so tinted eyes (red rage, green envy) still count as eyes
@@ -393,7 +394,7 @@ _, st = run("" + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u 2.2:d2
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> weather", st["screen"] == "weather", st)
 _, st = run("0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 3.0:P", 3.4)  # the second: into the games
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "weather", "list"), st)
-app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm", "about", "qr"]
+app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm", "about", "qr", "gallery"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -906,7 +907,7 @@ _, st = run("0.2:ostopwatch 0.5:B", 0.9)
 ok &= check("stopwatch at zero: bottom button leaves -> menu", st["screen"] == "menu", st)
 
 # the menu arranged from the phone: its rows, «Other» as the last one, the rest hidden
-ARR = "0.1:#clock,weather|noise,games,camera|remote,music,list,friend,ask,alarm,timer,stopwatch,qr"
+ARR = "0.1:#clock,weather|noise,games,camera|remote,music,list,friend,ask,alarm,timer,stopwatch,qr,gallery"
 _, st = run(ARR + " 0.2:P", 0.8)
 ok &= check("menu arranged: its rows, then Other", st["menu"] == "-:0:clock,weather,other", st["menu"])
 _, st = run(ARR + " 0.2:oother", 0.8)
@@ -919,10 +920,10 @@ _, st = run(ARR + " 0.2:otimer 0.6:B", 1.4)
 ok &= check("a hidden app still opens by a shortcut, back to the menu", st["menu"] == "-:0:clock,weather,other", st["menu"])
 _, st = run("0.2:oother", 0.8)
 ok &= check("nothing under Other: no such row and nothing opens", st["screen"] == "bib" and "other" not in st["menu"], (st["screen"], st["menu"]))
-_, st = run("0.1:#||clock,weather,list,friend,ask,noise,alarm,timer,stopwatch,games,music,camera,remote,qr 0.2:P", 0.8)
+_, st = run("0.1:#||clock,weather,list,friend,ask,noise,alarm,timer,stopwatch,games,music,camera,remote,qr,gallery 0.2:P", 0.8)
 ok &= check("all hidden: the menu as it came, never empty", st["menu"].startswith("-:0:clock,weather,list,"), st["menu"])
 _, st = run("0.1:#games,clock||weather,list,friend,ask,noise,alarm,timer,stopwatch,music,camera,remote 0.2:P", 0.8)
-ok &= check("an app the arrangement does not name (a new one) joins the menu", st["menu"] == "-:0:games,clock,qr", st["menu"])
+ok &= check("an app the arrangement does not name (a new one) joins the menu", st["menu"] == "-:0:games,clock,qr,gallery", st["menu"])
 
 # QR codes from the phone: black code on a white card, dark around it; the top button and a flick go through them
 img, st = run("0.2:&3 0.3:oqr", 1.0)
@@ -936,6 +937,73 @@ _, st = run("0.2:&3 0.3:oqr", 100)
 ok &= check("QR: stays lit while held up to be scanned", st["display"] == "1", st["display"])
 _, st = run("0.2:&3 0.3:oqr", 170)
 ok &= check("QR: not for ever", st["display"] == "0", st["display"])
+
+# «Gallery»: photos packed as the app packs them; a grid, one photo, a double tap to its own pixels, tiles that join
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import galpack, struct
+gal = {}
+for k in ("page", "photo", "small"):
+    gal[k] = os.path.join(tmp, k + ".bibp")
+    open(gal[k], "wb").write(galpack.pack(galpack.demo(k)))
+gal["bad"] = os.path.join(tmp, "bad.bibp")
+open(gal["bad"], "wb").write(b"not a photo" * 20)
+G3 = ",".join(gal[k] for k in ("page", "photo", "small"))
+FLICK_L = "1.0:d360,233 1.05:m260,233 1.1:m160,233 1.15:m90,233 1.2:u"
+OPEN1 = "0.1:ogallery 0.6:d115,140 0.65:u"                      # the first thumbnail
+DBL = "1.0:d200,150 1.05:u 1.15:d200,150 1.2:u"   # a double tap on the photo
+_, st = run("0.2:ogallery", 0.8)
+ok &= check("gallery: nothing yet, and says so", (st["screen"], st["gal"]) == ("gallery", "grid:0/0:fit"), (st["screen"], st["gal"]))
+img, st = run("0.1:ogallery", 1.5, gallery=G3)
+ok &= check("gallery: a grid of three, thumbnails drawn", st["gal"] == "grid:1/3:fit" and img.getpixel((115, 140)) > 25 and img.getpixel((233, 140)) > 25 and
+            img.getpixel((351, 140)) > 25, (st["gal"], img.getpixel((115, 140))))
+_, st = run(OPEN1, 1.2, gallery=G3)
+ok &= check("gallery: a tap opens a photo", st["gal"] == "view:1/3:fit", st["gal"])
+_, st = run(OPEN1 + " " + FLICK_L, 1.8, gallery=G3)
+ok &= check("gallery: a flick left shows the next photo", st["gal"] == "view:2/3:fit", st["gal"])
+_, st = run(OPEN1 + " 1.0:d90,233 1.05:m190,233 1.1:m290,233 1.15:m380,233 1.2:u", 1.8, gallery=G3)
+ok &= check("gallery: a flick right on the first goes back to the grid", st["gal"].startswith("grid:1/3"), st["gal"])
+_, st = run(OPEN1 + " " + DBL, 2.0, gallery=G3)
+ok &= check("gallery: a double tap zooms to the photo's own pixels", st["gal"].startswith("view:1/3:zoom@"), st["gal"])
+_, st = run(OPEN1 + " " + DBL + " 2.0:B", 2.6, gallery=G3)
+ok &= check("gallery: the bottom button goes back to the grid, zoomed or not", st["gal"] == "grid:1/3:fit" and st["screen"] == "gallery", st["gal"])
+_, st = run(OPEN1 + " 1.0:B 1.4:B", 2.0, gallery=G3)
+ok &= check("gallery: then the grid, then the menu", st["screen"] == "menu", (st["screen"], st["gal"]))
+_, st = run(OPEN1 + " " + DBL + " 2.0:d350,350 2.05:m300,320 2.1:m250,280 2.15:m200,240 2.2:u", 2.8, gallery=G3)
+z0 = re.search(r"zoom@(-?\d+),(-?\d+)", run(OPEN1 + " " + DBL, 2.0, gallery=G3)[1]["gal"])
+z1 = re.search(r"zoom@(-?\d+),(-?\d+)", st["gal"])
+ok &= check("gallery: a drag moves the zoomed photo by as much as the finger", z0 and z1 and abs(int(z1[1]) - int(z0[1]) - 150) < 12 and abs(int(z1[2]) - int(z0[2]) - 110) < 12,
+            (z0 and z0.groups(), z1 and z1.groups()))
+# the pixels on screen are the photo's own (tiles join where they should)
+img, st = run(OPEN1 + " " + DBL + " 2.0:d350,350 2.05:m300,320 2.1:m250,280 2.15:m200,240 2.2:u", 2.8, gallery=G3)
+b = open(gal["page"], "rb").read()
+W, H = struct.unpack_from("<HH", b, 4)
+full = galpack.demo("page").resize((W, H), galpack.Image.LANCZOS)
+ox, oy = (int(v) for v in re.search(r"zoom@(-?\d+),(-?\d+)", st["gal"]).groups())
+from PIL import ImageChops, ImageStat
+sim_c = Image.open(os.path.join(tmp, "x.png")).convert("RGB").crop((133, 133, 333, 333))
+diff = ImageStat.Stat(ImageChops.difference(sim_c, full.crop((ox + 133, oy + 133, ox + 333, oy + 333)))).mean
+ok &= check("gallery: zoomed pixels match the photo (a JPEG's few levels off)", max(diff) < 14, diff)
+_, st = run("0.1:ogallery 0.6:d115,140 0.65:u", 1.2, gallery=gal["bad"] + "," + gal["small"])
+ok &= check("gallery: a damaged photo is not opened, nothing breaks", st["gal"] == "grid:1/2:fit" and st["screen"] == "gallery", st["gal"])
+_, st = run("0.1:ogallery 0.6:d90,300 0.65:m190,300 0.7:m290,300 0.75:m380,300 0.8:u", 1.4, gallery=G3)
+ok &= check("gallery: a flick right on the grid goes back to the menu", st["screen"] == "menu", st["screen"])
+_, st = run("0.1:ogallery 0.6:d233,140 0.65:u", 1.2, gallery=gal["bad"] + "," + gal["small"])
+ok &= check("gallery: a small photo opens", st["gal"] == "view:2/2:fit", st["gal"])
+_, st = run("0.1:ogallery 0.6:d233,140 0.65:u " + DBL, 2.0, gallery=gal["bad"] + "," + gal["small"])
+ok &= check("gallery: a small photo still zooms, past its own pixels", re.search(r"zoom@-?\d+,-?\d+\*(\d+)", st["gal"]) and
+            int(re.search(r"\*(\d+)", st["gal"])[1]) > 150, st["gal"])
+# two fingers: spread from 106 px apart to 266, the photo grows as much, and stays the one looked at
+PINCH = "1.0:d180,233 1.02:2286,233 1.1:m140,233 1.12:2326,233 1.2:m100,233 1.22:2366,233 1.3:2u 1.32:u"
+fit = 466 / max(struct.unpack_from("<HH", open(gal["page"], "rb").read(), 4))
+img, st = run(OPEN1 + " " + PINCH, 2.4, gallery=G3)
+z = re.search(r"view:1/3:zoom@-?\d+,-?\d+\*(\d+)", st["gal"])
+ok &= check("gallery: two fingers spread zoom the photo as far as they spread", z and abs(int(z[1]) - fit * 100 * 266 / 106) < 6, (st["gal"], round(fit * 100 * 266 / 106)))
+sim_c = Image.open(os.path.join(tmp, "x.png")).convert("L").crop((133, 133, 333, 333))
+ok &= check("gallery: and the photo is drawn sharp after", ImageStat.Stat(sim_c).stddev[0] > 20, ImageStat.Stat(sim_c).stddev)
+_, st = run(OPEN1 + " " + PINCH + " 1.6:d120,233 1.62:2346,233 1.7:m180,233 1.72:2286,233 1.8:m220,233 1.82:2246,233 1.9:2u 1.92:u", 2.6, gallery=G3)
+ok &= check("gallery: pinched back together, it is whole again", st["gal"] == "view:1/3:fit", st["gal"])
+_, st = run(OPEN1 + " 1.0:d180,233 1.02:2286,233 1.1:m230,233 1.12:2250,233 1.2:m300,233 1.22:2240,233 1.3:2u 1.32:u", 2.0, gallery=G3)
+ok &= check("gallery: a pinch is never a flick (whole, it stays whole, the same photo)", st["gal"] == "view:1/3:fit", st["gal"])
 
 # Settings, like a phone: pulled down from Bib, two sliders (brightness at x 177, volume at x 289, y 88..248) and four
 # round buttons in two rows: at y 252 energy saving 73, sleep 153, Bib's voice 233, do not disturb 313, Bluetooth 393;

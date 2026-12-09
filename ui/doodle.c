@@ -193,6 +193,12 @@ static float glyph(int icon, float x, float y)
         for (int i = 0; i < 4; i++) d = fminf(d, box(x - dot[i][0], y - dot[i][1], 4.5f, 4.5f, 1));
         return d;
     }
+    case ICON_GALLERY: { /* a picture: a frame, a sun, two hills */
+        float frame = fabsf(box(x, y, 33, 26, 7)) - 3.5f, sun = circle(x, y, -13, -9, 5.5f);
+        float hills = fminf(fminf(segment(x, y, -26, 20, -8, 2, 3.5f), segment(x, y, -8, 2, 6, 17, 3.5f)),
+                            fminf(segment(x, y, 0, 12, 12, -2, 3.5f), segment(x, y, 12, -2, 27, 20, 3.5f)));
+        return fminf(fminf(frame, sun), hills);
+    }
     case ICON_FRIEND: { /* a heart: two lobes and a square turned on its corner */
         float u = (x - (y - 6)) * 0.7071f, v = (x + (y - 6)) * 0.7071f;
         return fminf(fminf(circle(x, y, -12, -7, 17), circle(x, y, 12, -7, 17)), box(u, v, 17, 17, 3));
