@@ -1,7 +1,28 @@
 {
  "firmware": {
-  "version": "1.31.0",
+  "version": "1.32.0",
   "notes": [
+   {
+    "version": "1.32.0",
+    "new": [
+     "Вместо списков «Заметки»: обычный текст, пункты, галочки и нумерованные списки, до 30 заметок по 5000 букв. Нужно приложение 1.25.0",
+     "Новое приложение «QR-коды»: ссылки, Wi-Fi и контакты, до восьми штук. Задаются в приложении или на панели",
+     "Меню можно переставить под себя: порядок, раздел «Прочее», скрытые приложения. В списке вместо номеров значки",
+     "Биб показывает греческие буквы, стрелки и математические знаки"
+    ],
+    "en": [
+     "Lists are now Notes: plain text, bullets, checkboxes and numbered lists, up to 30 notes of 5,000 letters each. Needs app 1.25.0",
+     "A new QR codes app: links, Wi-Fi and contacts, up to eight. Set them in the app or on the panel",
+     "The menu can be arranged your way: order, an “Other” folder, hidden apps. The list shows icons instead of numbers",
+     "Bib draws Greek letters, arrows and math symbols"
+    ],
+    "et": [
+     "Loendite asemel on nüüd „Märkmed“: tavaline tekst, täpid, märkeruudud ja nummerdatud loendid, kuni 30 märget, igaühes 5000 tähemärki. Vajab äppi 1.25.0",
+     "Uus QR-koodide rakendus: lingid, Wi-Fi ja kontaktid, kuni kaheksa. Lisa need äpis või paneelil",
+     "Menüü saab seada oma maitse järgi: järjekord, kaust „Muu“, peidetud rakendused. Loendis on numbrite asemel ikoonid",
+     "Bib näitab kreeka tähti, nooli ja matemaatikamärke"
+    ]
+   },
    {
     "version": "1.31.0",
     "new": [
@@ -339,10 +360,28 @@
   ]
  },
  "app": {
-  "version": "1.24.0",
-  "code": 29,
-  "sha256": "76e30231b106b572ae3babe6bc17edb629b9a5654b222580cd4fbd0ce34a7fe4",
+  "version": "1.25.0",
+  "code": 30,
+  "sha256": "bc0ea6d0c6f75405e11b7e6f80686f2a858f9e9f31876890411b84d683bad028",
   "notes": [
+   {
+    "version": "1.25.0",
+    "new": [
+     "Заметки как в обычном телефоне: «+» сразу открывает новую, пункты, галочки и нумерация одной кнопкой. Первые пять видны на главной. Нужна прошивка 1.32.0",
+     "QR-коды для Биба: ссылки, Wi-Fi и контакты",
+     "«Приложения на Бибе» в настройках: порядок меню, «Прочее», скрытые"
+    ],
+    "en": [
+     "Notes like on a phone: “+” opens a new one at once; bullets, checkboxes and numbering are one button away. The first five show on the home screen. Needs firmware 1.32.0",
+     "QR codes for Bib: links, Wi-Fi and contacts",
+     "“Apps on Bib” in settings: menu order, “Other”, hidden apps"
+    ],
+    "et": [
+     "Märkmed nagu telefonis: „+“ avab kohe uue; täpid, märkeruudud ja nummerdus on ühe nupu kaugusel. Esimesed viis on avalehel näha. Vajab püsivara 1.32.0",
+     "QR-koodid Bibile: lingid, Wi-Fi ja kontaktid",
+     "„Rakendused Bibil“ seadetes: menüü järjekord, „Muu“, peidetud rakendused"
+    ]
+   },
    {
     "version": "1.24.0",
     "new": [
@@ -587,6 +626,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.24.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.25.0/bib.apk"
  }
 }
