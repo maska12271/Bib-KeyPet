@@ -65,7 +65,11 @@ Fixes
 Phone and app
 - [x] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M); reactions too. Not tried on the phone
 - [ ] Camera shutter with the Android app: Bib now sends the volume key over the app's link; try it on the phone (S)
-- [ ] Calendar: the next event on Bib (M)
+- [x] Calendar on Bib: the phone's events for last month, this one and the next (Android, calendars picked in the app), a month
+  grid on Bib, a day's list, an event's card, the next event within the hour at the foot of his face. Simulator only;
+  not yet on Boba or the S25
+- [ ] Calendar reminders as on the phone: a card on Bib when an event's own reminder (1 day, 1 hour before...) comes,
+  read from CalendarContract.Reminders (S–M)
 
 Bib
 - [ ] Weather affects his mood, or he greets you with the forecast in the morning (S–M)

@@ -16,6 +16,7 @@
 #include "games.h"
 #include "ask.h"
 #include "alarm.h"
+#include "cal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2892,6 +2893,8 @@ const app_t apps[] = {
      .button = weather_button, .gesture = weather_gesture},
     {.id = "list", .title = TX_APP_LIST, .icon = ICON_LIST, .open = todo_open, .close = todo_close,
      .button = todo_button, .vertical = true, .gesture = todo_gesture},
+    {.id = "cal", .title = TX_APP_CAL, .icon = ICON_CAL, .open = cal_open, .close = cal_close, .button = cal_button,
+     .vertical = true, .horizontal = true, .gesture = cal_gesture},
     {.id = "friend", .name = friend_label, .title = TX_FRIEND, .icon = ICON_FRIEND, .open = friend_open, .close = friend_close,
      .button = friend_button, .held = friend_meeting},
     {.id = "ask", .title = TX_APP_ASK, .icon = ICON_ASK, .open = ask_open, .close = ask_close,
@@ -2960,6 +2963,7 @@ const int app_count = app_total - 19; /* not the menu's own: other, the games (1
 void apps_init(void)
 {
     timer_foot_create(lv_screen_active()); /* called by shell_create while Bib's screen is the active one */
+    cal_foot_create(lv_screen_active());
     lv_timer_create(timer_watch, 250, NULL);
     lv_timer_create(night_check, 1000, NULL); /* the night begins and ends by the clock */
     alarm_init();

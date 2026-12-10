@@ -40,6 +40,7 @@ void alarm_on_change(void (*changed)(void)); /* changed on Bib: the host tells t
 /* ---------- the shell ---------- */
 void alarm_init(void);
 void alarm_clock(bool real); /* the host: false while its clock is a guess (after a power loss, before the phone): nothing rings */
+bool alarm_clock_known(void); /* the clock is a real one (the calendar trusts it too) */
 bool alarm_button(int id); /* true: the alarm took the press */
 void alarm_button_up(int id);
 void alarm_imu(float ax, float ay, float dt);

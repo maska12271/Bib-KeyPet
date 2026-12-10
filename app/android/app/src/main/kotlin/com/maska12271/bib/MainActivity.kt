@@ -68,6 +68,15 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(status())
                 "permissions" -> { askPermissions(); result.success(null) }
                 "micPermission" -> { askMic(); result.success(null) }
+                "calendarPermission" -> {
+                    if (!granted(Manifest.permission.READ_CALENDAR)) requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 3)
+                    result.success(null)
+                }
+                "calendars" -> Thread { BibCalendar.calendars(this).let { main.post { result.success(it) } } }.start()
+                "calendarSet" -> {
+                    BibCalendar.setOn(this, call.argument<String>("id") ?: "", call.argument<Boolean>("on") ?: true)
+                    result.success(null)
+                }
                 "setTheme" -> { BibLink.prefs(this).edit().putString("theme", call.argument<String>("theme") ?: "system").apply(); result.success(null) }
                 "setLang" -> {
                     val lang = call.argument<String>("lang") ?: "en"
@@ -251,6 +260,7 @@ class MainActivity : FlutterActivity() {
         "access" to notificationAccess(),
         "battery" to batteryFree(),
         "mic" to granted(Manifest.permission.RECORD_AUDIO),
+        "calendar" to granted(Manifest.permission.READ_CALENDAR),
         "askBuilt" to BibAsk.built(),
         "askReady" to BibAsk.hasKey(this),
         "input" to BibLink.input,
@@ -290,6 +300,7 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(code, perms, results)
         emit(status())
         BibService.start(this)
+        if (code == 3) BibCalendar.permitted(this)
     }
 
     @SuppressLint("BatteryLife")

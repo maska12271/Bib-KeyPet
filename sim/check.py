@@ -394,7 +394,7 @@ _, st = run("" + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u 2.2:d2
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> weather", st["screen"] == "weather", st)
 _, st = run("0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P 3.0:P", 3.4)  # the second: into the games
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "weather", "list"), st)
-app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm", "about", "qr", "gallery"]
+app_ids = ["friend", "bt", "clock", "care", "noise", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "notify", "music", "camera", "remote", "settings", "reaction", "weather", "find", "list", "rps", "sea", "tower", "runner", "ask", "alarm", "about", "qr", "gallery", "cal"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -907,7 +907,7 @@ _, st = run("0.2:ostopwatch 0.5:B", 0.9)
 ok &= check("stopwatch at zero: bottom button leaves -> menu", st["screen"] == "menu", st)
 
 # the menu arranged from the phone: its rows, «Other» as the last one, the rest hidden
-ARR = "0.1:#clock,weather|noise,games,camera|remote,music,list,friend,ask,alarm,timer,stopwatch,qr,gallery"
+ARR = "0.1:#clock,weather|noise,games,camera|remote,music,list,friend,ask,alarm,timer,stopwatch,qr,gallery,cal"
 _, st = run(ARR + " 0.2:P", 0.8)
 ok &= check("menu arranged: its rows, then Other", st["menu"] == "-:0:clock,weather,other", st["menu"])
 _, st = run(ARR + " 0.2:oother", 0.8)
@@ -920,10 +920,10 @@ _, st = run(ARR + " 0.2:otimer 0.6:B", 1.4)
 ok &= check("a hidden app still opens by a shortcut, back to the menu", st["menu"] == "-:0:clock,weather,other", st["menu"])
 _, st = run("0.2:oother", 0.8)
 ok &= check("nothing under Other: no such row and nothing opens", st["screen"] == "bib" and "other" not in st["menu"], (st["screen"], st["menu"]))
-_, st = run("0.1:#||clock,weather,list,friend,ask,noise,alarm,timer,stopwatch,games,music,camera,remote,qr,gallery 0.2:P", 0.8)
+_, st = run("0.1:#||clock,weather,list,friend,ask,noise,alarm,timer,stopwatch,games,music,camera,remote,qr,gallery,cal 0.2:P", 0.8)
 ok &= check("all hidden: the menu as it came, never empty", st["menu"].startswith("-:0:clock,weather,list,"), st["menu"])
 _, st = run("0.1:#games,clock||weather,list,friend,ask,noise,alarm,timer,stopwatch,music,camera,remote 0.2:P", 0.8)
-ok &= check("an app the arrangement does not name (a new one) joins the menu", st["menu"] == "-:0:games,clock,qr,gallery", st["menu"])
+ok &= check("an app the arrangement does not name (a new one) joins the menu", st["menu"] == "-:0:games,clock,cal,qr,gallery", st["menu"])
 
 # QR codes from the phone: black code on a white card, dark around it; the top button and a flick go through them
 img, st = run("0.2:&3 0.3:oqr", 1.0)
@@ -937,6 +937,46 @@ _, st = run("0.2:&3 0.3:oqr", 100)
 ok &= check("QR: stays lit while held up to be scanned", st["display"] == "1", st["display"])
 _, st = run("0.2:&3 0.3:oqr", 170)
 ok &= check("QR: not for ever", st["display"] == "0", st["display"])
+
+# «Календарь»: the phone's events (September to November), a month grid, a day, an event; the next one on Bib's face
+import zlib
+_, st = run("0.1:s0", 0.5)
+crc = zlib.crc32(b"begin 1788220800 1796083200\nend\n")
+ok &= check("calendar: Bib's sum is the plain CRC-32 of the lines (the app's java.util.zip one)", st["csum"] == f"{crc:08x}:0", (st["csum"], f"{crc:08x}"))
+img, st = run("0.1:s1 0.3:ocal", 1.0)
+ok &= check("calendar: opens on this month, today ringed", st["cal"] == "month:9:202610" and img.getpixel((337, 172)) > 200, (st["cal"], img.getpixel((337, 172))))
+_, st = run("0.1:s1 0.3:ocal 0.7:d233,307 0.75:u", 1.2)
+ok &= check("calendar: a tap on a day opens it", st["cal"] == "day:9:202610:22", st["cal"])
+_, st = run("0.1:s1 0.3:ocal 0.7:P 1.0:d233,140 1.05:u", 1.4)
+ok &= check("calendar: top button = today, a tap on a row = the event", st["cal"] == "event:9:202610:10:0", st["cal"])
+_, st = run("0.1:s1 0.3:ocal 0.7:P 1.0:d233,140 1.05:u 1.3:B 1.6:B", 2.0)
+ok &= check("calendar: bottom goes back event -> day -> month", (st["screen"], st["cal"]) == ("cal", "month:9:202610"), st["cal"])
+_, st = run("0.1:s1 0.3:ocal 0.7:P 1.0:d233,140 1.05:u 1.3:B 1.6:B 1.9:B", 2.4)
+ok &= check("... -> out of it", st["screen"] != "cal", st["screen"])
+FLICK_L, FLICK_R = "d400,300 {0}m300,300 {1}m160,300 {2}m90,300 {3}u", "d70,300 {0}m170,300 {1}m300,300 {2}m380,300 {3}u"
+def flick(f, t):
+    return f.replace("d", f"{t:.2f}:d", 1).format(*(f"{t + 0.05 * (k + 1):.2f}:" for k in range(4)))
+_, st = run("0.1:s1 0.3:ocal " + flick(FLICK_L, 0.7), 1.4)
+ok &= check("calendar: a flick left, the next month", st["cal"] == "month:9:202611", st["cal"])
+_, st = run("0.1:s1 0.3:ocal " + flick(FLICK_R, 0.7) + " " + flick(FLICK_R, 1.2), 1.8)
+ok &= check("calendar: any month, also those the phone did not send", st["cal"] == "month:9:202608", st["cal"])
+_, st = run("0.1:s1 0.3:ocal 0.7:P " + flick(FLICK_L, 1.0), 1.6)
+ok &= check("calendar: a flick on a day, the next day", st["cal"] == "day:9:202610:11", st["cal"])
+img, st = run("0.1:s1 0.3:ocal " + flick(FLICK_R, 0.7) + " 1.2:d181,307 1.25:u", 1.8)
+ok &= check("calendar: last month's events too", st["cal"] == "day:9:202609:23" and img.getpixel((300, 115)) > 10, (st["cal"], img.getpixel((300, 115))))
+img, st = run("0.1:s1 0.3:ocal 0.7:d77,250 0.75:u", 1.2)
+ok &= check("calendar: a long name makes its row taller, three lines at most", st["cal"] == "day:9:202610:12" and img.getpixel((380, 212)) > 10 and
+            img.getpixel((380, 232)) < 10, (st["cal"], img.getpixel((380, 212)), img.getpixel((380, 232))))
+_, st = run("0.1:s2", 0.5)
+ok &= check("calendar: 400 events at most", st["cal"].startswith("off:400:"), st["cal"])
+_, st = run("0.1:s1", 1.5)
+ok &= check("calendar: the next event within the hour at the foot of his face", st["cfoot"] == "in_30_min:_Lunch_with_Anna", st["cfoot"])
+_, st = run("0.1:s3", 1.5)
+ok &= check("calendar: one under way says now", st["cfoot"] == "now:_Meeting", st["cfoot"])
+_, st = run("0.1:s3 0.5:T1", 1.5)
+ok &= check("calendar: over, gone from the foot", st["cfoot"] == "-", st["cfoot"])
+_, st = run("0.1:s1 0.2:=ru", 1.5)
+ok &= check("calendar: the foot in his language", st["cfoot"] == "через_30_мин:_Lunch_with_Anna", st["cfoot"])
 
 # «Gallery»: photos packed as the app packs them; a grid, one photo, a double tap to its own pixels, tiles that join
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))

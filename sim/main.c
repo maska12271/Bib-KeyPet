@@ -32,6 +32,9 @@
                  =<en|et|ru>    the language (English at first); status lang=
                  (--gallery a.bibp,b.bibp  photos in the gallery; open it with ogallery; status gal=<grid|view>:<n>/<all>:<fit|zoom@x,y>)
                  &<0|1|3|4>     QR codes from the phone: none, a link, three, the longest; status qr=<shown>/<all>
+                 s<0|1|2|3>     the calendar from the phone (September to November): none, a sample (one in 30 min), 401
+                                (one too many), one under way; status cal=<cal_report()> cfoot=<the face's foot, _ for spaces>
+                                csum=<what Bib answered: crc32 events>
                  #<menu>|<other>|<hidden>  the menu as the phone arranges it, e.g. #games,clock|noise|remote (# alone: as it
                                 comes); status menu=<list, - the menu>:<row>:<its rows>
                  f<0|1>         «Найти Биба» from the phone: stop / call
@@ -55,6 +58,7 @@
                                 rings one now; status alarm=<alarm_report()> alarms=<on>/<all>
    .png saves the last frame. Prints bib's status at the end. --wav out.wav also records Bib's voice (16 kHz mono). */
 #include "fakephone.h"
+#include <stdarg.h>
 #include "mic.h"
 #include "lvgl.h"
 #include "pet.h"
@@ -65,6 +69,7 @@
 #include "weather.h"
 #include "todo.h"
 #include "qr.h"
+#include "cal.h"
 #include "gallery.h"
 #include "friend.h"
 #include "games.h"
@@ -143,6 +148,7 @@ static void to_rgb(void)
         }
 }
 
+static void cal_sim(int k);
 static void run_event(const char *ev)
 {
     int x, y;
@@ -234,6 +240,7 @@ static void run_event(const char *ev)
             for (int i = 0; i < n && i < 3; i++) qr_add(codes[i]);
         qr_end();
     }
+    else if (ev[0] == 's') cal_sim(atoi(ev + 1));
     else if (ev[0] == '=' && lang_of(ev + 1) >= 0) shell_language(lang_of(ev + 1));
     else if (ev[0] == 'r') apps_dice_roll(atoi(ev + 1));
     else if (ev[0] == 'w') { /* a forecast as the phone sends it: w1 a rainy day, w2 a snowy one */
@@ -343,6 +350,44 @@ static int sim_brightness(void) { return sim_bright; }
 static void sim_set_brightness(int pct) { sim_bright = pct; }
 static void sim_save(void) { sim_saves++; }
 static int sim_restarts;
+
+/* «Календарь»: the set as the app sends it, the times local (the run's zone is UTC) */
+static char cal_sum[48] = "-";
+static void cal_answer(const char *line)
+{
+    if (sscanf(line, "@A cal %40[^\n]", cal_sum) == 1)
+        for (char *c = cal_sum; *c; c++) if (*c == ' ') *c = ':';
+}
+static void cal_line(const char *fmt, ...)
+{
+    char s[400];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s, sizeof s, fmt, ap);
+    va_end(ap);
+    cal_command(s, cal_answer);
+}
+static void cal_sim(int k)
+{
+    const long long sep1 = 1788220800LL, oct1 = 1790812800LL, dec1 = 1796083200LL, t = START, h = 3600, d = 86400; /* 2026-09-01, 10-01, 12-01 */
+    cal_line("begin %lld %lld", sep1, dec1);
+    if (k == 1) {
+        cal_line("add %lld %lld 0 039be5 Lunch with Anna|Kompressor, Rataskaevu 3", t + h / 2, t + 3 * h / 2);
+        cal_line("add %lld %lld 1 8e24aa Mum's birthday|", t - 12 * h, t + 12 * h);
+        cal_line("add %lld %lld 0 33b679 Gym|", t + 6 * h, t + 15 * h / 2);
+        cal_line("add %lld %lld 0 f4511e Лекция: физика|Ülikooli 18, ruum 139", t + d - 3 * h, t + d - 3 * h / 2);
+        cal_line("add %lld %lld 0 d50000 Exam|", t + 4 * d - 2 * h, t + 4 * d - h);
+        cal_line("add %lld %lld 0 7986cb A very long meeting title that will not fit on one line at all, and then some|"
+                 "Somewhere far away, on a street with a long name", t + 2 * d - 2 * h, t + 2 * d);
+        cal_line("add %lld %lld 1 f6bf26 Trip to Tartu|", oct1 + 19 * d, oct1 + 22 * d);
+        cal_line("add %lld %lld 0 e67c73 Concert|", sep1 + 22 * d + 19 * h, sep1 + 22 * d + 21 * h);
+        cal_line("add %lld %lld 0 039be5 Dentist|", oct1 + 35 * d + 14 * h, oct1 + 35 * d + 15 * h);
+    } else if (k == 2)
+        for (int i = 0; i <= CAL_MAX; i++) cal_line("add %lld %lld 0 039be5 Event %d|", oct1 + i * 3 * h, oct1 + i * 3 * h + h, i);
+    else if (k == 3)
+        cal_line("add %lld %lld 0 0b8043 Meeting|", t - h / 2, t + 3 * h / 4);
+    cal_line("end");
+}
 static void sim_restart(void) { sim_restarts++; }
 static int sim_force = -1; /* the torch's full, the night's dim */
 static void sim_bright_force(int pct) { sim_force = pct; }
@@ -498,10 +543,13 @@ int main(int argc, char **argv)
     int base = pet_mood_why(bib_pet(), 0, &why);
     int al_on, al_all;
     alarm_counts(&al_on, &al_all);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d menu=%s qr=%s gal=%s\n",
+    char cfoot[96];
+    snprintf(cfoot, sizeof cfoot, "%s", *cal_foot() ? cal_foot() : "-");
+    for (char *c = cfoot; *c; c++) if (*c == ' ') *c = '_';
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d menu=%s qr=%s gal=%s cal=%s cfoot=%s csum=%s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts, shell_menu_report(), qr_report(), gal_report());
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts, shell_menu_report(), qr_report(), gal_report(), cal_report(), cfoot, cal_sum);
     return pclose(ff) ? 1 : 0;
 }

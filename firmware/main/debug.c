@@ -28,6 +28,7 @@
 #include "weather.h"
 #include "todo.h"
 #include "qr.h"
+#include "cal.h"
 #include "friend.h"
 #include "ask.h"
 #include "alarm.h"
@@ -278,83 +279,104 @@ static void list_keep(const char *key, const void *data, size_t size)
     if (size ? nvs_set_blob(h, key, data, size) == ESP_OK : nvs_erase_key(h, key) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
-/* «Заметки» (todo.h): too big for NVS (24 KB, nearly full), so in the "storage" partition at 1 MB, in two 128 KB slots
-   written in turn (a power cut while writing leaves the other one). Each starts with its head; the newest whole one
-   counts. Written by the debug task, not the UI: erasing the sectors takes a while. */
-#define NOTES_AT (1024 * 1024)
-#define NOTES_SLOT (128 * 1024)
-#define NOTES_MAGIC 0x4E544942 /* "BITN" */
-typedef struct { uint32_t magic, seq, size, sum; } notes_head_t;
-static uint8_t *notes_due, *notes_out; /* what the UI left to be written, and the debug task's copy */
-static size_t notes_due_n;
-static bool notes_new, notes_old; /* something to write; the lists of before are still in NVS */
-static uint32_t notes_seq, notes_sum, notes_size; /* the slot that counts: what is in it */
-static int notes_slot;
+/* Kept in the "storage" partition, too big for NVS (24 KB, nearly full): «Заметки» (todo.h) at 1 MB in two 128 KB
+   slots, «Календарь» (cal.h) at 1.25 MB in two more. The slots are written in turn (a power cut while writing
+   leaves the other one); each starts with its head, and the newest whole one counts. Written by the debug task, not
+   the UI: erasing the sectors takes a while. */
+typedef struct { uint32_t magic, seq, size, sum; } kept_head_t;
+typedef struct {
+    const char *name;
+    uint32_t at, slot, magic;
+    void (*restore)(const void *data, size_t size);
+    uint8_t *due; /* what the UI left to be written, after room for its head; NULL: nothing */
+    size_t due_n;
+    uint32_t seq, sum, size;    /* the slot that counts: what is in it */
+    int which;
+} kept_t;
+static void notes_restore(const void *data, size_t size) { todo_restore("notes", data, size); }
+static kept_t notes = {"notes", 1024 * 1024, 128 * 1024, 0x4E544942 /* "BITN" */, notes_restore};
+static kept_t calk = {"cal", 1280 * 1024, 128 * 1024, 0x4C414342 /* "BCAL" */, cal_restore};
+static bool notes_old; /* the lists of before are still in NVS */
 
-static void notes_keep(const void *data, size_t size) /* the UI task, holding the lock */
+static void kept_keep(kept_t *k, const void *data, size_t size) /* the UI task, holding the lock */
 {
-    if (size > NOTES_SLOT - sizeof(notes_head_t)) return;
-    if (!notes_due && !(notes_due = heap_caps_malloc(NOTES_SLOT, MALLOC_CAP_SPIRAM))) return;
-    memcpy(notes_due, data, size);
-    notes_due_n = size, notes_new = true;
+    if (size > k->slot - sizeof(kept_head_t)) return;
+    uint8_t *d = heap_caps_malloc(sizeof(kept_head_t) + size, MALLOC_CAP_SPIRAM);
+    if (!d) return;
+    memcpy(d + sizeof(kept_head_t), data, size);
+    free(k->due);
+    k->due = d, k->due_n = size;
 }
 
-static bool notes_load(void) /* at the start: the newest whole slot to todo.c */
+static bool kept_load(kept_t *k) /* at the start: the newest whole slot to its owner */
 {
     const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
     if (!p) return false;
-    notes_head_t h[2];
+    kept_head_t h[2];
     int best = -1;
     for (int i = 0; i < 2; i++)
-        if (esp_partition_read(p, NOTES_AT + i * NOTES_SLOT, &h[i], sizeof h[i]) == ESP_OK && h[i].magic == NOTES_MAGIC &&
-            h[i].size <= NOTES_SLOT - sizeof h[i] && (best < 0 || h[i].seq > h[best].seq)) {
+        if (esp_partition_read(p, k->at + i * k->slot, &h[i], sizeof h[i]) == ESP_OK && h[i].magic == k->magic &&
+            h[i].size <= k->slot - sizeof h[i] && (best < 0 || h[i].seq > h[best].seq)) {
             uint8_t *d = heap_caps_malloc(h[i].size ? h[i].size : 1, MALLOC_CAP_SPIRAM);
-            bool whole = d && esp_partition_read(p, NOTES_AT + i * NOTES_SLOT + sizeof h[i], d, h[i].size) == ESP_OK &&
+            bool whole = d && esp_partition_read(p, k->at + i * k->slot + sizeof h[i], d, h[i].size) == ESP_OK &&
                          esp_rom_crc32_le(0, d, h[i].size) == h[i].sum;
             free(d);
             if (whole) best = i;
         }
     if (best < 0) return false;
-    notes_seq = h[best].seq, notes_slot = best, notes_sum = h[best].sum, notes_size = h[best].size;
+    k->seq = h[best].seq, k->which = best, k->sum = h[best].sum, k->size = h[best].size;
     uint8_t *d = heap_caps_malloc(h[best].size ? h[best].size : 1, MALLOC_CAP_SPIRAM);
-    if (d && esp_partition_read(p, NOTES_AT + best * NOTES_SLOT + sizeof h[best], d, h[best].size) == ESP_OK)
-        todo_restore("notes", d, h[best].size);
+    if (d && esp_partition_read(p, k->at + best * k->slot + sizeof h[best], d, h[best].size) == ESP_OK) k->restore(d, h[best].size);
     free(d);
     return true;
 }
 
-static void notes_pump(void) /* the debug task: the newest notes into the other slot */
+static bool kept_write(kept_t *k, uint8_t *d, size_t n, bool again) /* d: room for the head, then n bytes */
 {
-    if (!notes_new) return;
-    if (!notes_out && !(notes_out = heap_caps_malloc(NOTES_SLOT, MALLOC_CAP_SPIRAM))) return;
-    ui_lock();
-    size_t n = notes_due_n;
-    memcpy(notes_out + sizeof(notes_head_t), notes_due, n);
-    notes_new = false;
-    ui_unlock();
     const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
-    if (!p) return;
-    notes_head_t h = {NOTES_MAGIC, notes_seq + 1, (uint32_t)n, esp_rom_crc32_le(0, notes_out + sizeof h, n)};
-    if (h.sum == notes_sum && h.size == notes_size && !notes_old) return; /* the same again (the phone sends them on every connection) */
-    memcpy(notes_out, &h, sizeof h);
-    int slot = !notes_slot;
-    size_t at = NOTES_AT + slot * NOTES_SLOT, len = (sizeof h + n + 4095) & ~(size_t)4095;
-    if (esp_partition_erase_range(p, at, len) != ESP_OK || esp_partition_write(p, at, notes_out, sizeof h + n) != ESP_OK) {
-        ESP_LOGW("notes", "not written");
-        return;
+    if (!p) return false;
+    kept_head_t h = {k->magic, k->seq + 1, (uint32_t)n, esp_rom_crc32_le(0, d + sizeof h, n)};
+    if (h.sum == k->sum && h.size == k->size && !again) return false; /* the same again (the phone sends it on every connection) */
+    memcpy(d, &h, sizeof h);
+    int which = !k->which;
+    size_t at = k->at + which * k->slot, len = (sizeof h + n + 4095) & ~(size_t)4095;
+    if (esp_partition_erase_range(p, at, len) != ESP_OK || esp_partition_write(p, at, d, sizeof h + n) != ESP_OK) {
+        ESP_LOGW(k->name, "not written");
+        return false;
     }
-    notes_seq = h.seq, notes_slot = slot, notes_sum = h.sum, notes_size = h.size;
-    ESP_LOGI("notes", "%u bytes kept, slot %d", (unsigned)n, slot);
-    if (notes_old) { /* the lists of before are notes now: NVS gets its room back */
+    k->seq = h.seq, k->which = which, k->sum = h.sum, k->size = h.size;
+    ESP_LOGI(k->name, "%u bytes kept, slot %d", (unsigned)n, which);
+    return true;
+}
+
+static bool kept_pump(kept_t *k, bool again) /* the debug task: the newest into the other slot; true: written */
+{
+    if (!k->due) return false;
+    ui_lock();
+    size_t n = k->due_n;
+    uint8_t *d = k->due; /* ours now */
+    k->due = NULL;
+    ui_unlock();
+    bool ok = kept_write(k, d, n, again);
+    free(d);
+    return ok;
+}
+
+static void notes_pump(void)
+{
+    if (kept_pump(&notes, notes_old) && notes_old) { /* the lists of before are notes now: NVS gets its room back */
         nvs_handle_t nv;
         if (nvs_open("keypet", NVS_READWRITE, &nv) == ESP_OK) nvs_erase_key(nv, "todo"), nvs_erase_key(nv, "todon"), nvs_commit(nv), nvs_close(nv);
         notes_old = false;
     }
+    kept_pump(&calk, false);
 }
+
+static void cal_keep(const void *data, size_t size) { kept_keep(&calk, data, size); }
 
 static void list_save(const char *key, const void *data, size_t size)
 {
-    if (!strcmp(key, "notes")) notes_keep(data, size);
+    if (!strcmp(key, "notes")) kept_keep(&notes, data, size);
     else list_keep(key, data, size);
 }
 
@@ -412,6 +434,7 @@ void weather_load(void)
     static char s[400];
     todo_on_save(list_save);
     qr_on_save(list_keep);
+    cal_on_save(cal_keep);
     alarm_on_save(alarm_keep);
     alarm_on_change(alarm_told);
     friend_on_save(friend_keep);
@@ -420,7 +443,8 @@ void weather_load(void)
     ask_on_send(voice_send);
     ask_on_say(say_ask);
     photos_load();
-    bool notes_had = notes_load();
+    bool notes_had = kept_load(&notes);
+    kept_load(&calk);
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     size_t menu_len = sizeof s;
     if (nvs_get_blob(h, "menu", s, &menu_len) == ESP_OK && menu_len && !s[menu_len - 1]) shell_menu_set(s);
@@ -567,6 +591,10 @@ static bool app_line(char *line)
         else if (!strcmp(c, "end")) qr_end();
         else if (!strcmp(c, "list")) qr_each(qr_out), put("@A qr_end\n");
         ui_unlock();
+        return true;
+    }
+    if (!strncmp(line, "cal ", 4)) { /* «Календарь»: the phone's events whole, or "cal sum" (cal.h) */
+        ui_lock(), cal_command(line + 4, put), ui_unlock();
         return true;
     }
     if (!strncmp(line, "list ", 5)) { /* «Заметки»: the phone's notes whole (todo.h), or what it asks about ticks */

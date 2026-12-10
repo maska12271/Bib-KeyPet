@@ -199,6 +199,13 @@ static float glyph(int icon, float x, float y)
                             fminf(segment(x, y, 0, 12, 12, -2, 3.5f), segment(x, y, 12, -2, 27, 20, 3.5f)));
         return fminf(fminf(frame, sun), hills);
     }
+    case ICON_CAL: { /* a calendar page: two rings on top, a filled band, six days */
+        float page = box(x, y + 2, 32, 30, 7), frame = fabsf(page) - 3.5f, band = fmaxf(box(x, y + 22, 32, 10, 0), page);
+        float rings = fminf(segment(x, y, -14, -40, -14, -26, 4), segment(x, y, 14, -40, 14, -26, 4));
+        float d = fminf(fminf(frame, band), rings);
+        for (int i = 0; i < 6; i++) d = fminf(d, box(x + 16 - i % 3 * 16, y - 4 - i / 3 * 14, 4.5f, 4.5f, 1));
+        return d;
+    }
     case ICON_FRIEND: { /* a heart: two lobes and a square turned on its corner */
         float u = (x - (y - 6)) * 0.7071f, v = (x + (y - 6)) * 0.7071f;
         return fminf(fminf(circle(x, y, -12, -7, 17), circle(x, y, 12, -7, 17)), box(u, v, 17, 17, 3));

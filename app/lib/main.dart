@@ -1470,6 +1470,7 @@ Map<String, String> get _menuNames => {
   'clock': tr('Clock', 'Kell', 'Часы'),
   'weather': tr('Weather', 'Ilm', 'Погода'),
   'list': tr('Notes', 'Märkmed', 'Заметки'),
+  'cal': tr('Calendar', 'Kalender', 'Календарь'),
   'friend': tr('Friend', 'Sõber', 'Друг'),
   'ask': tr('Ask', 'Küsi', 'Спросить'),
   'noise': tr('Sound meter', 'Müramõõtja', 'Шумомер'),
@@ -1733,6 +1734,74 @@ class _GalleryPageState extends State<_GalleryPage> {
       ),
     );
   }
+}
+
+/// «Календарь»: the phone's calendar on Bib (BibCalendar.kt). The access, then which of the phone's calendars go.
+class _CalendarPage extends StatefulWidget {
+  const _CalendarPage({required this.host});
+  final _HomePageState host;
+
+  @override
+  State<_CalendarPage> createState() => _CalendarPageState();
+}
+
+class _CalendarPageState extends State<_CalendarPage> {
+  List<Map>? _cals;
+  bool? _had;
+
+  Future<void> _load() async {
+    final r = await widget.host._call('calendars');
+    if (mounted && r is List) setState(() => _cals = [for (final c in r) Map.from(c as Map)]);
+  }
+
+  Future<void> _set(Map c, bool on) async {
+    setState(() => c['on'] = on);
+    await widget.host._call('calendarSet', {'id': c['id'], 'on': on});
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(leading: const _Back(), title: Text(tr('Calendar', 'Kalender', 'Календарь'))),
+        body: ListenableBuilder(
+          listenable: widget.host.changes,
+          builder: (ctx, _) {
+            final ok = widget.host.st['calendar'] == true;
+            if (ok && _had != true) _load(); // just allowed (or the first look): read the phone's calendars
+            _had = ok;
+            final dim = TextStyle(color: P.sub, height: 1.4);
+            return ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 32), children: [
+              Text(
+                  tr('Bib gets your events for last month, this month and next: a month on his screen, a day’s list, and the next event within the hour at the foot of his face. It works without the internet; Android only.',
+                      'Bib saab sinu eelmise, selle ja järgmise kuu sündmused: kuu tema ekraanil, päeva nimekiri ja tunni jooksul algav sündmus tema näo all. Töötab ka ilma internetita; ainult Android.',
+                      'Биб получает события прошлого, этого и следующего месяца: месяц на экране, список на день и ближайшее событие в течение часа под его лицом. Работает без интернета; только Android.'),
+                  style: dim),
+              const SizedBox(height: 16),
+              if (!ok)
+                _Need(
+                    done: false,
+                    title: tr('Calendar', 'Kalender', 'Календарь'),
+                    note: tr('Read the phone’s events', 'Loe telefoni sündmusi', 'Читать события телефона'),
+                    action: tr('Allow', 'Luba', 'Разрешить'),
+                    onTap: () => widget.host._call('calendarPermission'))
+              else if (_cals == null)
+                const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+              else if (_cals!.isEmpty)
+                Text(tr('The phone has no calendars yet', 'Telefonis pole veel kalendreid', 'В телефоне пока нет календарей'), style: dim)
+              else
+                _Group(tr('Calendars sent to Bib', 'Bibile saadetavad kalendrid', 'Какие календари отправлять Бибу'), [
+                  for (final c in _cals!)
+                    SwitchListTile(
+                      value: c['on'] == true,
+                      onChanged: (v) => _set(c, v),
+                      secondary: Container(width: 14, height: 14, decoration: BoxDecoration(color: Color(0xFF000000 | (c['color'] as int)), shape: BoxShape.circle)),
+                      title: Text(c['name'] as String, style: TextStyle(color: P.text)),
+                      subtitle: (c['account'] as String).isEmpty || c['account'] == c['name'] ? null : Text(c['account'] as String, style: TextStyle(color: P.sub, fontSize: 12)),
+                    ),
+                ]),
+            ]);
+          },
+        ),
+      );
 }
 
 class _QrPage extends StatelessWidget {
@@ -3570,6 +3639,14 @@ class _IcoPainter extends CustomPainter {
         for (final o in const [Offset(14, 14), Offset(18.4, 14), Offset(16.2, 16.2), Offset(18.4, 18.4)]) {
           c.drawRect(o & const Size(2, 2), f);
         }
+      case 'calendar': // a page with two rings and a few days
+        c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 5, 17, 15.5), const Radius.circular(2.6)), s);
+        line(3.5, 9.5, 20.5, 9.5);
+        line(8, 3, 8, 6.5);
+        line(16, 3, 16, 6.5);
+        for (final o in const [Offset(7, 12.5), Offset(11, 12.5), Offset(15, 12.5), Offset(7, 16), Offset(11, 16)]) {
+          c.drawRect(o & const Size(2, 2), f);
+        }
       case 'gallery':
         c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 4.5, 17, 15), const Radius.circular(2.6)), s);
         c.drawCircle(const Offset(9, 9.5), 1.7, f);
@@ -4361,6 +4438,15 @@ class _AppSettingsPage extends StatelessWidget {
             title: tr('Gallery', 'Galerii', 'Галерея'),
             sub: tr('Photos on Bib, zoom in to read a page of text', 'Fotod Bibil, suurenda, et lugeda tekstilehte', 'Фото на Бибе, можно приблизить и прочитать страницу'),
             onTap: () => h._push(_GalleryPage(host: h))),
+        _Row(
+            icon: 'calendar',
+            tint: const Color(0xFF5FA8E8),
+            title: tr('Calendar', 'Kalender', 'Календарь'),
+            sub: st['calendar'] == true
+                ? tr('Your events on Bib', 'Sinu sündmused Bibil', 'Твои события на Бибе')
+                : tr('Needs access to the calendar', 'Vajab ligipääsu kalendrile', 'Нужен доступ к календарю'),
+            good: st['calendar'] == true,
+            onTap: () => h._push(_CalendarPage(host: h))),
         _Row(
             icon: 'mic',
             title: tr('Ask', 'Küsi', 'Спросить'),

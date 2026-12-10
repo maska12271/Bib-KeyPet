@@ -329,6 +329,7 @@ object BibLink {
         if (l.startsWith("@S ")) {
             BibFar.tick()
             app?.let { BibWeather.refresh(it, false) } // only once the forecast has aged; this wakes with the phone
+            app?.let { BibCalendar.tick(it) }
             val m = bat.find(l) ?: return
             val pct = m.groupValues[1].toInt()
             val ch = m.groupValues[2] == "1"
@@ -383,6 +384,7 @@ object BibLink {
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { BibList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> BibList.send(ctx) // its ticks are in: now the list
             "alarm" -> send("alarm list") // switched or edited on Bib
+            "cal" -> if (p.size >= 4) BibCalendar.fromBib(ctx, p[2], p[3]) // what Bib holds of the calendar
             "find_phone" -> { BibRing.start(ctx); send("findack") }
             "find_stop" -> BibRing.stop(ctx, false)
             "found" -> main.post { findOver.run() } // switched off on Bib
@@ -555,5 +557,6 @@ object BibLink {
         BibMedia.sendNow() // what plays, for Bib's music screen
         send("list ticks") // what was ticked on Bib meanwhile; then the list goes to him
         app?.let { BibAlarm.connected(it) }
+        app?.let { BibCalendar.connected(it) }
     }
 }

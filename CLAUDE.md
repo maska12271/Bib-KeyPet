@@ -266,6 +266,18 @@ bibsim `!<hhmm>,<how>[,<level>,<limit>,<days>,<name>]` (`!+…` adds one; Window
 The next one shows at the settings panel's foot instead of the version (`alarm_next()`, a tap opens them; bibsim `pfoot=`);
 a timer at work shows at the foot of Bib's face, a ring and the time left (apps.c `tf`, bibsim `tfoot=`).
 
+**Calendar** («Календарь», app id `cal`: `ui/cal.c`, `BibCalendar.kt`): the phone's events for last month, this one and the next
+(`CalendarContract.Instances`, READ_CALENDAR; declined ones left out; calendars switched off in the app, prefs `calOff`),
+400 at most, sent whole: `cal begin <from> <to>`, `cal add <start> <end> <allday> <rrggbb> <title>|<place>`, `cal end`,
+times as local seconds (an all-day one from its own midnights). Bib answers `@A cal <crc32> <n>` (also to `cal sum`, which
+the app asks on connect): the CRC-32 of the lines after `cal ` with their `\n`, so the app sends only a set that differs
+(again when the phone's calendar changes, and every 15 min while linked). Kept in the `storage` partition at 1.25 MB
+(debug.c `kept_t`, two 128 KB slots like the notes'). Bib shows a month grid (any month, flicks; dots in the event's
+colour, today ringed; trusts the clock only once `alarm_clock_known()`), a tap a day's list (flicks: days), a tap an
+event (flicks: the day's others); top key: today; bottom: back a page. The next timed event within the hour, or one
+under way, shows at the foot of Bib's face (over a running timer's). Android only (the iPhone and the panel: no events).
+bibsim `s0|s1|s2|s3`, status `cal=<page>:<n>:<yyyymm>[:<day>[:<k>]] cfoot= csum=`.
+
 **Weather** (`ui/weather.c`): a line per town from the phone (the town's name in the app's or panel's language, looked up by its Open-Meteo id) (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,
 then the hours), a flick sideways the next town; LVGL keeps a drag down at the top for the page, so weather.c

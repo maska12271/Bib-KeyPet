@@ -431,6 +431,7 @@ void alarm_restore(const void *data, size_t size)
 /* ---------- the shell ---------- */
 void alarm_init(void) { r.timer = lv_timer_create(tick, IDLE_MS, NULL); }
 void alarm_clock(bool real) { clock_real = real; }
+bool alarm_clock_known(void) { return clock_real && shell_local_time() >= KNOWN; }
 
 bool alarm_button(int id)
 {

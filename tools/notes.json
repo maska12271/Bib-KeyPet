@@ -1,5 +1,22 @@
 {
  "firmware": {
+  "1.34.0": {
+   "ru": [
+    "Новое приложение «Календарь»: события телефона за прошлый, этот и следующий месяц. Нужно приложение 1.27.0",
+    "Месяц на весь экран с точками в дни событий, список дня, карточка события; длинное название занимает до трёх строк",
+    "Ближайшее событие в течение часа (или идущее сейчас) показано под лицом Биба"
+   ],
+   "en": [
+    "A new Calendar app: the phone's events for last month, this one and the next. Needs app 1.27.0",
+    "A full-screen month with a dot on days that have events, a day's list and an event's card; a long name takes up to three lines",
+    "The next event within the hour (or one under way) shows under Bib's face"
+   ],
+   "et": [
+    "Uus rakendus „Kalender“: telefoni sündmused eelmisel, sellel ja järgmisel kuul. Vajab rakendust 1.27.0",
+    "Kuu täisekraanil, sündmustega päevadel täpp, päeva nimekiri ja sündmuse kaart; pikk nimi võtab kuni kolm rida",
+    "Lähim sündmus tunni jooksul (või käimasolev) on Bibi näo all"
+   ]
+  },
   "1.33.0": {
    "ru": [
     "Новое приложение «Галерея»: до 32 фото на Бибе, сетка и просмотр на весь экран. Нужно приложение 1.26.0",
@@ -288,6 +305,20 @@
   ]
  },
  "app": {
+  "1.27.0": {
+   "ru": [
+    "Новая страница «Календарь» в настройках: доступ к календарю телефона и выбор календарей, которые видит Биб. Нужна прошивка 1.34.0",
+    "Календарь можно поставить в меню Биба вместе с остальными приложениями"
+   ],
+   "en": [
+    "A new Calendar page in the settings: access to the phone's calendar and a choice of the calendars Bib sees. Needs firmware 1.34.0",
+    "The calendar can be placed in Bib's menu with the other apps"
+   ],
+   "et": [
+    "Uus leht „Kalender“ seadetes: ligipääs telefoni kalendrile ja valik, milliseid kalendreid Bib näeb. Vajab püsivara 1.34.0",
+    "Kalendri saab Bibi menüüs teiste rakenduste kõrvale paigutada"
+   ]
+  },
   "1.26.0": {
    "ru": [
     "«Галерея»: выбери несколько фото, они уходят на Биба с максимумом деталей в пределах 640 КБ; страницу с текстом можно приблизить и прочитать. Нужна прошивка 1.33.0",
