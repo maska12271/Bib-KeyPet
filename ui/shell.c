@@ -696,6 +696,14 @@ bool shell_open(const char *id)
     return true;
 }
 
+bool shell_open_from_face(const char *id)
+{
+    sh.next_came = BIB_SWIPE_UP; /* nothing else opens "from above": it only means the way back is Bib's face */
+    bool ok = shell_open(id);
+    sh.next_came = 0;
+    return ok;
+}
+
 /* «Найти Биба» from the phone: a loud song again and again and a blinking screen, so he is heard and seen. A touch or
    any button means he is found (the app is told). */
 static void find_stop(bool found)

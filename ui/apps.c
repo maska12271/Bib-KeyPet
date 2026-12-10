@@ -266,13 +266,18 @@ static void timer_ui(lv_timer_t *t)
    Made once on his screen; orange while it runs, grey while paused; gone when it rings or is reset. */
 static struct { lv_obj_t *box, *ring, *text; bool ran; } tf;
 
+static void timer_foot_tap(lv_event_t *e) { (void)e; shell_open_from_face("timer"); }
+
 static void timer_foot_create(lv_obj_t *scr)
 {
     tf.box = lv_obj_create(scr);
     lv_obj_remove_style_all(tf.box);
     lv_obj_set_size(tf.box, 96, 24);
-    lv_obj_align(tf.box, LV_ALIGN_BOTTOM_MID, 0, -46);
-    lv_obj_remove_flag(tf.box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(tf.box, LV_ALIGN_BOTTOM_MID, 0, -30);
+    lv_obj_remove_flag(tf.box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(tf.box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE); /* a tap: the timer */
+    lv_obj_set_ext_click_area(tf.box, 14);
+    lv_obj_add_event_cb(tf.box, timer_foot_tap, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
     tf.ring = lv_arc_create(tf.box);
     lv_obj_set_size(tf.ring, 16, 16);

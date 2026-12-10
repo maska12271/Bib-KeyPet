@@ -183,6 +183,7 @@ class BibNotifications : NotificationListenerService() {
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
+        if (BibCalendar.shown(sbn.packageName, title)) return // Bib's own card says it
         val app = label(this, sbn.packageName)
         val uid = uid(sbn)
         BibLink.keyByUid[uid] = sbn.key

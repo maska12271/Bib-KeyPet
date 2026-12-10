@@ -68,7 +68,7 @@ Phone and app
 - [x] Calendar on Bib: the phone's events for last month, this one and the next (Android, calendars picked in the app), a month
   grid on Bib, a day's list, an event's card, the next event within the hour at the foot of his face. Simulator only;
   not yet on Boba or the S25
-- [ ] Calendar reminders as on the phone: a card on Bib when an event's own reminder (1 day, 1 hour before...) comes,
+- [x] Calendar reminders as on the phone: a card on Bib when an event's own reminder (1 day, 1 hour before...) comes,
   read from CalendarContract.Reminders (S–M)
 
 Bib

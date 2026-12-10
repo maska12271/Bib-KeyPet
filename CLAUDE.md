@@ -268,15 +268,17 @@ a timer at work shows at the foot of Bib's face, a ring and the time left (apps.
 
 **Calendar** («Календарь», app id `cal`: `ui/cal.c`, `BibCalendar.kt`): the phone's events for last month, this one and the next
 (`CalendarContract.Instances`, READ_CALENDAR; declined ones left out; calendars switched off in the app, prefs `calOff`),
-400 at most, sent whole: `cal begin <from> <to>`, `cal add <start> <end> <allday> <rrggbb> <title>|<place>`, `cal end`,
-times as local seconds (an all-day one from its own midnights). Bib answers `@A cal <crc32> <n>` (also to `cal sum`, which
+400 at most, sent whole: `cal begin <from> <to>`, `cal add <start> <end> <allday> <rrggbb> <title>|<place>`, `cal rem <min>…` (that event's reminders), `cal end`,
+times as local seconds (an all-day one from its own midnights). Bib answers `@A cal <crc32> <n> r` (r: he shows reminders, else the app sends none; also to `cal sum`, which
 the app asks on connect): the CRC-32 of the lines after `cal ` with their `\n`, so the app sends only a set that differs
 (again when the phone's calendar changes, and every 15 min while linked). Kept in the `storage` partition at 1.25 MB
 (debug.c `kept_t`, two 128 KB slots like the notes'). Bib shows a month grid (any month, flicks; dots in the event's
 colour, today ringed; trusts the clock only once `alarm_clock_known()`), a tap a day's list (flicks: days), a tap an
 event (flicks: the day's others); top key: today; bottom: back a page. The next timed event within the hour, or one
-under way, shows at the foot of Bib's face (over a running timer's). Android only (the iPhone and the panel: no events).
-bibsim `s0|s1|s2|s3`, status `cal=<page>:<n>:<yyyymm>[:<day>[:<k>]] cfoot= csum=`.
+under way, shows at the foot of Bib's face (over a running timer's). At each of an event's own
+reminders a card (`phone_card`, the notifications' banner, a tap the event; not at night or with notifications off; one that
+waited 5 min behind a call or alarm is let go), phone near or not; the app then leaves out the calendar app's own notification of it. Android only (the iPhone and the panel: no events).
+bibsim `s0|s1|s2|s3|s4` (s4 reminders), status `cal=<page>:<n>:<yyyymm>[:<day>[:<k>]] cfoot= csum=`.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (the town's name in the app's or panel's language, looked up by its Open-Meteo id) (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,

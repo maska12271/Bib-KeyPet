@@ -23,6 +23,8 @@
 
 typedef struct { /* all bytes: kept as it is */
     uint32_t start, end, color; /* local seconds; 0xRRGGBB, ALLDAY */
+    uint32_t rems;              /* how many reminders */
+    int32_t rem[CAL_REMS];      /* each, minutes before the start */
     char title[CAL_TITLE + 1], place[CAL_PLACE + 1];
 } ev_t;
 typedef struct {
@@ -41,10 +43,14 @@ static struct {
     lv_obj_t *scr, *page;
     int pg, y, m;     /* the page; the month shown */
     int cell_h;       /* a week's height in it */
+    bool direct;      /* the event page was opened from his face (the foot, a card): back goes to him */
     int64_t day;      /* the day shown (its days since 1970) */
     int pick;         /* the event shown: its place in the day's list */
     lv_obj_t *foot, *dot, *text, *when;
     char foot_s[CAL_TITLE + 48];
+    int64_t rem_at;   /* reminders up to here are dealt with; 0: the clock was not known yet */
+    int rem_i;        /* ... of those right at rem_at: up to this event */
+    uint32_t card[3], seen[3]; /* the events on the card and at the foot: start, end, colour (the set may change under them) */
 } cal = {.pick = -1};
 
 static int *idx; /* a day's events (on_day) */
@@ -142,8 +148,9 @@ void cal_command(const char *line, void (*out)(const char *line))
     int allday, at = 0;
     char t[48];
     bool begin = sscanf(line, "begin %lu %lu", &a, &b) == 2, add = !begin && !strncmp(line, "add ", 4), end = !strcmp(line, "end");
+    bool rem = !strncmp(line, "rem ", 4);
     if (begin && !cal.next) cal.next = malloc(sizeof *cal.next);
-    if (begin || add || end) {
+    if (begin || add || rem || end) {
         if (!cal.next) return; /* no set begun, or no room for it */
         if (begin) cal.crc = 0, cal.next->n = 0, cal.next->from = (uint32_t)a, cal.next->to = (uint32_t)b;
         cal.crc = crc32_add(cal.crc, line, strlen(line));
@@ -156,7 +163,13 @@ void cal_command(const char *line, void (*out)(const char *line))
         e->start = (uint32_t)a, e->end = b > a ? (uint32_t)b : (uint32_t)a;
         e->color = (color & 0xFFFFFF) | (allday ? ALLDAY : 0);
         cut(e->title, title, tl, CAL_TITLE);
+        e->rems = 0;
         cut(e->place, bar ? bar + 1 : "", bar ? strlen(bar + 1) : 0, CAL_PLACE);
+    }
+    if (rem && cal.next->n) {
+        ev_t *e = &cal.next->ev[cal.next->n - 1];
+        char *p = (char *)line + 4, *q;
+        for (long v; e->rems < CAL_REMS && (v = strtol(p, &q, 10), q != p); p = q) e->rem[e->rems++] = (int32_t)v;
     }
     if (end) {
         cal.next->sum = cal.crc;
@@ -169,7 +182,7 @@ void cal_command(const char *line, void (*out)(const char *line))
         if (cal.page) cal.pick = -1, cal.pg = cal.pg == P_EVENT ? P_DAY : cal.pg, paint();
     }
     if ((end || !strcmp(line, "sum")) && out) {
-        snprintf(t, sizeof t, "@A cal %08lx %d\n", (unsigned long)(cal.now ? cal.now->sum : 0), count());
+        snprintf(t, sizeof t, "@A cal %08lx %d r\n", (unsigned long)(cal.now ? cal.now->sum : 0), count());
         out(t);
     }
 }
@@ -186,6 +199,7 @@ void cal_restore(const void *data, size_t size)
     free(cal.now);
     cal.now = now;
     for (uint32_t i = 0; i < cal.now->n; i++) cal.now->ev[i].title[CAL_TITLE] = 0, cal.now->ev[i].place[CAL_PLACE] = 0;
+    for (uint32_t i = 0; i < cal.now->n; i++) if (cal.now->ev[i].rems > CAL_REMS) cal.now->ev[i].rems = 0;
 }
 
 const char *cal_report(void)
@@ -410,7 +424,7 @@ void cal_open(lv_obj_t *scr)
     lv_obj_set_size(cal.page, SCR, SCR);
     lv_obj_remove_flag(cal.page, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(cal.page, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    cal.day = today(), cal.pg = P_MONTH, cal.pick = -1;
+    cal.day = today(), cal.pg = P_MONTH, cal.pick = -1, cal.direct = false;
     show_month_of(cal.day);
     paint();
 }
@@ -424,7 +438,7 @@ bool cal_button(int id) /* top: today's day; bottom: back a page (from the month
         if (alarm_clock_known() && !(cal.pg == P_DAY && cal.day == today())) open_day_async((void *)(intptr_t)today());
         return true;
     }
-    if (cal.pg == P_MONTH) return false;
+    if (cal.pg == P_MONTH || (cal.pg == P_EVENT && cal.direct)) return false; /* out: to the menu, or to his face where it came from */
     cal.pg = cal.pg == P_EVENT ? P_DAY : P_MONTH, cal.pick = -1;
     paint();
     return true;
@@ -453,9 +467,15 @@ bool cal_gesture(int dir)
 
 /* ---------- the foot of Bib's face: the next event within the hour, or the one under way ---------- */
 
+static void remind(void);
+static void open_event(const uint32_t *k);
+
+static void foot_tap(lv_event_t *e) { (void)e; open_event(cal.seen); }
+
 static void foot_tick(lv_timer_t *t)
 {
     (void)t;
+    remind();
     char s[sizeof cal.foot_s] = "", when[32] = "", title[CAL_TITLE + 4] = "";
     uint32_t color = 0;
     if (alarm_clock_known() && count()) {
@@ -469,8 +489,8 @@ static void foot_tick(lv_timer_t *t)
         }
         const ev_t *e = soon ? soon : on;
         if (e) {
-            int letters = 0, k = 0; /* the title line fits the round edge: 20 letters */
-            while (e->title[k] && letters < 20) letters += ((unsigned char)e->title[k++] & 0xC0) != 0x80;
+            int letters = 0, k = 0; /* the title line fits the round edge: 18 letters */
+            while (e->title[k] && letters < 18) letters += ((unsigned char)e->title[k++] & 0xC0) != 0x80;
             while (((unsigned char)e->title[k] & 0xC0) == 0x80) k++;
             memcpy(title, e->title, (size_t)k);
             strcpy(title + k, e->title[k] ? "..." : "");
@@ -478,6 +498,7 @@ static void foot_tick(lv_timer_t *t)
             else snprintf(when, sizeof when, "%s", tr(TX_CAL_NOW));
             snprintf(s, sizeof s, "%s: %s", when, title);
             color = e->color & 0xFFFFFF;
+            cal.seen[0] = e->start, cal.seen[1] = e->end, cal.seen[2] = e->color;
         }
     }
     bool hidden = lv_obj_has_flag(cal.foot, LV_OBJ_FLAG_HIDDEN);
@@ -488,9 +509,66 @@ static void foot_tick(lv_timer_t *t)
     }
     if (strcmp(s, cal.foot_s)) strcpy(cal.foot_s, s), th_set_text(cal.text, th_label(title)), th_set_text(cal.when, th_label(when));
     lv_obj_set_style_bg_color(cal.dot, lv_color_hex(color), 0);
-    int y = *apps_timer_foot() ? -74 : -40; /* over a timer at work */
+    int y = *apps_timer_foot() ? -58 : -28; /* over a timer at work */
     if (lv_obj_get_y_aligned(cal.foot) != y) lv_obj_align(cal.foot, LV_ALIGN_BOTTOM_MID, 0, y);
     if (hidden) lv_obj_remove_flag(cal.foot, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* ---------- an event's reminders: a card over whatever is on screen, one after another ---------- */
+
+#define LATE_S 300 /* a reminder waiting longer than this (a call, an alarm, a jump of the clock) is let go */
+
+static void open_event(const uint32_t *k) /* an event's page, found by its start, end and colour */
+{
+    for (int i = 0; i < count(); i++) {
+        const ev_t *e = &cal.now->ev[i];
+        if (e->start != k[0] || e->end != k[1] || e->color != k[2]) continue;
+        bool was = cal.page != NULL;
+        if (!was) shell_open_from_face("cal");
+        if (!cal.page) return;
+        cal.direct = !was;
+        cal.day = e->start / DAY, cal.pg = P_DAY, cal.pick = -1;
+        show_month_of(cal.day);
+        int n = on_day(cal.day, idx, CAL_MAX);
+        for (int k = 0; k < n; k++)
+            if (idx[k] == i) cal.pg = P_EVENT, cal.pick = k;
+        paint();
+        return;
+    }
+}
+
+static void card_open(void) { open_event(cal.card); } /* the card tapped */
+
+static void remind(void)
+{
+    if (!alarm_clock_known()) { cal.rem_at = 0; return; }
+    int64_t now = shell_local_time();
+    if (!cal.rem_at || now - cal.rem_at > LATE_S || cal.rem_at - now > LATE_S) cal.rem_at = now, cal.rem_i = CAL_MAX;
+    if (now < cal.rem_at) return; /* the phone put the clock back a little: nothing twice */
+    int64_t at = 0;
+    int which = -1;
+    for (int i = 0; i < count(); i++)
+        for (uint32_t k = 0; k < cal.now->ev[i].rems; k++) {
+            int64_t r = cal.now->ev[i].start - (int64_t)cal.now->ev[i].rem[k] * 60;
+            if (r > now || r < cal.rem_at || (r == cal.rem_at && i <= cal.rem_i)) continue;
+            if (which < 0 || r < at) at = r, which = i;
+        }
+    if (which < 0) { cal.rem_at = now, cal.rem_i = CAL_MAX; return; }
+    if (phone_where() || !strncmp(alarm_report(), "ring", 4)) return; /* a call, another card, an alarm: after it */
+    cal.rem_at = at, cal.rem_i = which;
+    const ev_t *e = &cal.now->ev[which];
+    char s[64], day[40] = "";
+    int64_t d = e->start / DAY - today();
+    int y, m, dd, left = (int)(((int64_t)e->start - now + 59) / 60);
+    if (d == 0 || d == 1) snprintf(day, sizeof day, "%s", tr(d ? TX_TOMORROW : TX_TODAY));
+    else if (d > 1 && d < 7) snprintf(day, sizeof day, "%s", tr((tx_t)(TX_WDAY1 + weekday(e->start / DAY))));
+    else civil(e->start / DAY, &y, &m, &dd), snprintf(day, sizeof day, "%d %s", dd, tr((tx_t)(TX_MONTHG1 + m - 1)));
+    if (e->color & ALLDAY) snprintf(s, sizeof s, "%s", day);
+    else if (left <= 0) snprintf(s, sizeof s, "%s", tr(TX_CAL_NOW));
+    else if (left <= 60) snprintf(s, sizeof s, tr(TX_IN_MIN), left);
+    else snprintf(s, sizeof s, "%s, %d:%02d", day, (int)(e->start % DAY / 3600), (int)(e->start % 3600 / 60));
+    cal.card[0] = e->start, cal.card[1] = e->end, cal.card[2] = e->color;
+    phone_card(tr(TX_APP_CAL), e->title, s, card_open);
 }
 
 void cal_foot_create(lv_obj_t *scr)
@@ -500,9 +578,12 @@ void cal_foot_create(lv_obj_t *scr)
     lv_obj_set_size(cal.foot, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(cal.foot, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(cal.foot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(cal.foot, 2, 0);
-    lv_obj_align(cal.foot, LV_ALIGN_BOTTOM_MID, 0, -40);
-    lv_obj_remove_flag(cal.foot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_row(cal.foot, 0, 0);
+    lv_obj_align(cal.foot, LV_ALIGN_BOTTOM_MID, 0, -28);
+    lv_obj_remove_flag(cal.foot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(cal.foot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE); /* a tap: the event */
+    lv_obj_set_ext_click_area(cal.foot, 10);
+    lv_obj_add_event_cb(cal.foot, foot_tap, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_flag(cal.foot, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *row = lv_obj_create(cal.foot);
     lv_obj_remove_style_all(row);
@@ -511,6 +592,7 @@ void cal_foot_create(lv_obj_t *scr)
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
     cal.dot = lv_obj_create(row);
     lv_obj_remove_style_all(cal.dot);
     lv_obj_set_size(cal.dot, 10, 10);

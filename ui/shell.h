@@ -15,6 +15,7 @@ void shell_button_up(int id);                           /* a key let go (only th
 const char *shell_where(void);                          /* "bib", "menu" or the open app's id */
 bool shell_calm(void);                                  /* a plain page: the board may slow down between touches */
 bool shell_open(const char *id);                        /* jump straight into an app */
+bool shell_open_from_face(const char *id);              /* the same from something on Bib's face (the foot, a card): back goes to him, not the menu */
 void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
 void shell_language(int lang);                          /* LANG_*: the phone said which; the host keeps it */
 /* the menu as the owner arranged it: "<its rows>|<under Other>|<hidden>", app ids with commas; NULL: as it comes */

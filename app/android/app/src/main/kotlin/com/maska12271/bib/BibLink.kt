@@ -384,7 +384,7 @@ object BibLink {
             "list_done", "list_undone" -> p.getOrNull(2)?.toIntOrNull()?.let { BibList.ticked(ctx, it, p[1] == "list_done") }
             "list_ticks_end" -> BibList.send(ctx) // its ticks are in: now the list
             "alarm" -> send("alarm list") // switched or edited on Bib
-            "cal" -> if (p.size >= 4) BibCalendar.fromBib(ctx, p[2], p[3]) // what Bib holds of the calendar
+            "cal" -> if (p.size >= 4) BibCalendar.fromBib(ctx, p[2], p[3], p.getOrNull(4) == "r") // what Bib holds of the calendar
             "find_phone" -> { BibRing.start(ctx); send("findack") }
             "find_stop" -> BibRing.stop(ctx, false)
             "found" -> main.post { findOver.run() } // switched off on Bib

@@ -40,6 +40,7 @@ static struct {
     lv_obj_t *banner, *call_o, *pair_o, *call_arc;
     lv_timer_t *banner_t, *call_t;
     uint32_t banner_uid, open_uid;
+    void (*banner_cb)(void); /* the banner is Bib's own card: what opens it */
     int call_phase;
     const char *app; /* the phone app on screen, NULL if none */
     int host;        /* HOST_*: a computer, for the remote */
@@ -190,8 +191,10 @@ static void banner_hide(void)
 
 static void banner_open(void)
 {
-    ph.open_uid = ph.banner_uid;
+    void (*cb)(void) = ph.banner_cb;
+    if (!cb) ph.open_uid = ph.banner_uid;
     banner_hide();
+    if (cb) { cb(); return; }
     shell_open("notify");
 }
 
@@ -261,23 +264,30 @@ static bool sensitive(const char *app, const char *title, const char *text)
 static const char *glance_title(const note_t *n) { return privacy == PHONE_PRIV_OPEN && !n->secret ? n->title : tr(TX_NEW_NOTE); }
 static const char *glance_text(const note_t *n) { return privacy == PHONE_PRIV_OPEN && !n->secret ? n->text : ""; }
 
-static void banner_show(const note_t *n)
+static void banner_put(const char *app, const char *title, const char *text, int lines, uint32_t ms)
 {
     banner_hide();
-    ph.banner_uid = n->uid;
     lv_obj_t *b = ph.banner = th_box(lv_layer_top(), 93, 52, 280, 100, 16, th->panel);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, banner_tap, LV_EVENT_CLICKED, NULL);
     th_box(b, 12, 12, 9, 9, LV_RADIUS_CIRCLE, th->accent); /* unread */
     char t[64];
-    snprintf(t, sizeof t, tr(TX_NOTE_NOW), n->app);
+    snprintf(t, sizeof t, ph.banner_cb ? "%s" : tr(TX_NOTE_NOW), app);
     /* one line each, cut with "…": without a height a long one wraps onto the line below (a long app name did) */
     lv_obj_t *l = th_text_at(b, th->tiny_bold, th->dim, t, 29, 6);
     lv_obj_set_size(l, 240, lv_font_get_line_height(th->tiny_bold)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     const lv_font_t *tf = th->small;
-    l = th_text_at(b, tf, th->text, glance_title(n), 12, 30);
-    lv_obj_set_size(l, 254, lv_font_get_line_height(tf)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    l = th_text_at(b, th->tiny, th->dim, glance_text(n), 12, 60);
+    l = th_text_at(b, tf, th->text, title, 12, 30);
+    int line = lv_font_get_line_height(tf), gap = lv_obj_get_style_text_line_space(l, 0), more = 0; /* more: of the lines after the first */
+    lv_obj_set_width(l, 254);
+    if (lines > 1) {
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_update_layout(b);
+        more = lv_obj_get_height(l) - line;
+        if (more > (lines - 1) * (line + gap)) more = (lines - 1) * (line + gap);
+    }
+    lv_obj_set_height(l, line + more), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    l = th_text_at(b, th->tiny, th->dim, text, 12, 60 + more);
     lv_obj_set_width(l, 254), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_height(l, lv_font_get_line_height(th->tiny));
     /* drops in like a scan, top down */
@@ -285,13 +295,19 @@ static void banner_show(const note_t *n)
     lv_anim_init(&a);
     lv_anim_set_var(&a, b);
     lv_anim_set_exec_cb(&a, height_exec);
-    lv_anim_set_values(&a, 0, 100);
+    lv_anim_set_values(&a, 0, 100 + more);
     lv_anim_set_duration(&a, 180);
     lv_anim_start(&a);
-    ph.banner_t = lv_timer_create(banner_timeout, 6000, NULL);
+    ph.banner_t = lv_timer_create(banner_timeout, ms, NULL);
     lv_timer_set_repeat_count(ph.banner_t, 1);
     bib_glance(SCR / 2, 330, 6); /* Bib lowers his eyes and makes room */
     voice_say(VOICE_HM);
+}
+
+static void banner_show(const note_t *n)
+{
+    ph.banner_uid = n->uid, ph.banner_cb = NULL;
+    banner_put(n->app, glance_title(n), glance_text(n), 1, 6000);
 }
 
 /* ================= incoming call ================= */
@@ -669,13 +685,21 @@ void phone_note(uint32_t uid, const char *app, const char *title, const char *te
     else if (!quiet && !hush && !ph.call_o && !ph.pair_o) banner_show(n);
 }
 
+void phone_card(const char *app, const char *title, const char *text, void (*open)(void))
+{
+    if (privacy == PHONE_PRIV_OFF || hush) return;
+    bib_note();
+    ph.banner_uid = 0, ph.banner_cb = open;
+    banner_put(app, title, text, 3, 10000);
+}
+
 void phone_note_gone(uint32_t uid)
 {
     int i = note_find(uid);
     if (i < 0) return;
     memmove(&ph.notes[i], &ph.notes[i + 1], sizeof ph.notes[0] * (size_t)(ph.n - i - 1));
     ph.n--;
-    if (ph.banner && ph.banner_uid == uid) banner_hide();
+    if (ph.banner && !ph.banner_cb && ph.banner_uid == uid) banner_hide();
     if (nt.scr) {
         if (nt.detail && nt.detail_uid == uid) nt.detail = false;
         if (nt.focus >= ph.n) nt.focus = ph.n ? ph.n - 1 : 0;

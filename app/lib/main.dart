@@ -1771,9 +1771,9 @@ class _CalendarPageState extends State<_CalendarPage> {
             final dim = TextStyle(color: P.sub, height: 1.4);
             return ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 32), children: [
               Text(
-                  tr('Bib gets your events for last month, this month and next: a month on his screen, a day’s list, and the next event within the hour at the foot of his face. It works without the internet; Android only.',
-                      'Bib saab sinu eelmise, selle ja järgmise kuu sündmused: kuu tema ekraanil, päeva nimekiri ja tunni jooksul algav sündmus tema näo all. Töötab ka ilma internetita; ainult Android.',
-                      'Биб получает события прошлого, этого и следующего месяца: месяц на экране, список на день и ближайшее событие в течение часа под его лицом. Работает без интернета; только Android.'),
+                  tr('Bib gets your events for last month, this month and next: a month on his screen, a day’s list, and the next event within the hour at the foot of his face. An event’s reminders show as a card on Bib. It works without the internet; Android only.',
+                      'Bib saab sinu eelmise, selle ja järgmise kuu sündmused: kuu tema ekraanil, päeva nimekiri ja tunni jooksul algav sündmus tema näo all. Sündmuse meeldetuletused ilmuvad Bibil kaardina. Töötab ka ilma internetita; ainult Android.',
+                      'Биб получает события прошлого, этого и следующего месяца: месяц на экране, список на день и ближайшее событие в течение часа под его лицом. Напоминания о событиях появляются на Бибе карточкой. Работает без интернета; только Android.'),
                   style: dim),
               const SizedBox(height: 16),
               if (!ok)

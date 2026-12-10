@@ -386,6 +386,14 @@ static void cal_sim(int k)
         for (int i = 0; i <= CAL_MAX; i++) cal_line("add %lld %lld 0 039be5 Event %d|", oct1 + i * 3 * h, oct1 + i * 3 * h + h, i);
     else if (k == 3)
         cal_line("add %lld %lld 0 0b8043 Meeting|", t - h / 2, t + 3 * h / 4);
+    else if (k == 4) { /* reminders two seconds in: two at once, then (after them) none for the past one */
+        cal_line("add %lld %lld 0 0b8043 Врач хирург (ноготь, консультация)|Ravi 18", t + 602, t + 602 + h);
+        cal_line("rem 1440 10");
+        cal_line("add %lld %lld 0 039be5 Gym|", t + d + 2 * h + 2, t + d + 3 * h);
+        cal_line("rem 1560");
+        cal_line("add %lld %lld 1 8e24aa Mum's birthday|", t + 12 * h, t + 36 * h);
+        cal_line("rem -540");
+    }
     cal_line("end");
 }
 static void sim_restart(void) { sim_restarts++; }

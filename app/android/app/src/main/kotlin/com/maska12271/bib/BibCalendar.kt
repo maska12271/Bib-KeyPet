@@ -17,7 +17,7 @@ import java.util.zip.CRC32
 /**
  * «Календарь»: the phone's events for the month before, this one and the next, read from Android's calendar (READ_CALENDAR; every
  * account the phone syncs, Google's included), sent to Bib whole (ui/cal.h): "cal begin <from> <to>", "cal add <start>
- * <end> <allday> <rrggbb> <title>|<place>" per event, "cal end", all times local seconds. The owner switches calendars
+ * <end> <allday> <rrggbb> <title>|<place>" per event, then "cal rem <minutes>..." for its reminders, "cal end", all times local seconds. The owner switches calendars
  * off in the app (prefs `calOff`). Bib answers "@A cal <crc32> <n>" for what he holds ("cal sum" asks), so the set goes
  * only when it differs: on connect, when the phone's calendar changes, and every 15 minutes while linked (the window
  * moves on with the months; Bib's status lines wake this, a timer would stand still while the phone sleeps).
@@ -31,6 +31,8 @@ object BibCalendar {
     @Volatile private var builtAt = -EVERY_MS
     @Volatile private var sent: String? = null // what was last sent, and when: never the same twice in a row unasked
     @Volatile private var sentAt = 0L
+    @Volatile private var reminds = false // Bib shows reminders himself (his answer says "r"; an older one does not)
+    @Volatile private var due: List<Pair<Long, String>> = emptyList() // when (phone's ms) and the name of each he shows
     private var observer: ContentObserver? = null
 
     fun granted(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
@@ -74,6 +76,40 @@ object BibCalendar {
         return if (one.toByteArray(Charsets.UTF_8).size <= max) BibList.cut(one, max) else BibList.cut(one, max - 3) + "..."
     }
 
+    /** A local midnight (as local() counts) back as the phone's ms. */
+    private fun unlocal(s: Long): Long = Calendar.getInstance().run {
+        val u = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = s * 1000 }
+        clear()
+        set(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
+        timeInMillis
+    }
+
+    /** Each event's reminders, minutes before it starts: the ones the phone itself shows (not emails). */
+    private fun reminders(ctx: Context): Map<Long, List<Int>> {
+        if (!reminds) return emptyMap()
+        val out = mutableMapOf<Long, MutableSet<Int>>()
+        ctx.contentResolver.query(
+            CalendarContract.Reminders.CONTENT_URI,
+            arrayOf(CalendarContract.Reminders.EVENT_ID, CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD),
+            null, null, null,
+        )?.use { q ->
+            while (q.moveToNext()) {
+                val how = q.getInt(2)
+                if (how != CalendarContract.Reminders.METHOD_ALERT && how != CalendarContract.Reminders.METHOD_DEFAULT) continue
+                val min = q.getInt(1).let { if (it == CalendarContract.Reminders.MINUTES_DEFAULT) 10 else it }
+                out.getOrPut(q.getLong(0)) { mutableSetOf() }.add(min)
+            }
+        }
+        return out.mapValues { it.value.sorted().take(5) } // ui/cal.h CAL_REMS
+    }
+
+    /** A calendar app's notification of a reminder Bib shows himself now: it is not sent as well. */
+    fun shown(pkg: String, title: String): Boolean {
+        if (!reminds || "calendar" !in pkg) return false
+        val now = System.currentTimeMillis()
+        return due.any { (at, name) -> name.isNotEmpty() && name == title.trim() && now - at in -120_000L..300_000L }
+    }
+
     /** The lines of the set, without "cal ". */
     private fun lines(ctx: Context): List<String> {
         val c = Calendar.getInstance()
@@ -86,7 +122,9 @@ object BibCalendar {
         var from = local(fromMs)
         var to = local(toMs)
         val off = off(ctx)
-        data class Ev(val start: Long, val end: Long, val allDay: Boolean, val color: Int, val title: String, val place: String)
+        data class Ev(val start: Long, val end: Long, val allDay: Boolean, val color: Int, val title: String, val place: String,
+            val rems: List<Int>, val startMs: Long, val name: String)
+        val rems = reminders(ctx)
         val evs = mutableListOf<Ev>()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().appendPath(fromMs.toString()).appendPath(toMs.toString()).build()
         try {
@@ -94,7 +132,7 @@ object BibCalendar {
                 uri,
                 arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
                     CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.TITLE, CalendarContract.Instances.EVENT_LOCATION,
-                    CalendarContract.Instances.CALENDAR_ID, CalendarContract.Instances.SELF_ATTENDEE_STATUS),
+                    CalendarContract.Instances.CALENDAR_ID, CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.EVENT_ID),
                 "${CalendarContract.Instances.VISIBLE} = 1", null, "${CalendarContract.Instances.BEGIN} ASC",
             )?.use { q ->
                 while (q.moveToNext()) {
@@ -105,7 +143,8 @@ object BibCalendar {
                     val start = if (allDay) q.getLong(0) / 1000 else local(q.getLong(0))
                     val end = if (allDay) q.getLong(1) / 1000 else local(q.getLong(1))
                     val title = clean(q.getString(4), 128).ifEmpty { tr("(no title)", "(pealkirjata)", "(без названия)") }
-                    evs.add(Ev(start, end, allDay, q.getInt(3) and 0xFFFFFF, title, clean(q.getString(5), 96)))
+                    evs.add(Ev(start, end, allDay, q.getInt(3) and 0xFFFFFF, title, clean(q.getString(5), 96),
+                        rems[q.getLong(8)].orEmpty(), if (allDay) unlocal(start) else q.getLong(0), q.getString(4)?.trim().orEmpty()))
                 }
             }
         } catch (_: SecurityException) {
@@ -125,15 +164,17 @@ object BibCalendar {
             to = maxOf(from + 86400, over - Math.floorMod(over, 86400L))
             kept = kept.filter { it.start < to }.take(MAX)
         }
-        return listOf("begin $from $to") + kept.map {
-            "add ${it.start} ${it.end} ${if (it.allDay) 1 else 0} ${String.format(Locale.ROOT, "%06x", it.color)} ${it.title}|${it.place}"
+        due = kept.flatMap { e -> e.rems.map { (e.startMs - it * 60000L) to e.name } }
+        return listOf("begin $from $to") + kept.flatMap {
+            listOf("add ${it.start} ${it.end} ${if (it.allDay) 1 else 0} ${String.format(Locale.ROOT, "%06x", it.color)} ${it.title}|${it.place}") +
+                (if (it.rems.isEmpty()) emptyList() else listOf("rem " + it.rems.joinToString(" ")))
         } + "end"
     }
 
     private fun sumOf(lines: List<String>): String {
         val crc = CRC32()
         lines.forEach { crc.update((it + "\n").toByteArray(Charsets.UTF_8)) }
-        return String.format(Locale.ROOT, "%08x %d", crc.value, lines.size - 2)
+        return String.format(Locale.ROOT, "%08x %d", crc.value, lines.count { it.startsWith("add ") })
     }
 
     /** Builds the set and sends it if Bib holds another one. */
@@ -159,8 +200,9 @@ object BibCalendar {
         if (granted(ctx)) BibLink.send("cal sum")
     }
 
-    /** "@A cal <crc> <n>": what Bib holds now. */
-    fun fromBib(ctx: Context, crc: String, n: String) {
+    /** "@A cal <crc> <n> [r]": what Bib holds now; r: he shows reminders. */
+    fun fromBib(ctx: Context, crc: String, n: String, reminds: Boolean) {
+        this.reminds = reminds
         bibSum = "$crc $n"
         sync(ctx)
     }

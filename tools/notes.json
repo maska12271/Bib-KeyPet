@@ -1,5 +1,19 @@
 {
  "firmware": {
+  "1.35.0": {
+   "ru": [
+    "Напоминания календаря: в назначенное в телефоне время появляется карточка события (за день, за час и т. д.), нажатие открывает событие. Нужно приложение 1.28.0",
+    "Строка события и таймер под лицом Биба стали ниже и компактнее; нажатие на них открывает событие или таймер, «назад» возвращает к Бибу"
+   ],
+   "en": [
+    "Calendar reminders: a card appears at each reminder time set on the phone (a day, an hour before…); a tap opens the event. Needs app 1.28.0",
+    "The event line and the timer under Bib's face are lower and more compact; tap them to open the event or the timer, and back returns to Bib"
+   ],
+   "et": [
+    "Kalendri meeldetuletused: telefonis seatud ajal ilmub sündmuse kaart (päev, tund enne…); puudutus avab sündmuse. Vajab rakendust 1.28.0",
+    "Sündmuse rida ja taimer Bibi näo all on madalamal ja kompaktsemad; puudutus avab sündmuse või taimeri, „tagasi“ viib Bibi juurde"
+   ]
+  },
   "1.34.0": {
    "ru": [
     "Новое приложение «Календарь»: события телефона за прошлый, этот и следующий месяц. Нужно приложение 1.27.0",
@@ -305,6 +319,17 @@
   ]
  },
  "app": {
+  "1.28.0": {
+   "ru": [
+    "Напоминания календаря: приложение отправляет Бибу время напоминаний событий и не дублирует уведомление календаря телефона. Нужна прошивка 1.35.0"
+   ],
+   "en": [
+    "Calendar reminders: the app sends Bib each event's reminder times and no longer forwards the phone calendar's own notification for them. Needs firmware 1.35.0"
+   ],
+   "et": [
+    "Kalendri meeldetuletused: rakendus saadab Bibile sündmuste meeldetuletuste ajad ega edasta telefoni kalendri enda teavitust. Vajab püsivara 1.35.0"
+   ]
+  },
   "1.27.0": {
    "ru": [
     "Новая страница «Календарь» в настройках: доступ к календарю телефона и выбор календарей, которые видит Биб. Нужна прошивка 1.34.0",
