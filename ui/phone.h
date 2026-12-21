@@ -27,6 +27,9 @@ enum {
     PHONE_SEEK,         /* music: play from second uid (the Android app; the iPhone cannot be told a place) */
     PHONE_SHUFFLE,      /* music: the iPhone's next shuffle / repeat mode (AMS); Android does not tell us its modes */
     PHONE_REPEAT,
+    PHONE_CALL_END,     /* a call answered on Bib (the Android app): hang up */
+    PHONE_CALL_PHONE,   /* from the phone's loudspeaker to its earpiece: it goes on there */
+    PHONE_CALL_MUTE,    /* ringing: silence it, on the phone too (the host also sends the volume-down key) */
     PHONE_CMD_COUNT
 };
 
@@ -37,6 +40,8 @@ void phone_note_gone(uint32_t uid);
 void phone_card(const char *app, const char *title, const char *text, void (*open)(void)); /* Bib's own: a notification's banner (the
     title on up to three lines), kept nowhere; not at night nor while notifications are off. open: tapped, or the top button */
 void phone_call(uint32_t uid, const char *name, const char *kind);             /* name NULL: the call is over */
+void phone_call_talk(uint32_t uid, const char *name, int secs); /* the Android app: a call answered on Bib goes on, this long already */
+void phone_call_gone(void); /* it went on without Bib (answered on the phone), or is over: no missed call */
 void phone_track(const char *title, const char *artist, int dur_s, float pos_s, bool playing); /* title NULL: nothing */
 void phone_volume(float v);                                                     /* 0..1 */
 void phone_queue(int shuffle, int repeat); /* the iPhone's shuffle and repeat: 0 off, 1 one, 2 all (-1: not told) */
@@ -53,7 +58,7 @@ const char *phone_command_name(int cmd);
 
 /* ---------- for the shell and the app list ---------- */
 bool phone_button(int id);      /* the pairing, call and banner overlays take the side buttons first */
-const char *phone_where(void);  /* "pair", "call" or "banner" while one is up, else NULL */
+const char *phone_where(void);  /* "pair", "call", "talk" or "banner" while one is up, else NULL */
 void phone_notify_open(lv_obj_t *scr);
 void phone_notify_close(void);
 bool phone_notify_button(int id);

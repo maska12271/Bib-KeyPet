@@ -392,6 +392,7 @@ const FEATS = [ /* [number, name, what it does], each in en|et|ru */
   [4, 'Charging|Laadimine|Зарядка', 'happy on the charger (but not fed: feeding is your job)|laadijal on ta rõõmus (aga kõht täis ei saa: söötma pead ise)|на зарядке радуется (но не наедается: кормить нужно самому)'],
   [6, 'Loud sounds|Valjud helid|Громкие звуки', 'a bang nearby frightens it|lähedane pauk ehmatab teda|хлопок рядом его пугает'],
   [7, 'Friend nearby|Sõber lähedal|Друг рядом', 'notices the other Bib and gets its feelings (Bluetooth)|märkab teist Bibi ja saab temalt tundeid (Bluetooth)|замечает второго Биба и получает от него чувства (Bluetooth)'],
+  [8, 'Pocket lock by itself|Taskulukk ise|Блокировка в кармане', 'carried with the screen off it locks; a button, then hold the circle to open|kaasas kandes, ekraan kustunud, läheb ise lukku; avamiseks nupp ja hoia ringi|с погасшим экраном на ходу блокируется сам; открыть: кнопка, затем удержать круг'],
 ];
 /* the cable only on a computer: a phone (Bluefy on the iPhone, Chrome on Android) gets Bluetooth only */
 const desktop = 'serial' in navigator && !(navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
@@ -562,7 +563,7 @@ function fill() {
   $('bright').value = cfg.bright; $('brightOut').textContent = cfg.bright + '%';
   $('eco').checked = !!cfg.eco;
   $('privacy').value = cfg.privacy;
-  for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
+  for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f], $('f' + f).closest('.toggle').style.display = cfg.feat[f] === undefined ? 'none' : ''; /* an older Bib has not got it */
   $('ver').textContent = cfg.ver || '—';
   friendShow();
   farStart();

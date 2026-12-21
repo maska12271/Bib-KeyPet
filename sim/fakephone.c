@@ -53,7 +53,11 @@ static void on_command(int cmd, uint32_t uid)
     switch (cmd) {
     case PHONE_NOTE_DISMISS: phone_note_gone(uid); break;
     case PHONE_CALL_ANSWER:
+        if (fp.app) { phone_call_talk(uid, "Мама", 0); break; } /* the app: it goes on, on the loudspeaker */ /* fall through */
     case PHONE_CALL_DECLINE: phone_call(0, NULL, NULL); break;
+    case PHONE_CALL_END:
+    case PHONE_CALL_PHONE: phone_call_gone(); break;
+    case PHONE_CALL_MUTE: break; /* the phone stops ringing; the call still waits */
     case PHONE_PLAY_PAUSE: fp.pos = pos_now(), fp.at = lv_tick_get(), fp.playing = !fp.playing, send_track(); break;
     case PHONE_NEXT:
     case PHONE_PREV: fp.track = (fp.track + (cmd == PHONE_NEXT ? 1 : n - 1)) % n, fp.pos = 0, fp.at = lv_tick_get(), send_track(); break;
@@ -146,7 +150,10 @@ void fake_phone(char kind, int arg)
         int k = fp.note++ % (int)(sizeof notes / sizeof notes[0]);
         phone_note(++fp.uid, notes[k].app, notes[k].title, notes[k].text, notes[k].h, notes[k].m, false);
     } else if (kind == 'C') {
-        if (arg) phone_call(++fp.uid, "Мама", "мобильный");
+        if (arg == 1) phone_call(++fp.uid, "Мама", "мобильный");
+        else if (arg == 2) phone_call_gone(); /* answered on the phone */
+        else if (arg == 3) phone_call(++fp.uid, "Александра Константинопольская", "+372 5555 5555");
+        else if (arg == 4) phone_call_talk(++fp.uid, "Александра Константинопольская", 3754);
         else phone_call(0, NULL, NULL);
     } else if (kind == 'M') {
         fp.music = arg != 0;

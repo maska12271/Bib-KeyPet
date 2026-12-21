@@ -152,6 +152,7 @@ static void status(bool usb, bool ble) /* the whole of it, to whoever wants it *
 static void report(void) /* once a second: who is listening, and what they need */
 {
     bool usb = usb_serial_jtag_is_connected(), ble = ble_debug_on();
+    ble_app_tick();
     if (!ble) ble_full = false, ble_bat = -2;
     static int privacy_told = -1; /* changed on Bib: the app keeps notifications back while they are off */
     if (!ble) privacy_told = -1;
@@ -644,6 +645,21 @@ static bool app_line(char *line)
     if (sscanf(line, "note %u %d:%d %d %n", &uid, &hh, &mm, &quiet, &at) == 4 && at) { /* note <uid> <hh:mm> <quiet> app|title|text */
         char *s = line + at, *app = next_field(&s), *title = next_field(&s), *text = s;
         ui_lock(), phone_note(uid, app, title, text, hh, mm, quiet != 0), ui_unlock();
+        return true;
+    }
+    /* a phone call: "call ring <uid> name|number", "call talk <uid> <s> name" (answered on Bib), "call over <missed 0|1>" */
+    int talk_s, call_at = 0;
+    if (sscanf(line, "call ring %u %n", &uid, &call_at) == 1 && call_at) {
+        char *s = line + call_at, *name = next_field(&s);
+        ui_lock(), phone_call(uid, name, s), ui_unlock();
+        return true;
+    }
+    if (sscanf(line, "call talk %u %d %n", &uid, &talk_s, &call_at) == 2 && call_at) {
+        ui_lock(), phone_call_talk(uid, line + call_at, talk_s), ui_unlock();
+        return true;
+    }
+    if (!strncmp(line, "call over ", 10)) {
+        ui_lock(), line[10] == '1' ? phone_call(0, NULL, NULL) : phone_call_gone(), ui_unlock();
         return true;
     }
     if (sscanf(line, "notegone %u", &uid) == 1) {

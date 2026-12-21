@@ -12,6 +12,11 @@
     <!-- «Спросить»: Android's speech recognizer asks for it; the sound itself comes from Bib's microphone -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <!-- phone calls on Bib (BibCalls): Android lets a wearable's companion app see and control them, once the owner has
+         agreed to it in Android's own window -->
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_WATCH"/>
+    <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS"/>
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
     <!-- the link kept with the app closed, and again after a restart -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
@@ -52,6 +57,11 @@
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
+        <service android:name=".BibCalls" android:exported="true" android:permission="android.permission.BIND_INCALL_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.InCallService"/>
             </intent-filter>
         </service>
         <receiver android:name=".InstallReceiver" android:exported="false"/>

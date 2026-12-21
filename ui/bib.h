@@ -54,6 +54,7 @@ bool bib_pet_restore(const void *data, size_t size);
 /* Things he reacts to, each can be switched off (the debug page, filming) */
 enum { BIB_F_SHAKE, BIB_F_BLOW, BIB_F_FACEDOWN, BIB_F_VOICE, BIB_F_BATTERY, BIB_F_TIME, BIB_F_NOISE,
        BIB_F_FRIEND, /* the other Bib (friend.h): noticing it, feelings */
+       BIB_F_POCKET, /* the pocket lock by itself, when he is carried with the screen dark */
        BIB_F_COUNT };
 void bib_feature(int f, bool on);
 bool bib_feature_on(int f);
@@ -65,6 +66,7 @@ void bib_power(int seconds);             /* fall asleep (screen off, no drawing)
 int bib_power_after(void);
 void bib_hold_awake(bool on);              /* an app that is there to be looked at keeps him awake */
 void bib_covered(bool on);                 /* something lies over all of him (an update): his face is not drawn */
+bool bib_carried(void); /* dark and on the move for a while: in a pocket or a bag */
 void bib_lock(bool on); /* the pocket lock: touches and motion no longer keep the screen on */
 void bib_motion_counts(bool on); /* moving the device counts as using it (a tilt game is open) */
 int bib_display_level(void);               /* the panel: 0 off, 25 dimmed (about to sleep), 100 */

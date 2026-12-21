@@ -44,7 +44,8 @@ tools/bibdebug.sh                 # debug page http://localhost:8765 (USB, or th
   `sim/check.py` is a list of such runs with asserts.
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
-- Generators: `tools/fonts.sh` (the UI's fonts from assets/fonts), `tools/publish.py` (the public firmware for the panel:
+- Generators: `tools/fonts.sh` (the UI's fonts from assets/fonts), `tools/callicons.py` (`ui/call_icons.c`, the call screen's
+  icons drawn from LVGL's FontAwesome 5), `tools/publish.py` (the public firmware for the panel:
   `docs/firmware/firmware.js` and `docs/latest.json`, from `firmware/build`; see Releases below).
 
 ## The panel (what end users get)
@@ -119,7 +120,8 @@ new menu app needs its name in the app's `_menuNames` and the panel's `MENU` too
 
 **Pocket lock** (`shell_lock`, a panel button): a see-through layer on `lv_layer_sys` takes every touch; buttons only
 raise it; a press that starts on its circle and holds 1.5 s opens. `bib_lock`: no wake or keep-alive from motion or
-resting touches, the screen sleeps after 6 s. Not kept across a restart.
+resting touches, the screen sleeps after 6 s. Not kept across a restart. It also comes by itself (`BIB_F_POCKET`, feature 8,
+kept in NVS `feat2`): dark and on the move for 20 s (`bib_carried`).
 
 **Languages** (English by default, Estonian, Russian): never write a user's text straight into a page. On Bib it is a row
 of `ui/words.h`, `X(TX_…, "en", "et", "ru")`, read by `tr(TX_…)` (some rows are consecutive and indexed: days, feelings,
@@ -265,6 +267,13 @@ bibsim `!<hhmm>,<how>[,<level>,<limit>,<days>,<name>]` (`!+…` adds one; Window
 (`alarm=edit`: the editor is open).
 The next one shows at the settings panel's foot instead of the version (`alarm_next()`, a tap opens them; bibsim `pfoot=`);
 a timer at work shows at the foot of Bib's face, a ring and the time left (apps.c `tf`, bibsim `tfoot=`).
+
+**Calls on Android** (`BibCalls.kt`, app Settings → Phone calls, prefs `calls`, off at first): an `InCallService` that Android 12+
+binds for a wearable's companion app, so switching it on asks for a companion association with the watch profile. Apps cannot
+touch a call's sound: answered on Bib it goes to the phone's loudspeaker (headphones keep it), «to phone» puts it on the
+earpiece. Lines `call ring <uid> name|number`, `call talk <uid> <s> name`, `call over <missed 0|1>`; back `@A call_answer|
+call_decline|call_end|call_phone|call_mute <uid>`. Ringing, Bib shows round buttons without words, big ones, green (answer) at the left, its handset shaking, a smaller cross below (silence: Bib's HID volume-down, which
+Android takes as «silence the ringer» if it listens to Bib's keys, else the app puts the phone on vibrate till the ringing ends), red (decline) at the right; icons from `tools/callicons.py`. Only phone calls, and only those answered on Bib keep his screen (`screen=talk`; bibsim `L3 C1`).
 
 **Calendar** («Календарь», app id `cal`: `ui/cal.c`, `BibCalendar.kt`): the phone's events for last month, this one and the next
 (`CalendarContract.Instances`, READ_CALENDAR; declined ones left out; calendars switched off in the app, prefs `calOff`),

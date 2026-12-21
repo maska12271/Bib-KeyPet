@@ -5,8 +5,12 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.companion.AssociationRequest
+import android.companion.BluetoothDeviceFilter
+import android.companion.CompanionDeviceManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.app.Activity
 import android.net.Uri
@@ -28,6 +32,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val PICK = 42 // the firmware file picker
     private val PICK_PHOTOS = 43 // the gallery's pictures
+    private val ASK_CALLS = 44 // Android's window about Bib as a companion device
+    private var callsFailed = false
     private var events: EventChannel.EventSink? = null
     private val main = Handler(Looper.getMainLooper())
     private val watch: () -> Unit = { emit(status()) }
@@ -71,6 +77,12 @@ class MainActivity : FlutterActivity() {
                 "calendarPermission" -> {
                     if (!granted(Manifest.permission.READ_CALENDAR)) requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 3)
                     result.success(null)
+                }
+                "calls" -> {
+                    callsFailed = false
+                    val on = call.argument<Boolean>("on") ?: false
+                    if (on && !BibCalls.allowed(this)) askCalls() else BibCalls.setOn(this, on)
+                    result.success(status())
                 }
                 "calendars" -> Thread { BibCalendar.calendars(this).let { main.post { result.success(it) } } }.start()
                 "calendarSet" -> {
@@ -190,6 +202,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ASK_CALLS) {
+            if (resultCode == Activity.RESULT_OK) BibCalls.setOn(this, true)
+            emit(status())
+            return
+        }
         if (requestCode == PICK_PHOTOS && resultCode == Activity.RESULT_OK && data != null) {
             val clip = data.clipData
             val picked = if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(data.data)
@@ -260,6 +277,9 @@ class MainActivity : FlutterActivity() {
         "access" to notificationAccess(),
         "battery" to batteryFree(),
         "mic" to granted(Manifest.permission.RECORD_AUDIO),
+        "callsCan" to BibCalls.possible(this),
+        "calls" to BibCalls.on(this),
+        "callsFailed" to callsFailed,
         "calendar" to granted(Manifest.permission.READ_CALENDAR),
         "askBuilt" to BibAsk.built(),
         "askReady" to BibAsk.hasKey(this),
@@ -294,6 +314,30 @@ class MainActivity : FlutterActivity() {
 
     private fun askMic() { // «Спросить»: Android's recognizer wants it, though the sound comes from Bib
         if (!granted(Manifest.permission.RECORD_AUDIO)) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+    }
+
+    /** Calls on Bib: Android asks the owner whether this app may be the companion of Bib, as of a watch (BibCalls). */
+    private fun askCalls() {
+        val address = BibLink.address(this)
+        if (Build.VERSION.SDK_INT < 31 || address == null) return
+        val ask = AssociationRequest.Builder() // paired already, so Android finds him at once, without looking round
+            .addDeviceFilter(BluetoothDeviceFilter.Builder().setAddress(address).build())
+            .setSingleDevice(true)
+            .setDeviceProfile(AssociationRequest.DEVICE_PROFILE_WATCH)
+            .build()
+        val failed = { callsFailed = true; emit(status()) }
+        try {
+            getSystemService(CompanionDeviceManager::class.java).associate(ask, object : CompanionDeviceManager.Callback() {
+                @Deprecated("before Android 13; newer ones call it too")
+                override fun onDeviceFound(window: IntentSender) {
+                    try { startIntentSenderForResult(window, ASK_CALLS, null, 0, 0, 0) } catch (_: IntentSender.SendIntentException) { failed() }
+                }
+
+                override fun onFailure(error: CharSequence?) { failed() }
+            }, main)
+        } catch (_: Exception) { // this phone has no such window
+            failed()
+        }
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {

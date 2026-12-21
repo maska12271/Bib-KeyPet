@@ -1078,6 +1078,46 @@ class _HomePageState extends State<HomePage> {
 
   void _openFriend() => _open(tr('Friend', 'Sõber', 'Друг'), (_) => [const _Big('friend', Color(0xFFB27FE8)), ..._farRows(_state())]);
 
+  /// Phone calls on Bib (BibCalls.kt): off until switched on here; the first time Android asks in its own window.
+  void _openCalls() => _open(tr('Phone calls', 'Telefonikõned', 'Звонки'), (ctx) {
+        final can = st['callsCan'] == true, dim = TextStyle(color: P.sub, height: 1.4);
+        return [
+          const _Big('phone', Color(0xFF3FBF7F)),
+          Text(
+              tr('Bib shows who is calling, and you answer or decline on him. A call answered on Bib plays on the phone’s loudspeaker; “To phone” on Bib moves it to the phone, so you can hold it to your ear.',
+                  'Bib näitab, kes helistab, ja temal saab vastata või keelduda. Bibil vastatud kõne kostab telefoni valjuhääldist; „Telefoni“ Bibil viib selle telefoni, et saaksid selle kõrva juurde tõsta.',
+                  'Биб показывает, кто звонит, и на нём можно ответить или отклонить. Звонок, принятый на Бибе, идёт по громкой связи телефона; «На телефон» на Бибе переводит его в трубку — подноси телефон к уху.'),
+              style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
+          const SizedBox(height: 16),
+          _Section(title: tr('Calls', 'Kõned', 'Звонки'), children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: st['calls'] == true,
+              onChanged: !can || st['address'] == null
+                  ? null
+                  : (v) async {
+                      final s = await _call('calls', {'on': v});
+                      if (s is Map) setState(() => st = Map<String, dynamic>.from(s));
+                    },
+              title: Text(tr('Calls on Bib', 'Kõned Bibil', 'Звонки на Бибе'), style: TextStyle(color: P.text)),
+              subtitle: !can ? Text(tr('Needs Android 12 or newer', 'Vajab Android 12 või uuemat', 'Нужен Android 12 или новее'), style: TextStyle(color: P.sub)) : null,
+            ),
+          ]),
+          if (st['callsFailed'] == true)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Text(tr('Android couldn’t connect Bib for calls. Check that Bib is on and nearby, and try again.', 'Android ei saanud Bibi kõnede jaoks ühendada. Kontrolli, et Bib on sees ja lähedal, ja proovi uuesti.', 'Android не смог подключить Биба для звонков. Проверь, что Биб включён и рядом, и попробуй ещё раз.'),
+                  style: TextStyle(color: P.accentText)),
+            ),
+          if (can && st['calls'] != true)
+            Text(
+                tr('The first time, Android asks to connect Bib as a watch. Its list also names contacts and messages: this app doesn’t use those. Calls in WhatsApp, Telegram and other apps don’t come to Bib.',
+                    'Esimesel korral küsib Android luba ühendada Bib kellana. Loendis on ka kontaktid ja sõnumid: neid see äpp ei kasuta. WhatsAppi, Telegrami ja teiste äppide kõned Bibile ei tule.',
+                    'В первый раз Android спросит, подключить ли Биба как часы. В его списке есть контакты и сообщения: приложение их не использует. Звонки из WhatsApp, Telegram и других приложений на Биба не приходят.'),
+                style: dim),
+        ];
+      });
+
   void _openNotes() => _open(tr('Notifications', 'Teavitused', 'Уведомления'), (ctx) => [
         const _Big('note', Color(0xFFE0A630)),
         if (st['access'] != true)
@@ -1250,6 +1290,7 @@ List<(int, String, String, String, Color)> get _features => [
   (4, tr('Charging', 'Laadimine', 'Зарядка'), tr('Happy on the charger (but not fed by it)', 'Laadijal rõõmus (aga kõht täis ei saa)', 'На зарядке радуется (но не наедается)'), 'bolt', Color(0xFF3FBF7F)),
   (6, tr('Loud noises', 'Valjud helid', 'Громкие звуки'), tr('A bang nearby startles it', 'Pauk läheduses ehmatab teda', 'Хлопок рядом его пугает'), 'bang', Color(0xFFE5607A)),
   (7, tr('Friend nearby', 'Sõber lähedal', 'Друг рядом'), tr('Notices the other Bib and gets its feelings', 'Märkab teist Bibi ja saab tema tundeid', 'Замечает второго Биба и получает его чувства'), 'friend', Color(0xFFB27FE8)),
+  (8, tr('Pocket lock by itself', 'Taskulukk ise', 'Блокировка в кармане'), tr('Carried with the screen off, it locks. To open: a button, then hold the circle', 'Kaasas kandes, ekraan kustunud, läheb ise lukku. Avamiseks nupp, siis hoia ringi', 'На ходу с погасшим экраном блокируется сам. Открыть: кнопка, затем удержать круг'), 'lock', Color(0xFF8FA3B8)),
 ];
 
 const _nightTint = Color(0xFF8A7FF0);
@@ -3647,6 +3688,8 @@ class _IcoPainter extends CustomPainter {
         for (final o in const [Offset(7, 12.5), Offset(11, 12.5), Offset(15, 12.5), Offset(7, 16), Offset(11, 16)]) {
           c.drawRect(o & const Size(2, 2), f);
         }
+      case 'phone': // a handset
+        c.drawPath(Path()..moveTo(8.3, 4)..lineTo(5.3, 4)..cubicTo(4.5, 4, 3.9, 4.6, 4, 5.4)..cubicTo(4.6, 13.4, 10.6, 19.4, 18.6, 20)..cubicTo(19.4, 20.1, 20, 19.5, 20, 18.7)..lineTo(20, 15.7)..lineTo(15.8, 14.2)..lineTo(13.9, 16.1)..cubicTo(11.2, 14.8, 9.2, 12.8, 7.9, 10.1)..lineTo(9.8, 8.2)..close(), s);
       case 'gallery':
         c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 4.5, 17, 15), const Radius.circular(2.6)), s);
         c.drawCircle(const Offset(9, 9.5), 1.7, f);
@@ -3828,6 +3871,9 @@ class _IcoPainter extends CustomPainter {
         line(3, 13.5, 17, 13.5);
         c.drawArc(Rect.fromCircle(center: const Offset(17, 16), radius: 2.5), -pi / 2, pi * 1.5, false, s);
         line(3, 18, 9, 18);
+      case 'lock':
+        c.drawRRect(RRect.fromLTRBR(5.5, 11, 18.5, 19.5, const Radius.circular(2.5)), s);
+        c.drawPath(Path()..moveTo(8.5, 11)..lineTo(8.5, 8.5)..arcToPoint(const Offset(15.5, 8.5), radius: const Radius.circular(3.5))..lineTo(15.5, 11), s);
       case 'facedown': // lying flat, asleep
         line(3.5, 19.5, 20.5, 19.5);
         c.drawRRect(RRect.fromLTRBR(6, 14.5, 18, 17.5, const Radius.circular(1.5)), s);
@@ -4467,6 +4513,13 @@ class _AppSettingsPage extends StatelessWidget {
             title: tr('Notifications', 'Teavitused', 'Уведомления'),
             sub: st['forward'] == false ? tr('Don’t send', 'Ära saada', 'Не присылать') : (muted == 0 ? tr('All apps', 'Kõik äpid', 'Все приложения') : tr('Chosen apps', 'Valitud äpid', 'Выбранные приложения')),
             onTap: h._openNotes),
+        _Row(
+            icon: 'phone',
+            tint: const Color(0xFF3FBF7F),
+            title: tr('Phone calls', 'Telefonikõned', 'Звонки'),
+            sub: st['calls'] == true ? tr('Answer and decline on Bib', 'Vasta ja keeldu Bibil', 'Ответить или отклонить на Бибе') : tr('Off', 'Väljas', 'Выключены'),
+            good: st['calls'] == true,
+            onTap: h._openCalls),
         _Row(
             icon: 'friend',
             tint: const Color(0xFFB27FE8),

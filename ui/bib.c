@@ -606,6 +606,7 @@ static struct {
     float since, rest; /* since: seconds from the last wake or finger; rest: still for this long, asleep, as g has it */
     bool moving_counts, locked; /* locked: in a pocket - only a deliberate press keeps or wakes the screen */
     bool dozed, dim, hold;
+    float carried; /* seconds on the move while dark, going down four times slower when still */
 } pw = {.after = 30};
 void bib_power(int seconds) { pw.after = seconds < 0 ? 0 : seconds, pw.idle = 0; }
 int bib_power_after(void) { return pw.after; }
@@ -613,12 +614,15 @@ void bib_hold_awake(bool on) { pw.hold = on; }
 void bib_covered(bool on) { s.covered = on; }
 void bib_motion_counts(bool on) { pw.moving_counts = on; }
 void bib_lock(bool on) { pw.locked = on, pw.idle = 0; }
+#define CARRIED_S 20.0f /* on the move in the dark this long: in a pocket */
+#define CARRIED_G 0.1f
+bool bib_carried(void) { return s.dark && pw.carried >= CARRIED_S; }
 #define LOCKED_AFTER_S 6 /* locked, the screen does not stay on */
 int bib_display_level(void) { return s.dark ? 0 : pw.dim ? 25 : 100; }
 
 static void light_up(void)
 {
-    pw.idle = pw.since = 0, pw.dozed = pw.dim = false;
+    pw.idle = pw.since = pw.carried = 0, pw.dozed = pw.dim = false;
     s.dark = false;
     s.dark_in = s.imu.face_down && FEAT(BIB_F_FACEDOWN) ? DARK_AGAIN_S : 0;
 }
@@ -816,6 +820,7 @@ void bib_imu(float ax, float ay, float az, float dt)
     float k = fminf(1, dt * 5);
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
     pw.since += dt;
+    if (s.dark) pw.carried = fmaxf(0, fminf(CARRIED_S, pw.carried + (s.imu.energy > CARRIED_G ? dt : -dt / 4)));
     if (s.imu.energy > 0.35f && pw.since < MOVE_HOLD_S && !pw.locked) pw.idle = 0; /* handled, not just carried */
     if (s.imu.energy > 0.35f) s.untouched = 0;           /* and then he is not daydreaming either */
     if (fabsf(s.imu.tilt_x - s.tilt_seen[0]) + fabsf(s.imu.tilt_y - s.tilt_seen[1]) > 0.04f) /* tilted: the eyes roll */

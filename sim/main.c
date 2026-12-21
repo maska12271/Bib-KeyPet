@@ -25,7 +25,8 @@
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
                  R[name]        a rare card now (stoned or pinkeye; random without a name)
-                 L<0..3> N C<0|1> M<0|1>  the fake phone: link off/pairing/iPhone/Android app, a notification, a call, music
+                 L<0..3> N C<0..4> M<0|1>  the fake phone: link off/pairing/iPhone/Android app, a notification, a call (0 missed,
+                                1 rings, 2 answered on the phone, 3 a long name, 4 a long talk answered on Bib), music
                  X<0|1|2>       a fake computer for the remote: gone, asks to pair, paired and back
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on

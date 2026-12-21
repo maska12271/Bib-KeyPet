@@ -92,6 +92,9 @@ void settings_save(void)
     for (int f = 0; f < BIB_F_COUNT && f < 8; f++) feat |= (uint8_t)(bib_feature_on(f) != (f == BIB_F_FRIEND)) << f;
     nvs_set_i16(h, "power", (int16_t)bib_power_after());
     nvs_set_u8(h, "feat", feat);
+    uint8_t off2 = 0; /* the features past the eighth: the ones switched off, so one an older save does not know is on */
+    for (int f = 8; f < BIB_F_COUNT; f++) off2 |= (uint8_t)!bib_feature_on(f) << (f - 8);
+    nvs_set_u8(h, "feat2", off2);
     nvs_set_u8(h, "bright", (uint8_t)bright);
     nvs_set_u8(h, "eco", bib_eco_on());
     nvs_set_u8(h, "vol", (uint8_t)(voice_volume() * 100 + 0.5f));
@@ -116,6 +119,8 @@ static void settings_load(void)
         if (nvs_get_i16(h, "power", &power) == ESP_OK) bib_power(power);
         if (nvs_get_u8(h, "feat", &feat) == ESP_OK)
             for (int f = 0; f < BIB_F_COUNT && f < 8; f++) bib_feature(f, (feat >> f & 1) != (f == BIB_F_FRIEND)); /* that bit says "off": an older save, from before it, has it on */
+        if (nvs_get_u8(h, "feat2", &feat) == ESP_OK)
+            for (int f = 8; f < BIB_F_COUNT; f++) bib_feature(f, !(feat >> (f - 8) & 1));
         if (nvs_get_u8(h, "bright", &b) == ESP_OK) bright = b < 10 ? 10 : b > 100 ? 100 : b;
         if (nvs_get_u8(h, "eco", &eco) == ESP_OK) bib_eco(eco);
         if (nvs_get_u8(h, "vol", &vol) == ESP_OK) voice_set_volume(vol / 100.0f);

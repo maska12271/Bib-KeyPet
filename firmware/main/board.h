@@ -39,6 +39,7 @@ int settings_brightness(void);
 void debug_line(char *line);              /* a command line from the BLE debug link (queued for the debug task) */
 bool ble_debug_on(void);
 void ble_update_pace(bool fast); /* an update starts (true) or failed (false): the link that sends it at full speed */
+void ble_app_tick(void); /* once a second: the app's link slower yet while the screen is off */
 void ble_relaxed(void); /* the app's link: fewer, further apart packets (not for the iPhone's or a computer's) */
 int ble_debug_mtu(void); /* the debug link's ATT MTU: an update packet is at most this - 3 */
 void ble_app_phone(bool on);

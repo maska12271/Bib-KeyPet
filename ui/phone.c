@@ -1,6 +1,7 @@
 /* The phone's apps and overlays.
    The model is filled by the host through phone.h; commands go back through phone_on_command(). */
 #include "phone.h"
+#include "call_icons.h"
 #include "doodle.h"
 #include "friend.h"
 #include "bib.h"
@@ -32,16 +33,16 @@ static struct {
     uint32_t code;
     note_t *notes; /* newest first; on the heap: long texts, and the board puts big blocks in PSRAM */
     int n;
-    struct { bool on; uint32_t uid; char name[48], kind[24]; } call;
+    struct { bool on, talk, hushed; uint32_t uid, since; char name[48], kind[24]; } call; /* talk: answered on Bib, going on since */
     struct { bool has, playing; char title[64], artist[48]; int dur; float pos; uint32_t at; int shuffle, repeat; } tr;
     float vol, vol_phone; /* vol: shown; vol_phone: what the phone last said */
     void (*cb)(int cmd, uint32_t uid);
     /* overlays on the top layer */
-    lv_obj_t *banner, *call_o, *pair_o, *call_arc;
+    lv_obj_t *banner, *call_o, *pair_o, *call_time, *call_hush, *call_halo, *call_icon;
     lv_timer_t *banner_t, *call_t;
     uint32_t banner_uid, open_uid;
     void (*banner_cb)(void); /* the banner is Bib's own card: what opens it */
-    int call_phase;
+    uint32_t call_born; /* when the call screen came up */
     const char *app; /* the phone app on screen, NULL if none */
     int host;        /* HOST_*: a computer, for the remote */
     bool pair_host;  /* the pairing overlay is the computer's */
@@ -60,7 +61,7 @@ const char *phone_command_name(int cmd)
     static const char *const names[PHONE_CMD_COUNT] = {"note_dismiss", "call_answer", "call_decline", "play_pause", "next",
                                                        "prev", "vol_up", "vol_down", "shutter", "pair_ok", "pair_cancel",
                                                        "find_phone", "find_stop", "found", "list_done", "list_undone",
-                                                       "seek", "shuffle", "repeat"};
+                                                       "seek", "shuffle", "repeat", "call_end", "call_phone", "call_mute"};
     return cmd >= 0 && cmd < PHONE_CMD_COUNT ? names[cmd] : "";
 }
 
@@ -320,52 +321,163 @@ static void call_hide(void)
 
 static void call_answer(bool yes)
 {
-    ph.call.on = false; /* first: the phone ends the call while we tell it, and that is no missed call */
-    send(yes ? PHONE_CALL_ANSWER : PHONE_CALL_DECLINE, ph.call.uid);
+    bool talk = ph.call.talk; /* then yes is "to the phone", no hangs up */
+    ph.call.on = ph.call.talk = false; /* first: the phone ends the call while we tell it, and that is no missed call */
     call_hide();
-    bib_phone(yes ? BIB_CALL_ANSWERED : BIB_CALL_DECLINED); /* he nods it through, or shakes his head */
+    if (yes || !talk) bib_phone(yes ? BIB_CALL_ANSWERED : BIB_CALL_DECLINED); /* he nods it through, or shakes his head */
+    send(talk ? (yes ? PHONE_CALL_PHONE : PHONE_CALL_END) : yes ? PHONE_CALL_ANSWER : PHONE_CALL_DECLINE, ph.call.uid);
 }
 
-static void call_yes(lv_event_t *e) { (void)e; call_answer(true); }
-static void call_no(lv_event_t *e) { (void)e; call_answer(false); }
+static bool call_early(void) { return lv_tick_elaps(ph.call_born) < 350; } /* a tap meant for what was there before it */
+static void call_yes(lv_event_t *e) { (void)e; if (!call_early()) call_answer(true); }
+static void call_no(lv_event_t *e) { (void)e; if (!call_early()) call_answer(false); }
 
-static void call_spin(lv_timer_t *t) /* a light runs round the ring while it rings */
+static void call_move_x(void *o, int32_t v) { lv_obj_set_style_translate_x(o, v, 0); }
+static void call_move_y(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+
+static void call_slide(lv_obj_t *o, lv_anim_exec_xcb_t move, int from, int to)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, move);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, 350);
+    lv_anim_set_path_cb(&a, to ? lv_anim_path_ease_in : lv_anim_path_overshoot);
+    lv_anim_start(&a);
+}
+
+#define CALL_GREEN 0x34C759
+#define CALL_RED 0xFF3B30
+#define CALL_D 132 /* the two big buttons, their middles at CALL_L / CALL_R, CALL_Y */
+#define CALL_L 110
+#define CALL_R 356
+#define CALL_Y 290
+
+static void call_ring(void *o, int32_t v) /* a ring of the phone, v 0..1000: the handset shakes, a glow leaves the green button */
+{
+    (void)o;
+    static const lv_image_dsc_t *const tilt[] = {&icon_answer_l2, &icon_answer_l1, &icon_answer, &icon_answer_r1, &icon_answer_r2};
+    int s = v < 500 ? lv_trigo_sin(v * 1080 / 500 % 360) : 0;
+    const lv_image_dsc_t *icon = tilt[(s * 5 / 2 + 5 * 32768 / 2) / 32769];
+    if (lv_image_get_src(ph.call_icon) != icon) lv_image_set_src(ph.call_icon, icon);
+    int d = CALL_D + 44 * v / 1000;
+    lv_obj_set_size(ph.call_halo, d, d);
+    lv_obj_set_pos(ph.call_halo, CALL_L - d / 2, CALL_Y - d / 2);
+    lv_obj_set_style_bg_color(ph.call_halo, lv_color_mix(lv_color_hex(CALL_GREEN), lv_color_hex(th->bg), 130 * (1000 - v) / 1000), 0);
+}
+
+static void call_mute(lv_event_t *e) /* the ringing stops, here and on the phone; the call still waits */
+{
+    (void)e;
+    if (ph.call.hushed || ph.call.talk || call_early()) return;
+    ph.call.hushed = true;
+    lv_anim_delete(ph.call_o, call_ring); /* the green button calms down, the cross leaves */
+    lv_image_set_src(ph.call_icon, &icon_answer);
+    lv_obj_add_flag(ph.call_halo, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(ph.call_hush, LV_OBJ_FLAG_CLICKABLE);
+    call_slide(ph.call_hush, call_move_y, 0, 140);
+    send(PHONE_CALL_MUTE, ph.call.uid);
+}
+
+static void call_clock(lv_timer_t *t) /* how long the talk is */
 {
     (void)t;
-    ph.call_phase++;
-    lv_arc_set_angles(ph.call_arc, ph.call_phase * 6 % 360, ph.call_phase * 6 % 360 + 48);
+    char s[16];
+    unsigned secs = lv_tick_elaps(ph.call.since) / 1000;
+    if (secs < 3600) snprintf(s, sizeof s, "%u:%02u", secs / 60, secs % 60);
+    else snprintf(s, sizeof s, "%u:%02u:%02u", secs / 3600, secs / 60 % 60, secs % 60);
+    th_set_text(ph.call_time, s);
 }
 
+/* a round button as on a phone: an icon (call_icons.h) on a disc, d across, its middle at cx, cy */
+static lv_obj_t *call_button(lv_obj_t *parent, int cx, int cy, int d, uint32_t color, const lv_image_dsc_t *icon, lv_event_cb_t cb)
+{
+    lv_obj_t *b = th_box(parent, cx - d / 2, cy - d / 2, d, d, LV_RADIUS_CIRCLE, color);
+    lv_obj_set_style_bg_color(b, lv_color_mix(lv_color_hex(color), lv_color_black(), 170), LV_STATE_PRESSED);
+    lv_obj_set_ext_click_area(b, 10);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *img = lv_image_create(b);
+    lv_image_set_src(img, icon);
+    lv_obj_center(img);
+    lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
+    lv_obj_set_style_image_recolor(img, lv_color_hex(color == th->panel ? th->text : 0xFFFFFF), 0);
+    return b;
+}
 
-static void call_show(void)
+static void call_show(bool fresh) /* fresh: a new screen, not the same call told again */
 {
     bib_wake();
     call_hide();
     banner_hide();
+    if (fresh) ph.call_born = lv_tick_get();
     lv_obj_t *o = ph.call_o = layer();
-    lv_obj_set_y(ph.call_arc = ring_arc(o, 432, 6), 17);
-    th_header(o, tr(TX_INCOMING_CALL), 92);
-    th_text_at(o, th->body, th->text, ph.call.name, -1, 160);
-    lv_obj_set_style_text_letter_space(th_text_at(o, th->tiny, th->dim, ph.call.kind, -1, 203), 2, 0);
-    th_button_at(o, 153, 252, 160, tr(TX_ANSWER), true, call_yes);
-    th_button_at(o, 153, 306, 160, tr(TX_DECLINE), false, call_no);
-    ph.call_t = lv_timer_create(call_spin, 40, NULL);
+    bool talk = ph.call.talk;
+    th_header(o, tr(talk ? TX_ON_CALL : TX_INCOMING_CALL), 68);
+    lv_obj_t *l = th_text_at(o, th->body, th->text, ph.call.name, -1, 118);
+    lv_obj_set_size(l, 384, lv_font_get_line_height(th->body)), lv_label_set_long_mode(l, LV_LABEL_LONG_DOT); /* a long name: inside the round */
+    l = ph.call_time = th_text_at(o, th->tiny, th->dim, talk ? "" : ph.call.kind, -1, 164);
+    lv_obj_set_style_text_letter_space(l, 2, 0);
+    if (!talk) ph.call_halo = th_box(o, 0, 0, 0, 0, LV_RADIUS_CIRCLE, th->bg); /* under the green button */
+    /* answer, or the talk to the phone's ear, at the left; no at the right */
+    lv_obj_t *yes = call_button(o, CALL_L, CALL_Y, CALL_D, talk ? th->panel : CALL_GREEN, talk ? &icon_to_phone : &icon_answer, call_yes);
+    lv_obj_t *no = call_button(o, CALL_R, CALL_Y, CALL_D, CALL_RED, &icon_hang_up, call_no);
+    if (fresh) call_slide(yes, call_move_x, -190, 0), call_slide(no, call_move_x, 190, 0);
+    if (talk) {
+        ph.call_t = lv_timer_create(call_clock, 1000, NULL);
+        call_clock(NULL);
+        return;
+    }
+    ph.call_icon = lv_obj_get_child(yes, 0);
+    if (ph.call.hushed) return;
+    ph.call_hush = call_button(o, SCR / 2, 392, 84, th->panel, &icon_silence, call_mute); /* lower, well apart: it only silences */
+    if (fresh) call_slide(ph.call_hush, call_move_y, 140, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, call_ring);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_duration(&a, 1300);
+    lv_anim_set_delay(&a, fresh ? 400 : 0);
+    lv_anim_set_early_apply(&a, false);
+    lv_anim_set_repeat_delay(&a, 300);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&a);
 }
 
 void phone_call(uint32_t uid, const char *name, const char *kind)
 {
-    bool rang = ph.call.on;
-    ph.call.on = name != NULL;
+    bool rang = ph.call.on && !ph.call.talk;
+    ph.call.on = name != NULL, ph.call.talk = false;
     if (!name) {
         call_hide();
         if (rang && ph.link == PHONE_ON) bib_phone(BIB_CALL_MISSED); /* it stopped ringing before anyone answered here */
         return;
     }
+    bool fresh = !rang || uid != ph.call.uid;
+    if (fresh) ph.call.hushed = false; /* the same call told again (a name found): still silenced */
     ph.call.uid = uid;
     copy(ph.call.name, sizeof ph.call.name, name);
     drawable_only(ph.call.name);
     copy(ph.call.kind, sizeof ph.call.kind, kind ? kind : "");
-    call_show();
+    call_show(fresh);
+}
+
+void phone_call_talk(uint32_t uid, const char *name, int secs)
+{
+    bool fresh = !ph.call.talk || uid != ph.call.uid;
+    ph.call.on = ph.call.talk = true;
+    ph.call.uid = uid, ph.call.since = lv_tick_get() - (uint32_t)secs * 1000;
+    copy(ph.call.name, sizeof ph.call.name, name);
+    drawable_only(ph.call.name);
+    call_show(fresh);
+}
+
+void phone_call_gone(void)
+{
+    ph.call.on = ph.call.talk = false;
+    call_hide();
 }
 
 /* ================= the side buttons and where we are ================= */
@@ -380,7 +492,7 @@ bool phone_button(int id)
     return true;
 }
 
-const char *phone_where(void) { return ph.pair_o ? "pair" : ph.call_o ? "call" : ph.banner ? "banner" : NULL; }
+const char *phone_where(void) { return ph.pair_o ? "pair" : ph.call_o ? (ph.call.talk ? "talk" : "call") : ph.banner ? "banner" : NULL; }
 
 /* ================= notifications: a wheel of two-line rows, then the whole text ================= */
 

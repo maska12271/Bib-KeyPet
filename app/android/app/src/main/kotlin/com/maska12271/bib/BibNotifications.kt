@@ -149,6 +149,23 @@ class BibNotifications : NotificationListenerService() {
         } catch (_: Exception) {
             pkg
         }
+
+        /** One line, no field separators, cut to whole characters within the bytes Bib keeps. */
+        fun clean(s: String, maxBytes: Int): String {
+            val one = s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').trim()
+            val out = StringBuilder()
+            var bytes = 0
+            var i = 0
+            while (i < one.length) {
+                val cp = one.codePointAt(i)
+                val len = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).size
+                if (bytes + len > maxBytes) break
+                out.appendCodePoint(cp)
+                bytes += len
+                i += Character.charCount(cp)
+            }
+            return out.toString()
+        }
     }
 
     override fun onListenerConnected() {
@@ -190,22 +207,5 @@ class BibNotifications : NotificationListenerService() {
         val at = SimpleDateFormat("HH:mm", Locale.US).format(Date(sbn.postTime))
         // Bib keeps 23 bytes of the app's name, 47 of the title; the whole line must stay under its 400
         BibLink.send("note $uid $at ${if (quiet) 1 else 0} ${clean(app, 23)}|${clean(title, 47)}|${clean(text, 280)}")
-    }
-
-    /** One line, no field separators, cut to whole characters within the bytes Bib keeps. */
-    private fun clean(s: String, maxBytes: Int): String {
-        val one = s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').trim()
-        val out = StringBuilder()
-        var bytes = 0
-        var i = 0
-        while (i < one.length) {
-            val cp = one.codePointAt(i)
-            val len = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).size
-            if (bytes + len > maxBytes) break
-            out.appendCodePoint(cp)
-            bytes += len
-            i += Character.charCount(cp)
-        }
-        return out.toString()
     }
 }

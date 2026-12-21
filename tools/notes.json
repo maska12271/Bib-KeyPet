@@ -1,5 +1,22 @@
 {
  "firmware": {
+  "1.36.0": {
+   "ru": [
+    "Звонки с Android: на Бибе видно, кто звонит; принять, отклонить или заглушить, а принятый на Бибе вызов передать на телефон. Нужно приложение 1.29.0",
+    "Блокировка в кармане включается сама, когда Биба несут с погасшим экраном (можно отключить в панели)",
+    "Пока экран погашен, Биб реже просыпается ради связи с приложением: это бережёт батарею"
+   ],
+   "en": [
+    "Android calls: Bib shows who is calling; answer, decline or silence, and hand a call answered on Bib over to the phone. Needs app 1.29.0",
+    "The pocket lock comes on by itself when Bib is carried with the screen off (can be switched off in the panel)",
+    "With the screen off Bib wakes less often for the link to the app, which saves battery"
+   ],
+   "et": [
+    "Androidi kõned: Bib näitab, kes helistab; vasta, keeldu või vaigista ning anna Bibil vastu võetud kõne telefonile üle. Vajab rakendust 1.29.0",
+    "Taskulukk läheb ise peale, kui Bibi kantakse kustunud ekraaniga (saab paneelil välja lülitada)",
+    "Kustunud ekraaniga ärkab Bib rakenduse ühenduse jaoks harvemini, mis säästab akut"
+   ]
+  },
   "1.35.0": {
    "ru": [
     "Напоминания календаря: в назначенное в телефоне время появляется карточка события (за день, за час и т. д.), нажатие открывает событие. Нужно приложение 1.28.0",
@@ -319,6 +336,17 @@
   ]
  },
  "app": {
+  "1.29.0": {
+   "ru": [
+    "Звонки на Бибе: включаются в Настройки → Звонки (Android 12 и новее). Звук принятого на Бибе вызова идёт через громкую связь телефона. Нужна прошивка 1.36.0"
+   ],
+   "en": [
+    "Calls on Bib: switch them on in Settings → Phone calls (Android 12 or newer). A call answered on Bib plays on the phone's loudspeaker. Needs firmware 1.36.0"
+   ],
+   "et": [
+    "Kõned Bibil: lülita sisse seadetes → Telefonikõned (Android 12 või uuem). Bibil vastu võetud kõne heli tuleb telefoni valjuhäälditist. Vajab püsivara 1.36.0"
+   ]
+  },
   "1.28.0": {
    "ru": [
     "Напоминания календаря: приложение отправляет Бибу время напоминаний событий и не дублирует уведомление календаря телефона. Нужна прошивка 1.35.0"

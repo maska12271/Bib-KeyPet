@@ -968,7 +968,7 @@ void shell_button_up(int id)
 
 static void nap(bool held)
 {
-    bool dark = !bib_display_on(), page = lv_screen_active() != sh.bib_scr;
+    bool dark = !bib_display_on(), page = lv_screen_active() != sh.bib_scr || phone_where();
     if (dark && !sh.dark) sh.dark_at = lv_tick_get();
     sh.dark = dark;
     if (dark && page && !held && !phone_where() && lv_tick_elaps(sh.dark_at) > HOME_AFTER_MS) shell_home(), page = false;
@@ -991,6 +991,8 @@ void shell_imu(float ax, float ay, float az, float dt)
     if (sh.alarm) alarm_imu(ax, ay, dt);
     bib_motion_counts(sh.open >= 0 && apps[sh.open].imu); /* tilting a game is playing it */
     nap(held);
+    if (!sh.lock && bib_carried() && bib_feature_on(BIB_F_POCKET) && !held && !playing && !sh.updating && !sh.find && !sh.alarm && !phone_where())
+        shell_lock(true); /* in a pocket: locked by itself, the screen staying dark */
     bib_shake_ok(sh.open < 0 || !apps[sh.open].imu); /* shaking a die is not shaking him */
     bib_imu(ax, ay, az, dt);
     if (sh.open >= 0 && apps[sh.open].imu) apps[sh.open].imu(ax, ay, az, dt);

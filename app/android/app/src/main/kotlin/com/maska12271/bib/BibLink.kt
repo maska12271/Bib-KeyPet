@@ -389,6 +389,7 @@ object BibLink {
             "find_stop" -> BibRing.stop(ctx, false)
             "found" -> main.post { findOver.run() } // switched off on Bib
             "note_dismiss" -> p.getOrNull(2)?.toLongOrNull()?.let { BibNotifications.dismiss(it) }
+            "call_answer", "call_decline", "call_end", "call_phone", "call_mute" -> p.getOrNull(2)?.toLongOrNull()?.let { BibCalls.onBib(p[1], it) }
             "play_pause" -> main.post { if (!BibMedia.command("play_pause")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
             "next" -> main.post { if (!BibMedia.command("next")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT) }
             "prev" -> main.post { if (!BibMedia.command("prev")) mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
@@ -558,5 +559,6 @@ object BibLink {
         send("list ticks") // what was ticked on Bib meanwhile; then the list goes to him
         app?.let { BibAlarm.connected(it) }
         app?.let { BibCalendar.connected(it) }
+        BibCalls.connected()
     }
 }

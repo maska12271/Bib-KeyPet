@@ -55,25 +55,27 @@ Now
 Fixes
 - [x] Battery drain: a short status every 30 s to the app and the panel; the microphone off with the screen (it kept
   the chip from sleeping); fewer wakeups on the app's link (not yet measured)
-- [ ] Android calls do not reach Bib: call notifications are «ongoing», which the app skips (M)
+- [x] Phone calls on Bib with Android (switched on in the app; Android 12+): who calls, answer, decline; answered on Bib it
+  goes on the phone's loudspeaker, with «to phone» (the earpiece) and «hang up». Not tried on the phone; not WhatsApp and the like
 - [x] Android music: the track, its place and the volume on Bib; its buttons drive the playing app (app 1.6.0, firmware 1.7.0)
-- [ ] Battery: in use the drain fell from 13–16 to 6–7 %/h, but one mostly dark run still lost 9.9 %/h. Confirm with an
-  overnight run in the app's «Батарея брелока», and find what is left (S–M). Suspect: Bib advertises every 30–60 ms
-  (NimBLE's default, no interval set in ble.c); slowing it must keep the iPhone reconnecting and the friend's listens
-  (120 ms) catching it
+- [ ] Battery (2026-12-10, `backup/boba-battery-2026-12-10.csv`): the gauge's percent is not to be trusted (it fell 59 -> 20 % in 3 h
+  at a steady drain), so compare hours between the same voltages: dark, 3.97 -> 3.80 V took 8.0 h and 3.80 -> 3.64 V 3.0 h, so a
+  whole charge lasts roughly 18-20 h dark, at 80 % asleep and 26 wakeups/s. Built, not measured yet: the pocket lock by itself, and
+  the app's link slower while dark (latency 9). Next: (1) the panel's own sleep: only display-off (0x28) is sent when dark, never
+  sleep-in (0x10); (2) which AXP2101 rails and chips (touch, codecs, IMU) can sleep or go off while dark; (3) lit time
 
 Phone and app
 - [x] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M); reactions too. Not tried on the phone
-- [ ] Camera shutter with the Android app: Bib now sends the volume key over the app's link; try it on the phone (S)
+- [x] Camera shutter with the Android app: Bib sends the volume key over the app's link; works on the S25 (2026-12-10)
 - [x] Calendar on Bib: the phone's events for last month, this one and the next (Android, calendars picked in the app), a month
-  grid on Bib, a day's list, an event's card, the next event within the hour at the foot of his face. Simulator only;
-  not yet on Boba or the S25
+  grid on Bib, a day's list, an event's card, the next event within the hour at the foot of his face (tap: the event;
+  the timer's line under it: the timer). Works on Boba + the S25 (firmware 1.35.0, app 1.28.0)
 - [x] Calendar reminders as on the phone: a card on Bib when an event's own reminder (1 day, 1 hour before...) comes,
-  read from CalendarContract.Reminders (S–M)
+  read from CalendarContract.Reminders (S–M). Works on Boba + the S25 (2026-12-10)
 
 Bib
 - [ ] Weather affects his mood, or he greets you with the forecast in the morning (S–M)
-- [ ] Alarm clock with a wake-up face: see «Alarm clock» under Planned
+- [x] Alarm clock with a wake-up face: built (see «Alarm clock» under Planned)
 - [ ] Daily step goal: he asks for a walk and is happy when it is reached; can be switched off (S–M)
 
 Games
@@ -130,10 +132,10 @@ Boba and Biba
 - [x] The update over Bluetooth often failed with «Не хватило памяти» (Biba, 1.3, worked on the fourth try): likely
   no ~1.8 MB block of PSRAM in one piece (Boba had 2.4 MB free in all). The image now comes in 64 KB pieces, and the
   menu no longer prepares rows for screens it never lists (0.6 MB). Not yet tried with a real update
-- [ ] PSRAM is mostly the menu's rows (2 MB, ~150 KB an app), and `row_mask` / `rows` in shell.c hold 24 apps, which
-  is exactly how many there are: raise them before adding one (S)
-- [ ] On a computer's cable Bib's USB port disappears a few seconds after the screen goes dark (light sleep is reached
-  now): flashing and the log need a button press first. Fix: hold a no-light-sleep lock while the cable gives power (S)
+- [x] PSRAM is mostly the menu's rows (2 MB, ~150 KB an app); `APPS_MAX` in shell.c is 40 now, 35 apps are in `apps[]`:
+  raise it again before it is full
+- [x] On a computer's cable Bib's USB port disappeared after the screen went dark: main.c now holds a no-light-sleep lock
+  (`usb_power`) while the cable gives power
 
 - [x] To-do / shopping list: written in the app, ticked on Bib (app 1.7.0, firmware 1.8.0)
 - [x] Weather: up to three towns, swiped on Bib
@@ -146,7 +148,7 @@ Boba and Biba
 - [ ] Boba and Biba on the real devices: introduce them, the signal levels for room / close / touching
   (knobs near_room, near_close, near_touch), a feeling each way, next to the iPhone, the app and the remote; the battery
 - [ ] Try on the real devices: the panel in Bluefy on Biba's iPhone (weather, update, notifications while it is open);
-  the weather after a night; the camera shutter with the Android phone
+  the weather after a night
 - [ ] Keep a copy of `backup/pip-app-signing.keystore` off this PC: without it the app cannot update itself
 - [ ] Boba's cracked BOOT button (hardware), if not replaced yet
 
@@ -180,7 +182,7 @@ Boba and Biba
     left on Bib or in the app
   - Say on the box and the shop page what is free and for how long (name a period, e.g. 2 years)
 
-- [ ] **Three languages: English, Estonian, Russian** (L)
+- [x] **Three languages: English, Estonian, Russian** (L; done: see Languages in CLAUDE.md)
   - The app: a language setting in its own settings page, English by default (today everything is Russian).
   - Bib: the same three; the app sends the chosen language to Bib (its texts, the menu, the apps, the notices).
     Bib's fonts must carry Estonian letters (õ ä ö ü š ž: check `tools/fonts.sh`'s ranges) and the 92-byte
@@ -192,7 +194,8 @@ Boba and Biba
   lists; one app settings page; the manual; light, dark or as the system. Left: the language choice (above), and the
   design's font (Onest) is not bundled yet: the app uses the phone's own.
 
-- [ ] **Smaller updates over Bluetooth** (M–L). Measured 2026-12-05: the 1.6 MB image deflates to 947 KB (59 %); a bsdiff
+- [x] **Smaller updates over Bluetooth** (M–L). Steps 1 and 2 are done: the image is sent zlib-packed (an update took 32 s for
+  1.6 MB on the S25, 2026-12-06), so step 3 (delta patches) is **dropped** unless the image grows a lot. Measured 2026-12-05: the 1.6 MB image deflates to 947 KB (59 %); a bsdiff
   patch from 1.20.1 to 1.21.0 (that day's real changes) is 56 KB (3.5 %): at 1.20.1's 11 KB/s about 5 s instead of 2 min 25 s
   Order (decided 2026-12-05): 1, then 2, then 3 on top of it. If one update after step 1 already takes under a minute, leave 3
   for later and build an app instead
@@ -210,7 +213,9 @@ Boba and Biba
      against the new image's SHA, so a wrong base can never install. The panel only picks the file and sends it
   - Small changes shrink 90–97 %; a big one (an LVGL or SDK upgrade, the fonts) makes a patch near full size: then the
     packed image is sent. Builds are not reproducible, so a base must be the exact binary that was published
-- [ ] **Alarm clock** (L; design talked through 2026-12-05, to be confirmed before any code). Bib's app «Будильник» and a
+- [x] **Alarm clock** (L): phases 0 and 1 are built and tried (alarms on Bib and in the app, the button, the maze, the sum,
+  `overslept` in the mood tree, the next one at the panel's foot). Open from it, later: shake / steps as a way to switch off,
+  the check-back, the panel, the history, the evening notice. The design as it was talked through, 2026-12-05: Bib's app «Будильник» and a
   new «Будильники» card in the Android app, above the lists
   - An alarm: on/off, time, days (every day, weekdays, weekend, chosen weekdays, or once), volume (5 steps), a tune (6, made
     like Bib's voice: no samples), how it is switched off, a name. Up to 8, kept in NVS `alm`. Local time, so a trip's
@@ -249,7 +254,7 @@ Boba and Biba
     alarm sounds (struck resonators and beeps in `voice.c`, no samples); Bib's list shows the week's days (lit ones) and a
     small icon of the way, a tap on a row edits, a tap on its switch toggles; the name is in the editor and beside the clock
     while it rings; the app's choices are equal tiles (no checkmarks) with the name field on top and an «unsaved changes» ask
-- [ ] **More settings** (pick)
+- [ ] **More settings** (pick). Done: About (name, battery, version) and a restart, in Bib's settings; the rest is open
   - Bib's reactions: shake, blow, sleep face down, bangs, charging = food (today only on the web panel) (S)
   - Set the time and date by hand, for when there is no iPhone (M)
   - About: Bluetooth name, battery %, free memory (the version is shown already) (S)
@@ -277,7 +282,7 @@ Two Bibs
 
 Everyday
 - [ ] Pomodoro mode in the timer, with Bib reacting to work and breaks (S–M)
-- [ ] Hide or reorder menu apps from the settings (M)
+- [x] Hide or reorder menu apps from the settings (M): done, in the app, the panel and on Bib («Other», hidden apps)
 
 Fun
 - [ ] Spirit level using the motion sensor (S)
@@ -287,5 +292,6 @@ Fun
 Bigger
 - [ ] iPhone version of the app (L; the unused `app/ios` scaffold is removed, `flutter create --platforms ios .` brings it back): Flutter screens reused, Bluetooth in Swift, built on GitHub's Macs; installed
   with a free Apple ID (renewed every 7 days) or TestFlight ($99 a year). Later
-- [ ] English / Russian language switch (L)
-- [ ] Wi-Fi features: automatic time, weather that changes Bib's mood (L, costs battery)
+- [x] English / Russian language switch (L): done as the three languages above
+- Wi-Fi features: automatic time, weather that changes Bib's mood: **dropped**, Wi-Fi does not fit (see 2026-12-01 above); the
+  phone brings time and weather

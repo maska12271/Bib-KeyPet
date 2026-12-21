@@ -305,8 +305,7 @@ X(TX_CONFIRM, "confirm", "kinnita", "подтвердить")
 X(TX_NEW_NOTE, "new notification", "uus teavitus", "новое уведомление")
 X(TX_NOTE_NOW, "%s // now", "%s // praegu", "%s // сейчас")
 X(TX_INCOMING_CALL, "incoming call", "sissetulev kõne", "входящий вызов")
-X(TX_ANSWER, "answer", "vasta", "ответить")
-X(TX_DECLINE, "decline", "keeldu", "отклонить")
+X(TX_ON_CALL, "on a call", "kõne käib", "разговор") /* answered on Bib: on the phone's loudspeaker */
 X(TX_HIDDEN, "hidden", "peidetud", "скрыто")
 X(TX_SECRET_NOTE, "code, password or bank: see the phone", "kood, parool või pank: vaata telefonist",
   "код, пароль или банк: смотри на телефоне")

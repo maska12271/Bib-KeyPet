@@ -15,6 +15,7 @@
    Everything the UI sees goes through phone.h, like the simulator's fake phone. */
 #include "lang.h"
 #include "ask.h"
+#include "bib.h"
 #include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -253,6 +254,7 @@ static void command(int cmd, uint32_t uid)
         if (b.rc) ble_gattc_write_flat(b.conn, b.rc, &rc, 1, NULL, NULL);
         return;
     }
+    if (cmd == PHONE_CALL_MUTE) key(0x02); /* volume down: a phone that listens to Bib's keys silences its ringer (the app does it otherwise) */
     if (cmd >= PHONE_FIND_PHONE) { /* only the app can do these (seeking too); a web page ignores them */
         if (ble_debug_on()) {
             char t[48];
@@ -743,6 +745,7 @@ static void host_cmd(int what, int dx, int dy) /* from the UI: the remote and th
 /* ---------- the debug link: docs/debug.html in Chrome (Web Bluetooth), the panel, the Android app ----------
    A second connection. Who is who: one that writes to the debug service within 4 s of connecting is the debug
    page; otherwise it is the phone (or the phone is already here, so it is the page). */
+static volatile uint32_t app_rx; /* writes from the page or the app */
 static uint16_t dbg_conn = BLE_HS_CONN_HANDLE_NONE, pending = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t pending2 = BLE_HS_CONN_HANDLE_NONE; /* came while the phone was here: the debug page or a computer */
 static int64_t dbg_last; /* when the debug page last wrote (a page on the phone's own link pings while open) */
@@ -891,6 +894,7 @@ static int ota_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
 static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return 0;
+    app_rx++;
     if (conn < 8 && guest[conn] == 2) addr_add(conn, guest_addrs, &guests_n, "apps"); /* paired by now: its address is known */
     if (conn == pending) ble_npl_callout_stop(&claim), pending = BLE_HS_CONN_HANDLE_NONE;
     if (conn == pending2) pending2 = BLE_HS_CONN_HANDLE_NONE;
@@ -915,13 +919,37 @@ static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
 /* Android keeps a link at 30..50 ms between wakeups. Ours may wait: 90..120 ms, and with nothing to say Bib skips up
    to 3 of them. What the phone sends then arrives within half a second; Bib's own lines at the next one. An update
    asks the phone for speed itself, and gets this back by the "app" line of the next connection. */
-void ble_relaxed(void)
+static bool app_fast;            /* an update or a photo is coming: the pace is theirs */
+static void app_pace(int latency)
 {
     uint16_t c = dbg_conn;
     if (c == BLE_HS_CONN_HANDLE_NONE || (b.connected && c == b.conn) || c == host_conn) return;
-    struct ble_gap_upd_params p = {.itvl_min = 72, .itvl_max = 96, .latency = 3, .supervision_timeout = 600};
+    struct ble_gap_upd_params p = {.itvl_min = 72, .itvl_max = 96, .latency = (uint16_t)latency, .supervision_timeout = 600};
     int e = ble_gap_update_params(c, &p);
     if (e) ESP_LOGW(TAG, "the app's slow pace refused (%d)", e);
+}
+void ble_relaxed(void) { app_fast = false, app_pace(3); }
+
+/* The screen off and the phone quiet: Bib skips up to 9 packets, so he wakes for the radio about once a second and what
+   the phone sends arrives within 1.2 s. Lit, or with a run of lines coming (a calendar, notes: one a packet), 3 again.
+   An update the phone did not take is asked for again after half a minute. */
+#define APP_LAT_DARK 9
+void ble_app_tick(void)
+{
+    static uint32_t seen;
+    static int64_t busy_till, asked_at;
+    static int asked = -1, lines;
+    int64_t now = esp_timer_get_time();
+    uint32_t rx = app_rx;
+    lines = lines * 3 / 4 + (int)(rx - seen) * 4, seen = rx; /* 4 a line, fading in some seconds */
+    if (lines >= 8) busy_till = now + 8000000;
+    if (!ble_app_here() || app_fast) { asked = -1; return; }
+    int want = !bib_display_on() && now > busy_till && (power_bits() & PWR_RADIO) ? APP_LAT_DARK : 3;
+    struct ble_gap_conn_desc d;
+    if (ble_gap_conn_find(dbg_conn, &d) || d.conn_latency == want) return;
+    if (want == asked && now - asked_at < 30000000) return;
+    asked = want, asked_at = now;
+    app_pace(want);
 }
 
 /* An update: the link that sends it as fast as Bib can take it (15..20 ms, no skipped wakeups: Android then picks 15,
@@ -932,6 +960,7 @@ void ble_update_pace(bool fast)
     uint16_t c = dbg_conn;
     if (c == BLE_HS_CONN_HANDLE_NONE) return;
     if (!fast) { ble_relaxed(); return; }
+    app_fast = true;
     bool iphone = b.connected && c == b.conn;
     struct ble_gap_upd_params p = {.itvl_min = 12, .itvl_max = iphone ? 24 : 16, .latency = 0,
                                    .supervision_timeout = 400};
