@@ -1,7 +1,40 @@
 {
  "firmware": {
-  "version": "1.36.0",
+  "version": "1.37.0",
   "notes": [
+   {
+    "version": "1.37.0",
+    "new": [
+     "Назад с любой страницы: потяни вниз от верхнего края",
+     "Календарь, заметки, погода и QR-коды плавно перелистываются",
+     "Таймер звонит как будильник: поверх всего, можно добавить минуту",
+     "Часы показывают день недели и дату",
+     "Утром Биб здоровается и говорит прогноз; цель 5000 шагов: зовёт гулять и радуется, когда набрано (оба отключаются в приложении)",
+     "Игры ожили: анимации ходов и попаданий, время и рекорд в лабиринте, Биб заглядывает в конце; в «Шарике» касание края заканчивает игру",
+     "Исправлено: Биб зависал, если открыть кости",
+     "Во сне над Бибом поднимаются буквы «z»"
+    ],
+    "en": [
+     "Back from any page: pull down from the top edge",
+     "Calendar, notes, weather and QR codes slide smoothly from one to the next",
+     "The timer rings like an alarm: over everything, and you can add a minute",
+     "The clock shows the weekday and the date",
+     "In the morning Bib says hello with the forecast; a goal of 5000 steps: it asks for a walk and is glad when they are made (both can be switched off in the app)",
+     "Livelier games: moves and hits are animated, the maze keeps your time and best time, Bib looks in at the end; in Ball, touching the rim ends the round",
+     "Fixed: Bib froze when the dice were opened",
+     "Letters “z” rise over Bib while it sleeps"
+    ],
+    "et": [
+     "Tagasi igalt lehelt: tõmba ülaservast alla",
+     "Kalender, märkmed, ilm ja QR-koodid libisevad sujuvalt",
+     "Taimer heliseb nagu äratus: kõige peal, ja saab minuti lisada",
+     "Kell näitab nädalapäeva ja kuupäeva",
+     "Hommikul tervitab Bib ilmateatega; 5000 sammu eesmärk: kutsub jalutama ja rõõmustab, kui käes (mõlemad saab rakenduses välja lülitada)",
+     "Elavamad mängud: käigud ja tabamused on animeeritud, labürint mäletab aega ja rekordit, lõpus piilub Bib; Palli mängus lõpetab serva puudutamine mängu",
+     "Parandatud: Bib hangus täringuid avades",
+     "Magava Bibi kohale tõusevad „z“-tähed"
+    ]
+   },
    {
     "version": "1.36.0",
     "new": [
@@ -429,10 +462,25 @@
   ]
  },
  "app": {
-  "version": "1.29.0",
-  "code": 34,
-  "sha256": "06b8c7b3cf0fb52a475e63dd7dd8d51b4093f86f8a4ffbaea00f435ca39078f9",
+  "version": "1.30.0",
+  "code": 35,
+  "sha256": "249ce4f80e080af2264a93cf5763f72df9965849357cbb0f35d45c2e35ecafd6",
   "notes": [
+   {
+    "version": "1.30.0",
+    "new": [
+     "«Состояние»: кнопки «Кормить» и «Играть», шаги и цель на день (нужна прошивка 1.37.0)",
+     "Настройки Биба: «Цель по шагам» и «Погода утром»"
+    ],
+    "en": [
+     "Stats: Feed and Play buttons, the day’s steps and their goal (needs firmware 1.37.0)",
+     "Bib’s settings: Step goal and Morning weather"
+    ],
+    "et": [
+     "Näitajad: nupud „Sööda“ ja „Mängi“, päeva sammud ja eesmärk (vajab püsivara 1.37.0)",
+     "Bibi seaded: Sammueesmärk ja Hommikune ilm"
+    ]
+   },
    {
     "version": "1.29.0",
     "new": [
@@ -749,6 +797,6 @@
     ]
    }
   ],
-  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.29.0/bib.apk"
+  "url": "https://github.com/maska12271/Bib-KeyPet/releases/download/app-1.30.0/bib.apk"
  }
 }
