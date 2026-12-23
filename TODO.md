@@ -106,8 +106,25 @@ Fixes
 - [ ] Battery (2026-12-10, `backup/boba-battery-2026-12-10.csv`): the gauge's percent is not to be trusted (it fell 59 -> 20 % in 3 h
   at a steady drain), so compare hours between the same voltages: dark, 3.97 -> 3.80 V took 8.0 h and 3.80 -> 3.64 V 3.0 h, so a
   whole charge lasts roughly 18-20 h dark, at 80 % asleep and 26 wakeups/s. Built, not measured yet: the pocket lock by itself, and
-  the app's link slower while dark (latency 9). Next: (1) the panel's own sleep: only display-off (0x28) is sent when dark, never
-  sleep-in (0x10); (2) which AXP2101 rails and chips (touch, codecs, IMU) can sleep or go off while dark; (3) lit time
+  the app's link slower while dark (latency 9). Next, in this order:
+  - [ ] 1. The panel's own sleep (0x10) while dark, and its task no longer waking the chip 20 times a second (it was most of the 26).
+    On Boba since 2026-12-24: that task now wakes once a second, three wakes by button logged no crash. The owner says he lights up well
+    (touch, button, lifting). Left: an unplugged night's log against `backup/boba-battery-2026-12-24.csv`
+    (the pocket lock and latency 9 in it gained nothing: 3.90 -> 3.64 V 8.9 h, 9.1 h before; `pwr 15` switches this step off)
+  - [ ] 2. Which AXP2101 rails and chips can sleep or go off while dark: `pmu` on the debug link lists the rails
+    (Boba: DCDC1-4 and every LDO are on; what each feeds has to come from the board's schematic first); the codecs
+    power down already when closed (read in their drivers); left: the touch chip, the accelerometer, unused rails
+  - [ ] 3. Lit time
+- [x] **Animations** (M; asked 2026-12-24). Small, cheap changes only: nothing hard to build or slow on the board
+  - [x] The tongue: he leans back and throws himself after it, it shoots out fast, sticks, comes back slack; food shrinks into
+    him instead of vanishing (from your hand too); no blink meanwhile; the laser and the bubbles share it. On Boba since 2026-12-24
+  - Looked over frame by frame (feeding, toys, gagging, hiccups, wishes, a drop, poke, stroke, sleep, waking, charging). Worth doing:
+  - [x] The ball rolls as it goes (on Boba a refresh took ~31 ms with the toys out, 23-29 without: one short game; the owner says it looks good)
+  - [x] Falling asleep: two heavy droops first (3 s; put face down he just shuts his eyes), a «z» only once they are shut
+  - [x] Crumbs while he chews, in the colours of what he eats
+  - [x] Gloomy (the rain) was slow on the board: ~100 ms a face frame against ~50, single ones up to 440 ms (2026-12-24; so in older logs
+    too). The rain kept the eyes at full speed: now they rest as in other calm moods; half the drops, longer, 25 steps a second.
+    On Boba: a face frame 102-137 -> ~50 ms, the worst 191-440 -> 71-108 ms, a refresh ~26 -> 9-13 ms
 
 Phone and app
 - [x] Brightness, sleep timer, Bluetooth name and privacy settings in the Android app (M); reactions too. Not tried on the phone

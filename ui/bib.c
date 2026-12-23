@@ -211,6 +211,7 @@ static struct {
     void (*on_swipe)(int dir);
     int fx_shown;
     float zzz_t; /* when the letters last moved */
+    float doze_t; /* nodding off: seconds since he began, -1 not */
     float spawn_t;
     float t, blink_t, next_blink, next_look, tgx, tgy, idle_roll, beat;
     float micro_x, micro_y, next_micro;
@@ -348,32 +349,56 @@ void bib_action(int act)
 #define FEED_IDLE_S 12.0f /* nobody takes it: it falls away */
 #define FEED_WAIT_S 0.9f  /* chewing, before the next three */
 #define FEED_EYE_S 1.2f   /* starving: he looks them over this long, then takes one himself */
-#define SNAP_LOOK_S 0.45f /* the gecko: he spots it, */
-#define SNAP_OUT_S 0.12f  /* the tongue shoots out */
+#define SNAP_LOOK_S 0.39f /* the gecko: he spots it, */
+#define SNAP_BACK_S 0.15f /* (leaning back for this long at the end of it) */
+#define SNAP_OUT_S 0.12f  /* the tongue shoots out, */
+#define SNAP_HOLD_S 0.06f /* sticks */
 #define SNAP_IN_S 0.18f   /* and comes back with it */
+#define GULP_S 0.13f      /* food at his mouth shrinks away */
+#define TONGUE_W 20
+#define TONGUE_TIP 32
+#define TONGUE_PTS 7
 #define MOUTH_Y (SCR / 2 + 56)
 #define TREAT 84
 enum { FEED_OFF, FEED_PICK, FEED_ON };
-typedef struct { lv_obj_t *o; lv_draw_buf_t *b; int kind; bool falling; float x, y, hx, hy, vx, vy; } food_t;
+typedef struct { lv_obj_t *o; lv_draw_buf_t *b; int kind; bool falling; float gulp, x, y, hx, hy, vx, vy; } food_t; /* gulp: seconds left of being swallowed */
 static struct {
-    int mode, cur, last, bites, chews;
+    int mode, cur, last, bites, chews, crumbs; /* crumbs: to fly out now (effects) */
     bool held, finger; /* held: the food follows the finger; finger: this press took food (its release is no poke) */
     float idle, wait, chew_t, snap_t, ox, oy;
     float held_t, patience; /* how long the food has been held out to him, and how long he can bear it */
     food_t f[FEED_OPTS];
 } feed = {.cur = -1};
-static lv_obj_t *tongue;
-static lv_point_precise_t tongue_pts[2];
+static lv_obj_t *tongue, *tongue_tip;
+static lv_point_precise_t tongue_pts[TONGUE_PTS];
+static float tongue_far; /* how far out it has been this time */
 
 static bool food_shown(const food_t *f) { return !lv_obj_has_flag(f->o, LV_OBJ_FLAG_HIDDEN); }
 static void food_drop(food_t *f, float vx) { f->falling = true, f->vx = vx, f->vy = -240; } /* a little hop, then off the glass */
-static void tongue_hide(void) { lv_obj_add_flag(tongue, LV_OBJ_FLAG_HIDDEN); }
+static void tongue_hide(void)
+{
+    lv_obj_add_flag(tongue, LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(tongue_tip, LV_OBJ_FLAG_HIDDEN);
+    tongue_far = 0;
+}
 static void tongue_to(float x, float y) /* from under his eyes out to x, y */
 {
-    tongue_pts[0] = (lv_point_precise_t){SCR / 2 + s.lunge_x.x, MOUTH_Y + s.lunge_y.x};
-    tongue_pts[1] = (lv_point_precise_t){x, y};
-    lv_line_set_points(tongue, tongue_pts, 2);
-    lv_obj_remove_flag(tongue, LV_OBJ_FLAG_HIDDEN);
+    float x0 = SCR / 2 + s.lunge_x.x, y0 = MOUTH_Y + s.lunge_y.x, dx = x - x0, dy = y - y0, len = hypotf(dx, dy) + 1e-3f;
+    tongue_far = fmaxf(tongue_far, len);
+    float slack = fminf((tongue_far - len) * 0.35f, len * 0.4f) * (dx < 0 ? 1 : -1); /* shot out taut; coming back it sags */
+    for (int i = 0; i < TONGUE_PTS; i++) {
+        float u = (float)i / (TONGUE_PTS - 1), b = slack * 4 * u * (1 - u);
+        tongue_pts[i] = (lv_point_precise_t){x0 + dx * u + dy / len * b, y0 + dy * u - dx / len * b};
+    }
+    lv_line_set_points(tongue, tongue_pts, TONGUE_PTS);
+    lv_obj_set_pos(tongue_tip, (int32_t)x - TONGUE_TIP / 2, (int32_t)y - TONGUE_TIP / 2);
+    lv_obj_remove_flag(tongue, LV_OBJ_FLAG_HIDDEN), lv_obj_remove_flag(tongue_tip, LV_OBJ_FLAG_HIDDEN);
+    s.next_blink = fmaxf(s.next_blink, 0.5f); /* his eyes stay on the prey */
+}
+float bib_tongue_reach(float t, float out, float hold, float in) /* 0..1 of the way there t seconds after it starts; < 0: it is back */
+{
+    if (t < out) { float p = 1 - t / out; return 1 - p * p; } /* fastest as it leaves him */
+    float p = fmaxf(0, t - out - hold) / in;
+    return p < 1 ? 1 - p * p : -1; /* and as it gets home */
 }
 void bib_tongue(bool on, float x, float y) { on ? tongue_to(x, y) : tongue_hide(); }
 void bib_lunge(float dx, float dy) { s.lunge_x.v += dx * 9, s.lunge_y.v += dy * 9, stir(0.8f); }
@@ -384,7 +409,7 @@ static void feed_end(bool drop) /* drop: whatever food is out falls off the glas
 {
     for (int i = 0; i < FEED_OPTS; i++) {
         food_t *f = &feed.f[i];
-        if (!food_shown(f) || f->falling) continue;
+        if (!food_shown(f) || f->falling || f->gulp > 0) continue;
         if (drop) food_drop(f, f->x < SCR / 2 ? -70 : 70);
         else lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
     }
@@ -405,7 +430,8 @@ static void feed_pick(int not) /* three different foods rise along the bottom of
         lv_obj_invalidate(f->o);
         float a = 1.5708f + (i - 1) * 0.62f;
         f->hx = f->x = SCR / 2 + cosf(a) * 158, f->hy = SCR / 2 + sinf(a) * 158, f->y = f->hy + 90; /* they rise into view */
-        f->falling = false;
+        f->falling = false, f->gulp = 0;
+        lv_image_set_scale(f->o, LV_SCALE_NONE);
         lv_obj_remove_flag(f->o, LV_OBJ_FLAG_HIDDEN);
     }
     feed.mode = FEED_PICK, feed.cur = -1;
@@ -472,7 +498,7 @@ static void feed_eat(void)
         feed_end(true);
         return;
     }
-    lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
+    f->gulp = GULP_S;
     feed.chews = 3, feed.chew_t = 0, feed.last = f->kind;
     if (++feed.bites >= FEED_BITES || s.pet.food > pet_tune.full_line) { /* that is a feed (or he has had all he wants) */
         react(r, 2.0f, "yum");
@@ -485,11 +511,15 @@ static void feed_eat(void)
 
 static bool feed_snap(food_t *f, float dt) /* the gecko: true once the food is his */
 {
-    float t = feed.snap_t += dt, k;
+    float t0 = feed.snap_t, t = feed.snap_t += dt, dx = f->x - SCR / 2, dy = f->y - MOUTH_Y;
     bib_glance(f->x, f->y, 0.2f);
+    s.next_blink = fmaxf(s.next_blink, 0.5f);
+    if (t0 < SNAP_LOOK_S - SNAP_BACK_S && t >= SNAP_LOOK_S - SNAP_BACK_S) bib_lunge(dx * -0.3f, dy * -0.3f), s.squash.v += 1.5f;
     if (t < SNAP_LOOK_S) return false;
-    if (t < SNAP_LOOK_S + SNAP_OUT_S) k = (t - SNAP_LOOK_S) / SNAP_OUT_S, feed.ox = f->x, feed.oy = f->y; /* out to it: on the rim, in a finger */
-    else if ((k = 1 - (t - SNAP_LOOK_S - SNAP_OUT_S) / SNAP_IN_S) > 0) /* snatched: back with it */
+    if (t0 < SNAP_LOOK_S) bib_lunge(dx * 0.5f, dy * 0.5f), s.squash.v -= 2.5f; /* and he throws himself after it */
+    float k = bib_tongue_reach(t - SNAP_LOOK_S, SNAP_OUT_S, SNAP_HOLD_S, SNAP_IN_S);
+    if (t < SNAP_LOOK_S + SNAP_OUT_S) feed.ox = f->x, feed.oy = f->y; /* out to it: on the rim, in a finger */
+    else if (k >= 0) /* snatched: back with it */
         feed.held = false, f->x = SCR / 2 + (feed.ox - SCR / 2) * k, f->y = MOUTH_Y + (feed.oy - MOUTH_Y) * k;
     else {
         s.squash.v -= 3.0f; /* gulp */
@@ -515,6 +545,14 @@ static void feed_update(float dt)
 {
     for (int i = 0; i < FEED_OPTS; i++) { /* food dropped: it falls off the glass whatever else goes on */
         food_t *f = &feed.f[i];
+        if (f->gulp > 0) { /* swallowed: into where his mouth would be, smaller and smaller */
+            float k = fminf(1, dt * 20);
+            f->x += (SCR / 2 + s.lunge_x.x - f->x) * k, f->y += (MOUTH_Y + s.lunge_y.x - f->y) * k;
+            if ((f->gulp -= dt) <= 0) lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
+            else lv_image_set_scale(f->o, (uint32_t)(LV_SCALE_NONE * (0.2f + 0.8f * f->gulp / GULP_S)));
+            food_place(f, 0);
+            continue;
+        }
         if (!f->falling) continue;
         f->vy += 1500 * dt, f->x += f->vx * dt, f->y += f->vy * dt;
         if (f->y > SCR + TREAT) f->falling = false, lv_obj_add_flag(f->o, LV_OBJ_FLAG_HIDDEN);
@@ -522,7 +560,7 @@ static void feed_update(float dt)
     }
     if (feed.mode == FEED_OFF) return;
     if (s.pet.asleep) { feed_end(false); return; } /* face down: bedtime */
-    if (feed.chews > 0 && (feed.chew_t -= dt) <= 0) feed.chew_t = 0.22f, feed.chews--, s.squash.v += 2.0f;
+    if (feed.chews > 0 && (feed.chew_t -= dt) <= 0) feed.chew_t = 0.22f, feed.chews--, feed.crumbs = 2, s.squash.v += 2.0f;
     float k = fminf(1, dt * 8); /* food let go floats back to where it hung */
     if (feed.mode == FEED_PICK) {
         if ((feed.idle += dt) > FEED_IDLE_S) { feed_end(true); return; } /* nobody chose: they fall away */
@@ -882,9 +920,12 @@ void bib_get_info(bib_info_t *o)
 /* ---------- scene effects: particles and sprites drawn over the face ---------- */
 typedef struct { lv_obj_t *o; float x, y, vx, vy, life, max; } part_t;
 #define N_SWEAR 2
-#define N_DROPS 28
+#define N_DROPS 14 /* each one on the move is an area of its own for LVGL to redraw: few and long, not many and short */
+#define DROP_STEP_S 0.04f
 #define N_ZZZ 3
-static part_t swear[N_SWEAR], drops[N_DROPS], zzz[N_ZZZ];
+#define N_CRUMBS 6
+#define CRUMB_PX 12
+static part_t swear[N_SWEAR], drops[N_DROPS], zzz[N_ZZZ], crumbs[N_CRUMBS];
 
 static part_t *free_part(part_t *pool, int n)
 {
@@ -1045,16 +1086,27 @@ static void effects(int fx, float dt)
     if (fx == FX_RAIN && s.spawn_t <= 0 && (p = free_part(drops, N_DROPS))) {
         float cx = lv_obj_get_x(s.rain_cloud);
         launch(p, cx + frand(30, 140), 92, -25, frand(300, 360), 1.0f);
-        s.spawn_t = frand(0.03f, 0.08f);
+        s.spawn_t = frand(0.07f, 0.15f);
     }
-    if (fx == FX_ZZZ && s.spawn_t <= 0 && (p = free_part(zzz, N_ZZZ))) { /* z, z, Z: off his brow, up and aside */
+    if (fx == FX_ZZZ && s.open.x < 0.15f && s.spawn_t <= 0 && (p = free_part(zzz, N_ZZZ))) { /* z, z, Z: off his brow, up and aside */
         launch(p, SCR / 2 + 92, 168, 15, -27, 3.6f);
         lv_obj_set_style_opa(p->o, 0, 0);
         s.spawn_t = 1.4f;
     }
     if (fx != FX_ZZZ) for (int i = 0; i < N_ZZZ; i++) zzz[i].life = fminf(zzz[i].life, 0.3f); /* awake: gone at once */
+    for (; feed.crumbs > 0; feed.crumbs--) { /* each chew: two crumbs of what he eats, one each way */
+        static int n;
+        if (!(p = free_part(crumbs, N_CRUMBS))) { feed.crumbs = 0; break; }
+        float a = ++n * 2.4f; /* any spot on the food will do for the colour */
+        const uint32_t *px = (const uint32_t *)feed.f[feed.cur < 0 ? 0 : feed.cur].b->data;
+        lv_obj_set_style_bg_color(p->o, lv_color_hex(px[(TREAT / 2 + (int)(sinf(a) * 14)) * TREAT + TREAT / 2 + (int)(cosf(a) * 14)] & 0xFFFFFF), 0);
+        launch(p, SCR / 2 + s.lunge_x.x, MOUTH_Y + 14, (n & 1 ? 1 : -1) * (130 + 60 * sinf(a)), -170 + 70 * cosf(a), 0.6f);
+    }
+    for (int i = 0; i < N_CRUMBS; i++) crumbs[i].vy += 900 * dt;
+    animate(crumbs, N_CRUMBS, dt);
     animate(swear, N_SWEAR, dt);
-    animate(drops, N_DROPS, dt);
+    static float drops_t;
+    if ((drops_t += dt) >= DROP_STEP_S) animate(drops, N_DROPS, drops_t), drops_t = 0;
     lv_obj_set_pos(s.rain_cloud, SCR / 2 - 85 + (int32_t)(sinf(s.t * 0.7f) * 10), 26); /* the cloud drifts a little */
 }
 
@@ -1165,6 +1217,7 @@ static void update(float dt)
     }
     int mood = s.react_mood >= 0 ? s.react_mood : s.mood;
     if (mood != s.shown) {
+        s.doze_t = mood == BIB_ASLEEP && s.react_mood < 0 && s.shown >= 0 && s.intro < 0 ? 0 : -1; /* put face down he just shuts them */
         /* his own mood swings get a comment now and then, not every time */
         if (s.react_mood < 0 && s.t - s.last_voice > 15 && lv_rand(0, 100) < 35) say(mood_voice(mood));
         s.shown = mood;
@@ -1190,6 +1243,20 @@ static void update(float dt)
         if (t >= 0.8f && t - dt < 0.8f) say(VOICE_YAWN);
         if (t >= 3.0f && t - dt < 3.0f) s.squash.v -= 4, say(VOICE_DIZZY);
         if (s.intro >= 0) m = &wake;
+    }
+    /* falling asleep: the lids droop, he catches himself, twice, his head nodding with them; then they stay shut */
+    static mood_def_t doze;
+    if (s.doze_t >= 0) {
+        static const struct { float till, closed; } nod[] = {{0.7f, 0.95f}, {1.25f, 0.05f}, {2.0f, 1}, {2.4f, 0.45f}, {3.0f, 1}};
+        int i = 0;
+        s.doze_t += dt;
+        while (i < 5 && s.doze_t > nod[i].till) i++;
+        if (i == 5) s.doze_t = -1;
+        else {
+            doze = *m, m = &doze;
+            doze.closed = fminf(nod[i].closed, 0.99f), doze.gy = 0.1f + 0.4f * nod[i].closed, doze.fx = 0, doze.look_amp = 0.05f, doze.blink = 0.01f;
+            stir(0.2f);
+        }
     }
     daydream(dt);
     static mood_def_t dream;
@@ -1512,7 +1579,7 @@ static uint32_t frame_gap(void)
     const mood_def_t *m = &moods[s.shown];
     bool calm = s.t > s.busy_until && !s.touching && s.react_mood < 0 && s.glance_left <= 0 && s.blink_t < 0 &&
                 s.wink_t < 0 && s.intro < 0 && feed.mode == FEED_OFF && !play_busy() && s.heaves <= 0 && s.hic_left <= 0 &&
-                (m->fx == FX_NONE || m->fx == FX_ZZZ) && m->tremble < 0.5f && s.shown != BIB_DIZZY && !dev.on; /* dev mode measures the full rate */
+                (m->fx == FX_NONE || m->fx == FX_ZZZ || m->fx == FX_RAIN) && m->tremble < 0.5f && s.shown != BIB_DIZZY && !dev.on; /* dev mode measures the full rate */
     uint32_t gap = calm ? CALM_FRAME_MS : 0;
     return s.eco && gap < ECO_FRAME_MS ? ECO_FRAME_MS : gap;
 }
@@ -1668,18 +1735,26 @@ void bib_create(lv_obj_t *parent)
 
     s.face.vein_color = 0xD9A7;  /* #D8343A */
     s.face.water_color = 0xAEDF; /* #A8D8FF */
-    s.wink_t = -1;
+    s.wink_t = s.doze_t = -1;
     s.hic_roll = 60;
 
     s.rain_cloud = sprite(parent, 170, 80, doodle_rain_cloud);
     for (int i = 0; i < N_DROPS; i++) {
         lv_obj_t *d = drops[i].o = lv_obj_create(parent);
         lv_obj_remove_style_all(d);
-        lv_obj_set_size(d, 3, 16);
+        lv_obj_set_size(d, 3, 24);
         lv_obj_set_style_radius(d, 2, 0);
         lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(d, lv_color_hex(0x9CC4FF), 0);
         lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+    }
+    for (int i = 0; i < N_CRUMBS; i++) {
+        lv_obj_t *c = crumbs[i].o = lv_obj_create(parent);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, CRUMB_PX, CRUMB_PX);
+        lv_obj_set_style_radius(c, 4, 0);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
     }
     for (int i = 0; i < N_ZZZ; i++) {
         lv_obj_t *l = zzz[i].o = lv_label_create(parent);
@@ -1697,10 +1772,17 @@ void bib_create(lv_obj_t *parent)
     }
 
     tongue = lv_line_create(parent); /* under the food and the toys: its tip carries them */
-    lv_obj_set_style_line_width(tongue, 18, 0);
+    lv_obj_set_style_line_width(tongue, TONGUE_W, 0);
     lv_obj_set_style_line_rounded(tongue, true, 0);
     lv_obj_set_style_line_color(tongue, lv_color_hex(0xFF6F91), 0);
-    lv_obj_add_flag(tongue, LV_OBJ_FLAG_HIDDEN);
+    tongue_tip = lv_obj_create(parent);
+    lv_obj_remove_style_all(tongue_tip);
+    lv_obj_remove_flag(tongue_tip, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(tongue_tip, TONGUE_TIP, TONGUE_TIP);
+    lv_obj_set_style_radius(tongue_tip, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(tongue_tip, lv_color_hex(0xFF6F91), 0);
+    lv_obj_set_style_bg_opa(tongue_tip, LV_OPA_COVER, 0);
+    tongue_hide();
     for (int i = 0; i < FEED_OPTS; i++) { /* drawn when «Кормить» picks the foods */
         feed.f[i].b = lv_draw_buf_create(TREAT, TREAT, LV_COLOR_FORMAT_ARGB8888, 0);
         LV_ASSERT_MALLOC(feed.f[i].b);

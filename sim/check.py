@@ -392,6 +392,8 @@ for what, ev in (("play", "0.2:T8 0.3:Gg"), ("feed", "0.2:T8 0.3:Fg"), ("a ball 
 # power: the face draws at full speed only while something moves; apps redraw only what changes (refr= frames redrawn a second, ffps= Bib's own)
 _, st = run("0.3:g", 12.0, fps=60)
 ok &= check("power: daydreaming, nothing moves but his breath: about 10 face frames a second", float(st["ffps"]) <= 12, st["ffps"])
+_, st = run("0.1:ngloomy", 6)
+ok &= check("power: gloomy, only the rain falls: his eyes are drawn about 10 times a second too", st["mood"] == "gloomy" and float(st["ffps"]) <= 12, st["ffps"])
 _, st = run("0.3:d150,233 " + " ".join(f"{0.35 + i * 0.05:.2f}:m{150 if i % 8 < 4 else 320},233" for i in range(120)), 5.0, fps=60)
 ok &= check("power: stroked, the face draws at full speed", float(st["ffps"]) >= 50, st["ffps"])
 for what, ev, most in (("the clock, once a second", "0.2:oclock", 1.5), ("a stopped stopwatch, never", "0.2:ostopwatch", 0),
@@ -1672,9 +1674,13 @@ _, st = run("0.1:%0,0,0,0,3 0.3:omaze 3:$ 6.4:$", 8)
 ok &= check("maze: faster is the new best", st["best"].endswith(":2") and int(st["mazes"][6:]) < 15, (st["best"], st["mazes"]))
 _, st = run("0.1:%0,0,0,0,0 0.3:omaze 3:$", 7)
 ok &= check("maze: a level's time and the next level, one write", st["best"] == "0,0,0,0,1:1" and st["mazes"].endswith("/0/0/0"), (st["best"], st["mazes"]))
-z, st = run("0.2:T13", 4, "zzz")
+z, st = run("0.2:T13", 7, "zzz")
 letters = lambda im: sum(v > 60 for v in im.crop((320, 60, 390, 190)).getdata())
 ok &= check("asleep: letters z rise off him, at no more frames", letters(z) > 40 and float(st["ffps"]) <= 11 and int(st["refr"]) <= 12, (letters(z), st["ffps"], st["refr"]))
+nod = [run("0.2:T13", t, f"nod{t}")[0] for t in (0.85, 1.4, 2.2)]
+lids = [lit(im, (0, 60, 466, 400)) for im in nod]
+ok &= check("asleep: he nods off, his eyes droop, open again, then close; no z yet", lids[1] > 1.5 * lids[0] and lids[1] > 3 * lids[2] and letters(nod[0]) == letters(nod[2]) == 0,
+            (lids, letters(nod[0]), letters(nod[2])))
 a, b = (run("0.2:L2 0.4:N 1.2:B", t, f"ban{t}", fps=60)[0] for t in (1.25, 1.6))
 ok &= check("the banner goes back up, and is gone", 20 < a.getpixel((233, 60)) < 60 and b.getpixel((233, 60)) < 10, (a.getpixel((233, 60)), b.getpixel((233, 60))))
 for n in names:  # every mood shows up as itself and draws eyes (asleep is a thin line, still bright)

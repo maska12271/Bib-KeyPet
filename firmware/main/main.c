@@ -81,9 +81,10 @@ static void privacy_load(void)
 static int bright = 80; /* the panel's full brightness, % */
 static volatile bool bright_changed; /* the panel task applies it */
 int settings_brightness(void) { return bright; }
-void settings_bright(int pct) { bright = pct < 10 ? 10 : pct > 100 ? 100 : pct, bright_changed = true; }
+static void panel_kick(void);
+void settings_bright(int pct) { bright = pct < 10 ? 10 : pct > 100 ? 100 : pct, bright_changed = true, panel_kick(); }
 static volatile int bright_force = -1; /* shown for now over the owner's own, never kept: the torch, the night */
-static void settings_bright_force(int pct) { bright_force = pct, bright_changed = true; }
+static void settings_bright_force(int pct) { bright_force = pct, bright_changed = true, panel_kick(); }
 
 void settings_save(void)
 {
@@ -180,7 +181,7 @@ static int64_t render_start;
 static float render_ms; /* LVGL's own drawing, without waiting for the panel */ /* frames that reached the panel, for the status line */
 static float refr_ms; /* LVGL refresh time, see refr_cb */
 static volatile int panel_want = 100, panel_lit = 100; /* the screen: 0 off (asleep), 25 dimmed, 100; the panel task applies it */
-static volatile int pwr_bits = PWR_WAKES | PWR_RADIO | PWR_BATCH | PWR_CALM;
+static volatile int pwr_bits = PWR_WAKES | PWR_RADIO | PWR_BATCH | PWR_CALM | PWR_PANEL;
 /* PWR_CALM: lit on a plain page (shell_calm), and left alone there for CALM_AFTER_US without steady drawing, the chip
    is let go as in the dark (80 MHz, light sleep between wakeups); a touch, a button or a new page takes it back */
 #define CALM_AFTER_US 1500000
@@ -192,16 +193,16 @@ void power_bits_set(int bits) { pwr_bits = bits; ble_dark(!panel_want || calm_pa
 int power_bits(void) { return pwr_bits; }
 static bool dark_slow(void) { return !panel_want && (pwr_bits & PWR_WAKES); } /* dark: the loops wake less often */
 static bool dark_batch(void) { return !panel_want && (pwr_bits & PWR_BATCH); } /* dark: they wait to be called */
-static volatile uint32_t loops_n[4]; /* wakeups of the sensors, speaker, microphone and LVGL loops: debug "loops" */
+static volatile uint32_t loops_n[5]; /* wakeups of the sensors, speaker, microphone, LVGL and panel loops: debug "loops" */
 static int64_t loops_at;
 void loop_report(char *out, int size)
 {
     int64_t now = esp_timer_get_time();
     float s = (now - loops_at) / 1e6f;
-    snprintf(out, size, "@W sensors=%.1f speaker=%.1f mic=%.1f lvgl=%.1f /s over %.0f s, dark=%d calm=%d/%d\n", loops_n[0] / s,
-             loops_n[1] / s, loops_n[2] / s, loops_n[3] / s, s, !panel_want, calm_page, calm_now);
+    snprintf(out, size, "@W sensors=%.1f speaker=%.1f mic=%.1f lvgl=%.1f panel=%.1f /s over %.0f s, dark=%d calm=%d/%d\n", loops_n[0] / s,
+             loops_n[1] / s, loops_n[2] / s, loops_n[3] / s, loops_n[4] / s, s, !panel_want, calm_page, calm_now);
     loops_at = now;
-    for (int i = 0; i < 4; i++) loops_n[i] = 0;
+    for (int i = 0; i < 5; i++) loops_n[i] = 0;
 }
 static float face_ms[3]; /* face draw: whole, this core's band, the worker's band (ms, smoothed) */
 static float refr_worst, face_worst; /* the slowest refresh and face draw since the last status line, ms */
@@ -407,7 +408,7 @@ static void pmu_battery(void)
 #define BATLOG_SECTORS 4
 #define BATLOG_SLOTS (BATLOG_SECTORS * 4096 / 16)
 typedef struct { uint32_t seq, up_s; uint16_t mv; uint8_t pct, flags, lit, asleep, wakes, tag; } batrow_t;
-/* flags: 1 charging, 2 USB, 4 eco, 8 PWR_WAKES, 16 PWR_RADIO, 32 PWR_BATCH, 64 PWR_CALM; asleep: % of the minute in light sleep; wakes: a second.
+/* flags: 1 charging, 2 USB, 4 eco, 8 PWR_WAKES, 16 PWR_RADIO, 32 PWR_BATCH, 64 PWR_CALM, 128 PWR_PANEL; asleep: % of the minute in light sleep; wakes: a second.
    Rows from before (asleep and wakes unknown) end "Pb1" where these have asleep, wakes, '2' */
 _Static_assert(sizeof(batrow_t) == 16, "a flash slot");
 #define BATROW_OLD(r) ((r).asleep == 'P' && (r).wakes == 'b' && (r).tag == '1')
@@ -430,7 +431,7 @@ static void batlog_put(int lit_pct, int asleep_pct, int wakes)
 {
     if (!batlog || bat.pct < 0) return;
     batrow_t r = {batlog_seq++, (uint32_t)(esp_timer_get_time() / 1000000), (uint16_t)bat.mv, (uint8_t)bat.pct,
-                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2 | (pwr_bits & 15) << 3), (uint8_t)lit_pct,
+                  (uint8_t)(bat.charging | bat.usb << 1 | bib_eco_on() << 2 | (pwr_bits & 31) << 3), (uint8_t)lit_pct,
                   (uint8_t)asleep_pct, (uint8_t)(wakes > 255 ? 255 : wakes), '2'};
     if (batlog_next % 256 == 0) esp_partition_erase_range(batlog, BATLOG_AT + batlog_next * 16, 4096);
     esp_partition_write(batlog, BATLOG_AT + batlog_next * 16, &r, 16);
@@ -456,6 +457,14 @@ void batlog_clear(void)
 {
     if (batlog) esp_partition_erase_range(batlog, BATLOG_AT, BATLOG_SECTORS * 4096);
     batlog_next = 0;
+}
+
+void pmu_report(char *out, int size) /* debug "pmu": which rails are on (0x80 DCDCs, 0x90/0x91 LDOs) and their voltage codes */
+{
+    int n = snprintf(out, size, "@U");
+    for (int r = 0x80; r <= 0x9A && n < size - 9; r++)
+        if (r <= 0x86 || r >= 0x90) n += snprintf(out + n, size - n, " %02X=%02X", r, pmu_get((uint8_t)r) & 0xFF);
+    snprintf(out + n, size - n, "\n");
 }
 
 static bool pmu_pwr_pressed(void)
@@ -625,7 +634,8 @@ static void sensors_task(void *arg)
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
         bib_info_t in;
         bib_get_info(&in);
-        panel_want = bib_display_level();
+        int want = bib_display_level();
+        if (want != panel_want) panel_want = want, panel_kick();
         bool quiet = bib_eco_on() && !panel_want; /* saving energy: Bluetooth sleeps with the screen */
         bool page = (pwr_bits & PWR_CALM) && panel_want > 0 && shell_calm();
         static const char *where_was;
@@ -905,22 +915,68 @@ static void slide_show(const uint16_t *page, int x) /* LVGL's task: only says wh
     }
 }
 
+static void panel_kick(void) { if (stream_req) xSemaphoreGive(stream_req); } /* the panel task looks at once */
+
+/* The panel dark: with PWR_PANEL its controller sleeps too (0x10: display-off alone leaves it scanning, its supplies on).
+   It keeps its settings. Out of sleep it wants PANEL_SLEEP_US before it may show, and as long before the next sleep;
+   meanwhile LVGL draws, and what shows first is the new picture whole. */
+#define PANEL_SLEEP_US 120000
+static struct { bool asleep, showing; int64_t at; } slp; /* showing: out of sleep since `at`, to be lit; asleep since `at` */
+
+static void panel_settle(void) /* what is left of the wait since the last change */
+{
+    int64_t left = slp.at + PANEL_SLEEP_US - esp_timer_get_time();
+    if (slp.at && left > 0) vTaskDelay(pdMS_TO_TICKS(left / 1000) + 1);
+}
+
+static void panel_on(void)
+{
+    esp_lcd_panel_disp_on_off(lcd_panel, true);
+    brightness((bright_force >= 0 ? bright_force : bright) * panel_lit / 100);
+}
+
+static void panel_off(void)
+{
+    brightness(0), esp_lcd_panel_disp_on_off(lcd_panel, false);
+    slp.showing = false;
+    if (!(pwr_bits & PWR_PANEL)) return;
+    panel_settle();
+    esp_lcd_panel_io_tx_param(lcd_io, 0x02 << 24 | 0x10 << 8, NULL, 0);
+    slp.asleep = true, slp.at = esp_timer_get_time();
+}
+
+static void panel_wake(void)
+{
+    if (!slp.asleep) { panel_on(); return; }
+    panel_settle();
+    esp_lcd_panel_io_tx_param(lcd_io, 0x02 << 24 | 0x11 << 8, NULL, 0);
+    slp.asleep = false, slp.showing = true, slp.at = esp_timer_get_time();
+}
+
 /* sends the changed rows: on the next blanking, in one go (one address window, the SPI driver streams the rest).
    Above LVGL's priority so it starts the moment the pulse comes. (Pausing the face meanwhile was tried: the stream
    got no faster, the face 8 ms slower.) */
 static void panel_task(void *arg)
 {
     for (;;) {
-        bool req = xSemaphoreTake(stream_req, pdMS_TO_TICKS(50)) == pdTRUE;
+        /* everything that needs it kicks it: polling 20 times a second was most of what woke the chip in the dark */
+        int64_t left = slp.at + PANEL_SLEEP_US - esp_timer_get_time();
+        TickType_t wait = pdMS_TO_TICKS(!(pwr_bits & PWR_PANEL) ? 50 : 1000);
+        if (slp.showing) wait = left > 0 ? pdMS_TO_TICKS(left / 1000) + 1 : 0;
+        bool req = xSemaphoreTake(stream_req, wait) == pdTRUE;
+        loops_n[4]++;
+        if (slp.showing && esp_timer_get_time() - slp.at >= PANEL_SLEEP_US) {
+            slp.showing = false;
+            if (frame && !slide.page) rows_out(0, LCD_H - 1, frame); /* whole: whatever it kept is old */
+            panel_on();
+        }
         if (panel_want != panel_lit || bright_changed) { /* on or off: from here, so nothing else talks to the panel meanwhile */
             bright_changed = false;
             int was = panel_lit;
             panel_lit = panel_want;
-            if (!panel_lit) brightness(0), esp_lcd_panel_disp_on_off(lcd_panel, false);
-            else {
-                if (!was) esp_lcd_panel_disp_on_off(lcd_panel, true);
-                brightness((bright_force >= 0 ? bright_force : bright) * panel_lit / 100);
-            }
+            if (!panel_lit) { if (was) panel_off(); } /* a brightness changed in the dark waits for the light */
+            else if (!was) panel_wake();
+            else if (!slp.showing) brightness((bright_force >= 0 ? bright_force : bright) * panel_lit / 100);
             if (was != panel_lit) ESP_LOGI(TAG, "screen %s", !panel_lit ? "off" : panel_lit < 100 ? "dimmed" : "on"); /* not each step of a fade */
         }
         if (!req) continue;
@@ -1007,7 +1063,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = n ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     if (n) { /* a finger: full speed now, not at the sensors loop's next look */
         poked_at = esp_timer_get_time();
-        if (calm_now && sensors_h) calm_now = false, xTaskNotifyGive(sensors_h);
+        if ((calm_now || !panel_want) && sensors_h) calm_now = false, xTaskNotifyGive(sensors_h);
     }
 }
 

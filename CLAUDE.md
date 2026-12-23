@@ -61,7 +61,8 @@ in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (
 `tools/bibdebug.py`). Board commands for settings: `btname <name>` (the Bluetooth name, ≤ 18 bytes, NVS `btname`), `power s`,
 `bright %`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
-light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.
+light-sleeps between wakeups (LVGL 5 times a second, the speaker's I2S closed, the panel's controller asleep:
+`PWR_PANEL`, 0x10, so it lights ~0.12 s after waking; the panel task sleeps until `panel_kick()`); Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
 Lit, on a plain page (`shell_calm()`: menu, clock, timer, music, settings, notifications, weather, lists, torch) after
 1.5 s without a touch, button or redraw, main.c goes calm (`PWR_CALM`, bibsim `calm=`): PM locks released, the

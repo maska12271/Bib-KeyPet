@@ -45,6 +45,7 @@ void bib_play_start(void);                        /* «Играть»: three toy
 bool bib_can_play(void);                          /* false after he was too tired to play, until he has rested */
 /* for play.c: his body */
 void bib_tongue(bool on, float x, float y);       /* his tongue out from under his eyes to a screen point, or in */
+float bib_tongue_reach(float t, float out, float hold, float in); /* how far out it is then, 0..1; < 0: back */
 void bib_lunge(float dx, float dy);               /* a pounce or a headbutt toward a direction, px; springs back */
 void bib_bump(float v);                           /* a squash (+) or stretch (-) kick */
 void bib_tilt(float *x, float *y);                /* where downhill is, -1..1 (imu.h) */

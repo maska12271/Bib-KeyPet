@@ -756,13 +756,14 @@ static void command(char *line)
         return;
     }
     if (!strcmp(c, "timers")) { esp_timer_dump(stdout); return; } /* every esp_timer: period, times armed and fired (with ESP_TIMER_PROFILING) */
-    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2, PWR_BATCH 4, PWR_CALM 8 (all by default), for measuring; answers "@P <bits>" */
+    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2, PWR_BATCH 4, PWR_CALM 8, PWR_PANEL 16 (all by default), for measuring; answers "@P <bits>" */
         if (n > 1) power_bits_set(atoi(arg[1]));
         char t[24];
         snprintf(t, sizeof t, "@P %d\n", power_bits());
         put(t);
         return;
     }
+    if (!strcmp(c, "pmu")) { char t[200]; pmu_report(t, sizeof t); put(t); return; } /* the power chip's rails, only read */
     if (!strcmp(c, "bat")) { if (n > 1 && !strcmp(arg[1], "clear")) batlog_clear(); batlog_dump(put); return; }
     ui_lock();
     if (!strcmp(c, "mood") && n > 1) bib_set_mood((int)a1);

@@ -47,6 +47,7 @@ static struct {
     bool yours;                    /* ball: your flick, toss or tilt sent it (only then is a headbutt a catch) */
     int his;                       /* what he did on his own: bumps of the ball, bubbles popped */
     float idle, cool, still, snap, self_pop, spawn, bump_t;
+    float turn, way;               /* ball: how far it has rolled round, degrees; which way round, 1 or -1 */
     float fx, fy, pfx, pfy, fvx, fvy, sx, sy, dx, dy; /* the finger, its velocity (a flick); the tongue's target; the dot */
     item_t toy[TOYS];
     lv_draw_buf_t *icon[TOYS], *dot_b, *bub_b, *pop_b;
@@ -182,7 +183,7 @@ static void choose(int i) /* one of the three is taken: the others fall away and
         if (j != i) drop(&pl.toy[j], pl.toy[j].x < pl.toy[i].x ? -90 : 90);
     item_t *t = &pl.toy[i];
     pl.mode = BALL + i, pl.idle = 0, pl.cool = 0.5f, pl.snap = 0, pl.held = false;
-    if (pl.mode == BALL) t->vx = (MID - t->x) * 1.4f, t->vy = (MID - t->y) * 1.4f, pl.yours = true, pl.bump_t = 1.0f; /* tossed at him */
+    if (pl.mode == BALL) t->vx = (MID - t->x) * 1.4f, t->vy = (MID - t->y) * 1.4f, pl.yours = true, pl.bump_t = 1.0f, pl.turn = 0, pl.way = 1; /* tossed at him */
     else show(t->o, false);
     if (pl.mode == LASER) pl.dx = t->x, pl.dy = t->y, pl.moved = false, pl.still = 0, show(pl.dot, true);
     if (pl.mode == BUBBLES_ON) pl.spawn = 0, pl.self_pop = 3.0f;
@@ -202,9 +203,8 @@ static void pop(int i, bool yours) /* only the ones you pop count: his own are j
 /* his tongue out to (sx, sy) and back; true at the moment it gets there */
 static bool tongue(float dt)
 {
-    float t0 = pl.snap, t = pl.snap += dt, k;
-    if (t < SNAP_OUT_S) k = t / SNAP_OUT_S;
-    else if ((k = 1 - (t - SNAP_OUT_S) / SNAP_IN_S) <= 0) { bib_tongue(false, 0, 0), pl.snap = 0; return false; }
+    float t0 = pl.snap, t = pl.snap += dt, k = bib_tongue_reach(t, SNAP_OUT_S, 0, SNAP_IN_S);
+    if (k < 0) { bib_tongue(false, 0, 0), pl.snap = 0; return false; }
     bib_tongue(true, MID + (pl.sx - MID) * k, MID + 56 + (pl.sy - MID - 56) * k);
     return t0 < SNAP_OUT_S && t >= SNAP_OUT_S;
 }
@@ -212,6 +212,7 @@ static bool tongue(float dt)
 static void ball(float dt)
 {
     item_t *b = &pl.toy[0];
+    float x0 = b->x, y0 = b->y;
     if (pl.held) {
         b->x = pl.fx, b->y = pl.fy;
     } else {
@@ -248,6 +249,9 @@ static void ball(float dt)
         }
     }
     bib_glance(b->x, b->y, 0.2f);
+    float gone = hypotf(b->x - x0, b->y - y0);
+    if (fabsf(b->x - x0) > gone * 0.2f) pl.way = b->x < x0 ? -1 : 1; /* straight up or down it goes on turning as it did */
+    if (gone > 0.2f) pl.turn = fmodf(pl.turn + gone / BALL_R * 57.3f * pl.way + 360, 360), lv_image_set_rotation(b->o, (int32_t)(pl.turn * 10));
     place(b->o, b->x, b->y, ICON);
 }
 
