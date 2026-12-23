@@ -1,7 +1,31 @@
 {
  "firmware": {
-  "version": "1.37.0",
+  "version": "1.38.0",
   "notes": [
+   {
+    "version": "1.38.0",
+    "new": [
+     "Биб ловит еду языком как геккон: откидывается, выстреливает и тянет добычу к себе; когда жуёт, летят крошки",
+     "Пляжный мяч в «Играть» теперь катится",
+     "Засыпая, Биб сначала клюёт носом",
+     "Под дождём (грустный Биб) больше не подтормаживает",
+     "В темноте чип экрана теперь тоже спит (экран загорается на долю секунды позже)"
+    ],
+    "en": [
+     "Bib snaps food with its tongue like a gecko: leans back, strikes and reels it in; crumbs fly as it chews",
+     "The beach ball in Play now rolls",
+     "Falling asleep, Bib nods off first",
+     "No more stuttering under the rain cloud when Bib is gloomy",
+     "In the dark the screen's chip now sleeps too (the screen lights a fraction of a second later)"
+    ],
+    "et": [
+     "Bib haarab toitu keelega nagu geko: nõjatub tagasi, sööstab ja tõmbab saagi enda juurde; närides lendab puru",
+     "Mängu rannapall veereb nüüd",
+     "Uinudes tukub Bib enne natuke",
+     "Vihmapilve all kurvastades ei jää Bib enam toppama",
+     "Pimedas magab nüüd ka ekraani kiip (ekraan süttib sekundi murdosa hiljem)"
+    ]
+   },
    {
     "version": "1.37.0",
     "new": [
