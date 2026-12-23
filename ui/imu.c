@@ -84,3 +84,11 @@ int imu_feed(imu_t *m, float ax, float ay, float az, float dt)
     }
     return ev;
 }
+
+void imu_lean(imu_lean_t *l, float ax, float ay, float dt)
+{
+    if (!l->ready) l->bx = ax, l->by = ay, l->ready = true;
+    float k = 1 - expf(-dt / 6.0f);
+    l->bx += (ax - l->bx) * k, l->by += (ay - l->by) * k;
+    l->x = -(ax - l->bx), l->y = ay - l->by;
+}

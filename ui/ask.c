@@ -377,6 +377,7 @@ static void tick(lv_timer_t *t)
 
 static void touch(lv_event_t *e)
 {
+    if (shell_on_handle()) return; /* the way back, no question */
     lv_event_code_t code = lv_event_get_code(e);
     bool on_box = lv_event_get_current_target(e) == ak.box; /* on the text a drag scrolls: only a held finger asks */
     if (code == LV_EVENT_PRESSED && on_box) ak.follow = false;

@@ -30,6 +30,7 @@
 #include "gallery.h"
 #include "bib.h"
 #include "shell.h"
+#include "theme.h"
 #include "alarm.h"
 #include "phone.h"
 #include "mic.h"
@@ -790,6 +791,7 @@ static uint8_t *chunk_buf[2]; /* internal DMA buffers the rows go out through, a
 static lv_area_t box, dirty = {0, LCD_H, LCD_W - 1, -1}; /* the rows to send, the rows changed so far */
 static const uint16_t *frame;
 static lv_display_t *disp_flushing;
+static volatile bool flush_due; /* LVGL waits for its frame to go out */
 /* stream_rows_per_ms must stay well above the scan's ~28 rows/ms */
 
 void ui_lock(void) { xSemaphoreTakeRecursive(ui_mutex, portMAX_DELAY); }
@@ -827,7 +829,7 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     box = (lv_area_t){0, dirty.y1 & ~1, LCD_W - 1, dirty.y2 | 1}; /* whole rows: contiguous in the frame */
     if (box.y2 >= LCD_H) box.y2 = LCD_H - 1;
     dirty = (lv_area_t){0, LCD_H, LCD_W - 1, -1};
-    frame = (const uint16_t *)px, disp_flushing = d;
+    frame = (const uint16_t *)px, disp_flushing = d, flush_due = true;
     xSemaphoreTake(flushed, 0); /* a "done" left over from a flush nobody waited for */
     xSemaphoreGive(stream_req);
 }
@@ -835,12 +837,23 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 /* One address window for the rows, then the pixels in chunks: copied from the PSRAM frame into one internal
    buffer while the other goes out by DMA (RAMWR, then "memory write continue"). No allocation per frame: the SPI
    driver's own bounce buffers came from the little internal RAM left with BLE on and slowed the stream. */
-static void rows_out(int y1, int y2, const uint16_t *src)
+static void rows_window(int y1, int y2)
 {
     const int x1 = 6, x2 = LCD_W - 1 + 6; /* the panel's column offset, as the BSP sets it */
     uint8_t ca[4] = {x1 >> 8, x1 & 0xFF, x2 >> 8, x2 & 0xFF}, ra[4] = {y1 >> 8, y1 & 0xFF, y2 >> 8, y2 & 0xFF};
     esp_lcd_panel_io_tx_param(lcd_io, 0x02 << 24 | 0x2A << 8, ca, 4);
     esp_lcd_panel_io_tx_param(lcd_io, 0x02 << 24 | 0x2B << 8, ra, 4);
+}
+
+static void rows_done(void) /* all out */
+{
+    for (int k = 0; k < 2; k++) xSemaphoreTake(chunk_free, pdMS_TO_TICKS(100));
+    for (int k = 0; k < 2; k++) xSemaphoreGive(chunk_free);
+}
+
+static void rows_out(int y1, int y2, const uint16_t *src)
+{
+    rows_window(y1, y2);
     size_t total = (size_t)(y2 - y1 + 1) * LCD_W * 2, off = 0;
     for (int n = 0; off < total; n ^= 1) {
         size_t len = total - off < LCD_CHUNK ? total - off : LCD_CHUNK;
@@ -849,8 +862,47 @@ static void rows_out(int y1, int y2, const uint16_t *src)
         esp_lcd_panel_io_tx_color(lcd_io, 0x32 << 24 | (off ? 0x3C : 0x2C) << 8, chunk_buf[n], len);
         off += len;
     }
-    for (int k = 0; k < 2; k++) xSemaphoreTake(chunk_free, pdMS_TO_TICKS(100)); /* all out */
-    for (int k = 0; k < 2; k++) xSemaphoreGive(chunk_free);
+    rows_done();
+}
+
+/* A page sliding over the old one (th_cover): the two are joined row by row on the way to the panel, so nothing is drawn
+   or copied in PSRAM and every pulse gets its frame. LVGL's frame holds the old page and is left alone meanwhile. */
+static struct {
+    const uint16_t *volatile page; /* NULL: no slide */
+    volatile int x;                /* where the new page's left edge is, -LCD_W..LCD_W */
+    volatile bool last;
+} slide;
+static SemaphoreHandle_t slide_over;
+
+static void slide_out(const uint16_t *old, const uint16_t *new, int x)
+{
+    enum { ROWS = LCD_CHUNK / (LCD_W * 2) };
+    rows_window(0, LCD_H - 1);
+    for (int y = 0, n = 0; y < LCD_H; y += ROWS, n ^= 1) {
+        int rows = LCD_H - y < ROWS ? LCD_H - y : ROWS;
+        if (xSemaphoreTake(chunk_free, pdMS_TO_TICKS(100)) != pdTRUE) break;
+        for (int r = 0; r < rows; r++) {
+            uint16_t *to = (uint16_t *)chunk_buf[n] + r * LCD_W;
+            const uint16_t *a = old + (y + r) * LCD_W, *b = new + (y + r) * LCD_W;
+            if (x >= 0) memcpy(to, a, x * 2), memcpy(to + x, b, (LCD_W - x) * 2);
+            else memcpy(to, b - x, (LCD_W + x) * 2), memcpy(to + LCD_W + x, a + LCD_W + x, -x * 2);
+        }
+        esp_lcd_panel_io_tx_color(lcd_io, 0x32 << 24 | (y ? 0x3C : 0x2C) << 8, chunk_buf[n], rows * LCD_W * 2);
+    }
+    rows_done();
+}
+
+static void slide_show(const uint16_t *page, int x) /* LVGL's task: only says where, the panel task sends the newest */
+{
+    if (page) {
+        if (!slide.page) slide.last = false, xSemaphoreTake(slide_over, 0);
+        slide.x = x, slide.page = page;
+        xSemaphoreGive(stream_req);
+    } else if (slide.page) {
+        slide.last = true;
+        xSemaphoreGive(stream_req);
+        xSemaphoreTake(slide_over, portMAX_DELAY); /* the page is freed after this */
+    }
 }
 
 /* sends the changed rows: on the next blanking, in one go (one address window, the SPI driver streams the rest).
@@ -872,6 +924,17 @@ static void panel_task(void *arg)
             if (was != panel_lit) ESP_LOGI(TAG, "screen %s", !panel_lit ? "off" : panel_lit < 100 ? "dimmed" : "on"); /* not each step of a fade */
         }
         if (!req) continue;
+        if (!flush_due) {
+            if (!slide.page) continue;
+            xSemaphoreTake(te_sem, 0);
+            xSemaphoreTake(te_sem, pdMS_TO_TICKS(25));
+            bool last = slide.last; /* before x: the last one is where it ends */
+            frames_sent++, frames_total++;
+            slide_out(frame, slide.page, slide.x);
+            if (last) slide.page = NULL, xSemaphoreGive(slide_over);
+            continue;
+        }
+        flush_due = false;
         int64_t t0 = esp_timer_get_time();
         xSemaphoreTake(te_sem, 0);                 /* an old pulse does not count */
         xSemaphoreTake(te_sem, pdMS_TO_TICKS(25)); /* go on regardless if TE ever stops */
@@ -882,6 +945,7 @@ static void panel_task(void *arg)
         int64_t t2 = esp_timer_get_time();
         lv_display_flush_ready(disp_flushing);
         xSemaphoreGive(flushed);
+        if (slide.page) xSemaphoreGive(stream_req); /* a slide began while this went out */
         te_wait_ms += ((t1 - t0) / 1000.0f - te_wait_ms) * 0.1f;
         if (t2 > t1) stream_rows_per_ms += ((r.y2 - r.y1 + 1) * 1000.0f / (t2 - t1) - stream_rows_per_ms) * 0.1f;
         if (t2 > t1) stream_mb_s += ((float)LCD_W * (r.y2 - r.y1 + 1) * 2 / (t2 - t1) - stream_mb_s) * 0.1f;
@@ -996,6 +1060,7 @@ static lv_display_t *display_start(void)
     for (int k = 0; k < 2; k++) chunk_buf[k] = heap_caps_malloc(LCD_CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     assert(chunk_buf[0] && chunk_buf[1]);
     stream_req = xSemaphoreCreateBinary();
+    slide_over = xSemaphoreCreateBinary();
     flushed = xSemaphoreCreateBinary();
     ui_mutex = xSemaphoreCreateRecursiveMutex();
     gpio_config_t te = {.pin_bit_mask = 1ULL << LCD_TE_GPIO, .mode = GPIO_MODE_INPUT, .intr_type = GPIO_INTR_POSEDGE};
@@ -1013,6 +1078,7 @@ static lv_display_t *display_start(void)
     lv_display_set_buffers(disp, fb, NULL, fb_size, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(disp, flush_cb);
     lv_display_set_flush_wait_cb(disp, flush_wait);
+    th_cover_host(slide_show);
 
     bsp_display_cfg_t tcfg = {.touch_flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 1}};
     ESP_ERROR_CHECK(bsp_touch_new(&tcfg, &lcd_touch));

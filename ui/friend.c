@@ -125,10 +125,11 @@ static void named(void)
 }
 
 /* ---------- the toast: «Боба: люблю» over whatever is on screen ---------- */
+#define OFF_FOOT 200 /* px down: off the glass */
 static void toast_end(lv_timer_t *t)
 {
     (void)t;
-    if (fr.toast) lv_obj_delete(fr.toast);
+    if (fr.toast) th_pop_out(fr.toast, th_exec_y, 0, OFF_FOOT);
     fr.toast = NULL, fr.toast_timer = NULL;
 }
 
@@ -148,6 +149,7 @@ static void toast(const char *text)
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         fr.toast_timer = lv_timer_create(toast_end, 6000, NULL);
         lv_timer_set_repeat_count(fr.toast_timer, 1);
+        th_move(l, th_exec_y, OFF_FOOT, 0, 220);
     } else lv_timer_reset(fr.toast_timer);
     lv_label_set_text(fr.toast, text);
     lv_obj_align(fr.toast, LV_ALIGN_BOTTOM_MID, 0, -58);
@@ -215,7 +217,7 @@ static struct {
 
 static void card_close(void)
 {
-    if (game.card) lv_obj_delete(game.card);
+    if (game.card) th_pop_out(game.card, th_exec_y, 0, 360);
     game.card = NULL;
 }
 
@@ -330,6 +332,7 @@ static void card_show(void)
         lv_obj_set_size(b, 130, 64);
         lv_obj_align(b, LV_ALIGN_TOP_MID, yes ? 74 : -74, 154);
     }
+    th_move(c, th_exec_y, 360, 0, 220); /* up from the foot, and back there */
 }
 
 static void game_theirs(uint8_t count, uint8_t value)

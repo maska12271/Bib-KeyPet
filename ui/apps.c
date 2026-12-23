@@ -1,6 +1,7 @@
 /* The menu's apps. Each one builds its screen in open() and cleans its timers in close().
    Colours and fonts are theme.h's. */
 #include "doodle.h"
+#include "imu.h"
 #include "maze.h"
 #include "mic.h"
 #include "phone.h"
@@ -14,6 +15,7 @@
 #include "gallery.h"
 #include "friend.h"
 #include "games.h"
+#include "day.h"
 #include "ask.h"
 #include "alarm.h"
 #include "cal.h"
@@ -30,11 +32,14 @@ static lv_obj_t *dot(lv_obj_t *parent, int x, int y, int size, uint32_t color)
     return th_box(parent, x - size / 2, y - size / 2, size, size, LV_RADIUS_CIRCLE, color);
 }
 
-static void recolor(lv_obj_t *o, uint32_t color) { lv_obj_set_style_bg_color(o, lv_color_hex(color), 0); }
+static void recolor(lv_obj_t *o, uint32_t color) /* only a change is redrawn */
+{
+    if (lv_color_to_u32(lv_obj_get_style_bg_color(o, 0)) != lv_color_to_u32(lv_color_hex(color))) lv_obj_set_style_bg_color(o, lv_color_hex(color), 0);
+}
 
 /* How a page is worked when nothing on it says so (tilting, shaking, a tap anywhere): a line that fades after a few
    seconds. y < 0: in the middle, on a plate, over what is there. */
-static void how_to(lv_obj_t *scr, const char *text, int y)
+static lv_obj_t *how_to(lv_obj_t *scr, const char *text, int y)
 {
     lv_obj_t *l = th_text(scr, y < 0 ? th->small : th->tiny, y < 0 ? th->text : th->dim, th_label(text));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
@@ -47,6 +52,7 @@ static void how_to(lv_obj_t *scr, const char *text, int y)
         lv_obj_center(l);
     } else lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y);
     lv_obj_fade_out(l, 600, 3500);
+    return l;
 }
 
 /* what the settings panel needs from the device: apps_settings_host() in shell.h */
@@ -168,7 +174,7 @@ static struct {
     lv_obj_t *window, *hands[3];
     lv_point_precise_t pts[3][2], ticks[60][2];
     lv_timer_t *timer;
-    int sec; /* the second shown */
+    int sec, day; /* the second and the day shown */
 } ck;
 
 
@@ -186,7 +192,12 @@ static void clock_tick(lv_timer_t *t)
         ck.pts[i][1] = (lv_point_precise_t){SCR / 2 + sx * len[i], SCR / 2 + cy * len[i]};
         lv_line_set_points(ck.hands[i], ck.pts[i], 2);
     }
-    lv_label_set_text_fmt(ck.window, "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
+    if (tm.tm_yday == ck.day) return;
+    ck.day = tm.tm_yday; /* the weekday and the date, once the phone has told them */
+    char s[64];
+    snprintf(s, sizeof s, tr(TX_CAL_DATE), tr((tx_t)(TX_WD1 + (tm.tm_wday + 6) % 7)), tm.tm_mday, tr((tx_t)(TX_MONTHG1 + tm.tm_mon)));
+    lv_label_set_text(ck.window, th_label(s));
+    lv_obj_set_flag(ck.window, LV_OBJ_FLAG_HIDDEN, !alarm_clock_known());
 }
 
 
@@ -223,7 +234,7 @@ static void clock_open(lv_obj_t *scr)
         lv_obj_set_style_line_color(ck.hands[i], lv_color_hex(color[i]), 0);
     }
     dot(scr, SCR / 2, SCR / 2, 18, th->accent);
-    ck.sec = -1;
+    ck.sec = ck.day = -1;
     clock_tick(NULL);
     ck.timer = lv_timer_create(clock_tick, 250, NULL);
 }
@@ -236,8 +247,10 @@ static void clock_close(void) { lv_timer_delete(ck.timer); }
 static struct {
     int minutes;
     bool running, open;
+    bool more;   /* this run is the minute more asked for when it rang */
+    bool missed; /* it rang and nobody came: 00:00 at the foot of Bib's face till the timer is opened or started */
     uint32_t end_tick, left_ms; /* left_ms when paused */
-    lv_obj_t *arc, *time, *start;
+    lv_obj_t *arc, *time, *start, *quick;
     lv_timer_t *ui;
 } tm_ = {.minutes = 5};
 
@@ -260,6 +273,7 @@ static void timer_ui(lv_timer_t *t)
     th_set_text(lv_obj_get_child(tm_.start, 0), tm_.running ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
     if (!fresh) lv_arc_set_value(tm_.arc, (int32_t)((left + 59999) / 60000));
     lv_obj_set_state(tm_.arc, LV_STATE_DISABLED, !fresh); /* the knob only sets a fresh timer */
+    if (lv_obj_has_flag(tm_.quick, LV_OBJ_FLAG_HIDDEN) == fresh) lv_obj_set_flag(tm_.quick, LV_OBJ_FLAG_HIDDEN, !fresh);
 }
 
 /* A timer at work (running, or paused part way) shows at the foot of Bib's face: a ring that empties, and the time left.
@@ -299,8 +313,8 @@ static void timer_foot_create(lv_obj_t *scr)
 
 static void timer_foot(void)
 {
-    uint32_t total = (uint32_t)tm_.minutes * 60000, left = timer_left();
-    bool show = tm_.running || (left && left < total), hidden = lv_obj_has_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
+    uint32_t total = (uint32_t)(tm_.more ? 1 : tm_.minutes) * 60000, left = tm_.missed ? 0 : timer_left();
+    bool show = tm_.missed || tm_.running || (left && left < total), hidden = lv_obj_has_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
     if (!show) {
         if (!hidden) lv_obj_add_flag(tf.box, LV_OBJ_FLAG_HIDDEN);
         return;
@@ -317,17 +331,20 @@ static void timer_foot(void)
 
 const char *apps_timer_foot(void) { return tf.box && !lv_obj_has_flag(tf.box, LV_OBJ_FLAG_HIDDEN) ? lv_label_get_text(tf.text) : ""; }
 
+static void timer_over(int how) /* the ring is done with */
+{
+    if (how == TIMER_MORE) tm_.left_ms = 60000, tm_.end_tick = lv_tick_get() + 60000, tm_.running = tm_.more = true;
+    else if (how == TIMER_MISSED) tm_.missed = true, bib_react(BIB_HURT, 4, "timer missed");
+    else bib_react(BIB_HAPPY, 2, "timer off");
+    timer_ui(NULL);
+}
+
 static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app is closed */
 {
     (void)t;
-    if (tm_.running && timer_left() == 0) {
-        tm_.running = false;
-        tm_.left_ms = (uint32_t)tm_.minutes * 60000;
-        shell_home();
-        bib_wake(); /* the screen may have gone dark meanwhile */
-        bib_react(BIB_SURPRISED, 4, "time's up");
-        voice_say(VOICE_ALARM); /* an alarm, not his chatter: rings with his voice off too (night and volume 0 still hush it) */
-    }
+    /* over whatever page is open, till it is stopped: with his voice off, the volume at 0 and at night too */
+    if (tm_.running && timer_left() == 0 && alarm_timer(tm_.more ? 1 : tm_.minutes, night.now, timer_over))
+        tm_.running = tm_.more = false, tm_.left_ms = (uint32_t)tm_.minutes * 60000, timer_ui(NULL);
     timer_foot();
 }
 
@@ -343,14 +360,22 @@ static void timer_start(lv_event_t *e)
 {
     (void)e;
     if (tm_.running) tm_.left_ms = timer_left(), tm_.running = false;
-    else tm_.end_tick = lv_tick_get() + tm_.left_ms, tm_.running = true;
+    else tm_.end_tick = lv_tick_get() + tm_.left_ms, tm_.running = true, tm_.missed = false;
     timer_ui(NULL);
+}
+
+static void timer_quick(lv_event_t *e) /* one tap: set and off it goes */
+{
+    if (!shell_tapped()) return;
+    tm_.minutes = (int)(intptr_t)lv_event_get_user_data(e);
+    tm_.left_ms = (uint32_t)tm_.minutes * 60000;
+    timer_start(NULL);
 }
 
 static void timer_reset(lv_event_t *e)
 {
     (void)e;
-    tm_.running = false;
+    tm_.running = tm_.more = false;
     tm_.left_ms = (uint32_t)tm_.minutes * 60000;
     if (tm_.arc) lv_arc_set_value(tm_.arc, tm_.minutes);
     timer_ui(NULL);
@@ -381,7 +406,7 @@ static bool timer_button(int id)
 static void timer_open(lv_obj_t *scr)
 {
     if (!tm_.running && !tm_.left_ms) tm_.left_ms = (uint32_t)tm_.minutes * 60000;
-    tm_.open = true;
+    tm_.open = true, tm_.missed = false;
     tm_.arc = lv_arc_create(scr);
     lv_obj_set_size(tm_.arc, 400, 400);
     lv_obj_center(tm_.arc);
@@ -400,7 +425,23 @@ static void timer_open(lv_obj_t *scr)
     lv_obj_add_event_cb(tm_.arc, timer_set, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_flag(tm_.arc, LV_OBJ_FLAG_ADV_HITTEST); /* only the ring itself is the knob's: the middle belongs to the page */
     tm_.time = th_text(scr, th->digits, th->text, "");
-    lv_obj_align(tm_.time, LV_ALIGN_CENTER, 0, -30);
+    lv_obj_align(tm_.time, LV_ALIGN_CENTER, 0, -14);
+    tm_.quick = lv_obj_create(scr); /* the usual ones, while nothing is counted */
+    lv_obj_remove_style_all(tm_.quick);
+    lv_obj_set_size(tm_.quick, 246, 84);
+    lv_obj_align(tm_.quick, LV_ALIGN_TOP_MID, 0, 70);
+    lv_obj_remove_flag(tm_.quick, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    th_text_at(tm_.quick, th->tiny, th->dim, th_label(tr(TX_MINUTES)), -1, 0);
+    static const int usual[4] = {1, 3, 5, 10};
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *c = th_box(tm_.quick, i * 64, 30, 54, 54, LV_RADIUS_CIRCLE, th->panel);
+        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_set_ext_click_area(c, 5);
+        lv_obj_add_event_cb(c, timer_quick, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)usual[i]);
+        char s[8];
+        snprintf(s, sizeof s, "%d", usual[i]);
+        lv_obj_center(th_text(c, th->small, th->text, s));
+    }
     tm_.start = th_button(scr, LV_SYMBOL_PLAY, true, timer_start);
     lv_obj_set_size(tm_.start, 84, 64);
     lv_obj_align(tm_.start, LV_ALIGN_CENTER, -50, 92);
@@ -457,6 +498,7 @@ static void torch_paint(void)
 
 static void torch_input(lv_event_t *e)
 {
+    if (shell_on_handle()) return; /* the way back */
     lv_event_code_t code = lv_event_get_code(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
@@ -524,7 +566,9 @@ static void meter_set(meter_t *m, float v)
 {
     uint32_t c = v < 0.25f ? th->accent : m->color;
     for (int i = 0; i < METER_N; i++) recolor(m->cells[i], i < (int)roundf(v * METER_N) ? c : th->faint);
-    lv_label_set_text_fmt(m->val, "%d", (int)(v * 100));
+    char s[8];
+    snprintf(s, sizeof s, "%d", (int)(v * 100));
+    th_set_text(m->val, s);
 }
 
 
@@ -543,14 +587,15 @@ static void care_tick(lv_timer_t *t)
     float v[5] = {in.food, in.energy, in.fun, in.love, in.walk};
     for (int i = 0; i < 5; i++) meter_set(&care.m[i], v[i]);
     char s[64];
-    snprintf(s, sizeof s, tr(TX_CARE_LINE), tr(in.asleep ? TX_ASLEEP : TX_AWAKE), in.steps);
-    lv_label_set_text(care.state, th_label(s));
+    int n = snprintf(s, sizeof s, tr(TX_CARE_LINE), tr(in.asleep ? TX_ASLEEP : TX_AWAKE), in.steps);
+    if (bib_feature_on(BIB_F_GOAL)) snprintf(s + n, sizeof s - n, " / %d", STEP_GOAL);
+    th_set_text(care.state, th_label(s)); /* polled twice a second, redrawn on a change */
     bool ok = bib_can_feed(); /* he turned food down: not till he is hungry again */
     lv_obj_set_state(care.feed, LV_STATE_DISABLED, !ok);
-    lv_obj_set_style_text_color(lv_obj_get_child(care.feed, 0), lv_color_hex(ok ? th->bg : th->dim), 0); /* a label has no state of its own */
+    th_set_color(lv_obj_get_child(care.feed, 0), ok ? th->bg : th->dim); /* a label has no state of its own */
     ok = bib_can_play(); /* too tired to play: not till he has rested */
     lv_obj_set_state(care.play, LV_STATE_DISABLED, !ok);
-    lv_obj_set_style_text_color(lv_obj_get_child(care.play, 0), lv_color_hex(ok ? th->text : th->faint), 0);
+    th_set_color(lv_obj_get_child(care.play, 0), ok ? th->text : th->faint);
 }
 
 static void care_feed(lv_event_t *e) { (void)e; shell_home(); bib_feed_start(); } /* three foods to pick, then onto his face */
@@ -587,17 +632,19 @@ static void care_close(void)
     lv_timer_delete(care.timer);
 }
 
-/* ================= ball: roll onto the hearts before the ring runs out; touching the rim starts over ===== */
+/* ================= ball: roll onto the hearts before the ring runs out; touching the rim ends it too ===== */
 
 #define ROUND_MS 20000 /* a full ring */
 #define HEART_MS 2500  /* each heart buys a little time back */
 static struct {
-    lv_obj_t *ball, *star, *score, *ring, *over;
-    int32_t flash_ms;
+    lv_obj_t *ball, *star, *score, *ring, *over, *hint;
+    bool red; /* the ring: ended on the rim */
     lv_timer_t *timer;
-    float x, y, vx, vy, sx, sy, gx, gy, bx, by;
-    bool calibrated, ended;
-    int points, best;
+    float x, y, vx, vy, sx, sy;
+    imu_lean_t lean;
+    bool ended;
+    bool played; /* a round worth the name this time: playing with him counts */
+    int points;
     int32_t left_ms;
     uint32_t last;
 } gm;
@@ -611,7 +658,7 @@ static void game_score(void)
 static void game_ring(void)
 {
     lv_arc_set_value(gm.ring, gm.left_ms * 1000 / ROUND_MS);
-    lv_obj_set_style_arc_color(gm.ring, lv_color_hex(gm.flash_ms > 0 ? 0xFF4245 : th->accent), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(gm.ring, lv_color_hex(gm.red ? 0xFF4245 : th->accent), LV_PART_INDICATOR);
 }
 
 
@@ -622,17 +669,20 @@ static void game_place_star(void)
     lv_obj_set_pos(gm.star, (int32_t)gm.sx - lv_obj_get_width(gm.star) / 2, (int32_t)gm.sy - lv_obj_get_height(gm.star) / 2);
 }
 
-static void game_best(void)
+static bool game_best(void) /* true: beat a real score, he is amazed */
 {
-    if (gm.points <= gm.best) return;
-    if (gm.best >= 3) bib_game(BIB_GAME_RECORD); /* beat a real score: he is amazed */
-    gm.best = gm.points;
+    gm.played |= gm.points >= 3;
+    if (gm.points <= scores.ball) return false;
+    bool record = scores.ball >= 3;
+    if (record) bib_game(BIB_GAME_RECORD);
+    scores.ball = (uint16_t)gm.points, scores_keep();
+    return record;
 }
 
 static void game_restart(void)
 {
     gm.x = gm.y = SCR / 2, gm.vx = gm.vy = 0;
-    gm.points = 0, gm.left_ms = ROUND_MS, gm.ended = false;
+    gm.points = 0, gm.left_ms = ROUND_MS, gm.red = false, gm.ended = false;
     game_score();
     lv_obj_add_flag(gm.over, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(gm.ball, LV_OBJ_FLAG_HIDDEN);
@@ -640,37 +690,49 @@ static void game_restart(void)
     game_place_star();
 }
 
+static void game_over(bool rim) /* the time ran out, or the ball burst on the rim */
+{
+    gm.ended = true;
+    bool record = game_best();
+    if (!record) voice_say(VOICE_SAD);
+    char s[96];
+    snprintf(s, sizeof s, tr(rim ? TX_BALL_RIM : TX_BALL_OVER), gm.points, scores.ball);
+    lv_label_set_text(gm.over, th_label(s));
+    lv_obj_remove_flag(gm.over, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(gm.hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(gm.ball, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(gm.star, LV_OBJ_FLAG_HIDDEN);
+    if (rim) gm.red = true, fx_burst(lv_obj_get_screen(gm.ball), (int)gm.x, (int)gm.y, th->text, 12, 80); /* the ring stays red */
+    fx_peek(lv_obj_get_screen(gm.ball), record ? BIB_AMAZED : gm.points >= 3 ? BIB_HAPPY : BIB_SAD, 384);
+    game_ring();
+}
+
 static void game_tick(lv_timer_t *t)
 {
     (void)t;
     uint32_t el = lv_tick_elaps(gm.last);
     gm.last = lv_tick_get();
-    if (gm.ended) return;
+    if (gm.ended || shell_covered()) return;
     float dt = fminf(el / 1000.0f, 0.05f);
     if ((gm.left_ms -= (int32_t)el) <= 0) { /* time's up */
-        gm.ended = true, gm.left_ms = 0;
-        game_best();
-        char s[96];
-        snprintf(s, sizeof s, tr(TX_BALL_OVER), gm.points, gm.best);
-        lv_label_set_text(gm.over, th_label(s));
-        lv_obj_remove_flag(gm.over, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(gm.ball, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(gm.star, LV_OBJ_FLAG_HIDDEN);
+        gm.left_ms = 0;
+        game_over(false);
+        return; /* the round is over: no heart, no rim */
     }
-    gm.flash_ms -= (int32_t)el;
     game_ring();
-    gm.vx += gm.gx * 1600 * dt, gm.vy += gm.gy * 1600 * dt;
+    gm.vx += gm.lean.x * 1600 * dt, gm.vy += gm.lean.y * 1600 * dt;
     gm.vx *= 0.985f, gm.vy *= 0.985f;
     gm.x += gm.vx * dt, gm.y += gm.vy * dt;
     float rim = SCR / 2 - 18 - 22;
-    if (hypotf(gm.x - SCR / 2, gm.y - SCR / 2) > rim) { /* touched the rim: the count starts over */
-        game_best();
-        game_restart();
-        gm.flash_ms = 600;
+    if (hypotf(gm.x - SCR / 2, gm.y - SCR / 2) > rim) {
+        game_over(true);
         return;
     }
     if (hypotf(gm.x - gm.sx, gm.y - gm.sy) < 38) {
         gm.points++;
+        fx_ring(lv_obj_get_screen(gm.ball), (int)gm.sx, (int)gm.sy, th->accent, 34);
+        fx_burst(lv_obj_get_screen(gm.ball), (int)gm.sx, (int)gm.sy, th->accent, 8, 60);
+        voice_say(VOICE_POP);
         gm.left_ms = gm.left_ms + HEART_MS > ROUND_MS ? ROUND_MS : gm.left_ms + HEART_MS;
         game_score();
         game_place_star();
@@ -681,10 +743,7 @@ static void game_tick(lv_timer_t *t)
 static void game_imu(float ax, float ay, float az, float dt)
 {
     (void)az;
-    if (!gm.calibrated) gm.bx = ax, gm.by = ay, gm.calibrated = true;
-    float k = 1 - expf(-dt / 6.0f); /* slowly follow the way the keychain is held */
-    gm.bx += (ax - gm.bx) * k, gm.by += (ay - gm.by) * k;
-    gm.gx = -(ax - gm.bx), gm.gy = ay - gm.by; /* downhill on the screen */
+    imu_lean(&gm.lean, ax, ay, dt);
 }
 
 static void game_tap(lv_event_t *e)
@@ -702,9 +761,7 @@ static bool game_button(int id) /* top starts a new round once time is up */
 
 static void game_open(lv_obj_t *scr)
 {
-    int best = gm.best;
     memset(&gm, 0, sizeof gm);
-    gm.best = best;
     gm.last = lv_tick_get();
     gm.ring = lv_arc_create(scr); /* the time left, running down around the rim */
     lv_obj_set_size(gm.ring, SCR - 16, SCR - 16);
@@ -732,14 +789,14 @@ static void game_open(lv_obj_t *scr)
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, game_tap, LV_EVENT_CLICKED, NULL);
     game_restart();
-    how_to(scr, tr(TX_BALL_HELP), -1);
+    gm.hint = how_to(scr, tr(TX_BALL_HELP), -1);
     gm.timer = lv_timer_create(game_tick, 16, NULL);
 }
 
 static void game_close(void)
 {
     lv_timer_delete(gm.timer);
-    if (gm.best >= 3) bib_action(BIB_ACT_PLAY); /* playing with him counts */
+    if (gm.played || gm.points >= 3) bib_action(BIB_ACT_PLAY); /* playing with him counts */
 }
 
 /* ================= maze: tilt the ball from the top left corner to the mark in the bottom right ================= */
@@ -754,9 +811,10 @@ static struct {
     maze_t m;
     lv_obj_t *walls, *ball, *goal, *label;
     lv_timer_t *timer;
-    float bx, by, gx, gy, next_in; /* the hand's usual pose, the push now; next_in > 0: solved, the next one comes */
-    bool calibrated;
-    int level, solved;
+    imu_lean_t lean;
+    float next_in; /* > 0: solved, the next one comes */
+    uint32_t ms;   /* the time so far */
+    int solved;
     uint32_t last;
 } mz;
 static lv_draw_buf_t *mz_buf; /* kept between games: one allocation */
@@ -775,8 +833,8 @@ static void mz_place(lv_obj_t *o, float x, float y) /* centre an object on a maz
 
 static void mz_new(void)
 {
-    maze_new(&mz.m, mz_sizes[mz.level], MZ_SIDE, lv_rand(1, 0x7FFFFFFF));
-    mz.next_in = 0;
+    maze_new(&mz.m, mz_sizes[scores.maze], MZ_SIDE, lv_rand(1, 0x7FFFFFFF));
+    mz.next_in = 0, mz.ms = 0;
     mz_draw();
     int d = (int)(mz.m.r * 2), g = (int)(mz.m.c * 0.44f);
     lv_obj_set_size(mz.ball, d, d);
@@ -784,34 +842,66 @@ static void mz_new(void)
     mz_place(mz.goal, (mz.m.n - 0.5f) * mz.m.c, (mz.m.n - 0.5f) * mz.m.c);
     mz_place(mz.ball, mz.m.x, mz.m.y);
     char s[48];
-    snprintf(s, sizeof s, tr(TX_LEVEL), mz.level + 1);
+    snprintf(s, sizeof s, tr(TX_LEVEL), scores.maze + 1);
     lv_label_set_text(mz.label, th_label(s));
+}
+
+static const char *mz_time(char *s, size_t size, int tenths)
+{
+    snprintf(s, size, "%d:%02d", tenths / 600, tenths / 10 % 60);
+    return s;
+}
+
+static void mz_won(void) /* sparks, how long it took and the level's best, Bib looks in; then a bigger one */
+{
+    uint16_t *best = &scores.maze_t[scores.maze];
+    int now = mz.ms / 100 > 65000 ? 65000 : (int)(mz.ms / 100);
+    bool first = !*best, record = !first && now < *best;
+    char s[64], a[12], b[12];
+    if (first) mz_time(s, sizeof s, now);
+    else if (record) snprintf(s, sizeof s, "%s%s", mz_time(a, sizeof a, now), tr(TX_RT_RECORD));
+    else snprintf(s, sizeof s, tr(TX_MAZE_BEST), mz_time(a, sizeof a, now), mz_time(b, sizeof b, *best));
+    lv_label_set_text(mz.label, th_label(s));
+    if (first || record) *best = (uint16_t)now;
+    mz.solved++, mz.next_in = 2.4f;
+    if (scores.maze < 3) scores.maze++;
+
+    if (first || record || best != &scores.maze_t[scores.maze]) scores_keep();
+    lv_obj_t *scr = lv_obj_get_screen(mz.ball);
+    int x = (int)((SCR - MZ_SIDE) / 2 + mz.m.x), y = (int)((SCR - MZ_SIDE) / 2 + mz.m.y);
+    fx_ring(scr, x, y, th->accent, 50);
+    fx_burst(scr, x, y, th->accent, 10, 90);
+    fx_burst(scr, x, y, 0xFFC04A, 8, 60);
+    voice_say(VOICE_HAPPY);
+    fx_peek(scr, record ? BIB_AMAZED : BIB_HAPPY, FX_PEEK_Y);
 }
 
 static void mz_tick(lv_timer_t *t)
 {
     (void)t;
-    float dt = fminf(lv_tick_elaps(mz.last) / 1000.0f, 0.05f); /* never more than half a cell a frame: see maze_test */
+    uint32_t el = lv_tick_elaps(mz.last);
+    float dt = fminf(el / 1000.0f, 0.05f); /* never more than half a cell a frame: see maze_test */
     mz.last = lv_tick_get();
+    if (shell_covered()) return;
     if (mz.next_in > 0) { /* solved: a moment to see it, then a bigger one */
-        if ((mz.next_in -= dt) <= 0) mz.level = mz.level + 1 < 4 ? mz.level + 1 : 3, mz_new();
+        if ((mz.next_in -= dt) <= 0) mz_new();
         return;
     }
-    maze_step(&mz.m, mz.gx * MZ_PUSH, mz.gy * MZ_PUSH, dt);
+    mz.ms += el;
+    maze_step(&mz.m, mz.lean.x * MZ_PUSH, mz.lean.y * MZ_PUSH, dt);
     mz_place(mz.ball, mz.m.x, mz.m.y);
-    if (maze_done(&mz.m)) {
-        mz.solved++, mz.next_in = 0.8f;
-        voice_say(VOICE_HAPPY);
-    }
+    if (maze_done(&mz.m)) mz_won();
+}
+
+void apps_maze_solve(void) /* the simulator's: the ball put on the mark */
+{
+    mz.m.x = mz.m.y = (mz.m.n - 0.5f) * mz.m.c;
 }
 
 static void mz_imu(float ax, float ay, float az, float dt)
 {
     (void)az;
-    if (!mz.calibrated) mz.bx = ax, mz.by = ay, mz.calibrated = true;
-    float k = 1 - expf(-dt / 6.0f); /* slowly follow the way the keychain is held, as the ball game does */
-    mz.bx += (ax - mz.bx) * k, mz.by += (ay - mz.by) * k;
-    mz.gx = -(ax - mz.bx), mz.gy = ay - mz.by; /* downhill on the screen */
+    imu_lean(&mz.lean, ax, ay, dt);
 }
 
 static bool mz_button(int id) /* top: another maze of this size */
@@ -823,9 +913,9 @@ static bool mz_button(int id) /* top: another maze of this size */
 
 static void mz_open(lv_obj_t *scr)
 {
-    int level = mz.level, solved = mz.solved;
+    int solved = mz.solved;
     memset(&mz, 0, sizeof mz);
-    mz.level = level, mz.solved = solved;
+    mz.solved = solved;
     if (!mz_buf) mz_buf = lv_draw_buf_create(MZ_IMG, MZ_IMG, LV_COLOR_FORMAT_A8, 0);
     LV_ASSERT_MALLOC(mz_buf);
     mz.walls = lv_image_create(scr);
@@ -978,6 +1068,7 @@ static void nz_update(lv_timer_t *t)
     lv_arc_set_value(nz.arc, (int32_t)fminf(NZ_HI, fmaxf(NZ_LO, db)));
     lv_obj_set_style_arc_color(nz.arc, lv_color_hex(nz_bands[nz_band(db)].color), LV_PART_INDICATOR);
     lv_label_set_text_fmt(nz.num, "%d", (int)lroundf(nz.slow));
+    th_set_text(nz.unit, tr(TX_DB)); /* the microphone may have come on since */
     lv_obj_set_style_text_color(nz.num, lv_color_hex(c), 0);
     lv_label_set_text(nz.word, th_label(tr(nz_bands[b].word)));
     lv_obj_set_style_text_color(nz.word, lv_color_hex(c), 0);
@@ -1026,10 +1117,10 @@ static void nz_open(lv_obj_t *scr)
     lv_obj_set_style_arc_width(a, 10, LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(a, th->radius > 0, 0);
     lv_obj_set_style_arc_rounded(a, th->radius > 0, LV_PART_INDICATOR);
-    nz.num = th_text(scr, th->digits, th->text, mic_on() ? "" : "--");
+    nz.num = th_text(scr, th->digits, th->text, "");
     lv_obj_align(nz.num, LV_ALIGN_CENTER, 0, -50);
     nz.unit = th_text(scr, th->small, th->dim, "");
-    lv_label_set_text(nz.unit, tr(TX_DB)); /* the unit keeps its case */
+    if (mic_on()) lv_label_set_text(nz.unit, tr(TX_DB)); /* the unit keeps its case */
     lv_obj_align(nz.unit, LV_ALIGN_CENTER, 0, 14);
     nz.word = th_text(scr, th->body, th->dim, mic_on() ? "" : tr(TX_NO_MIC));
     lv_obj_align(nz.word, LV_ALIGN_CENTER, 0, 52);
@@ -1039,7 +1130,7 @@ static void nz_open(lv_obj_t *scr)
     lv_obj_align(nz.span, LV_ALIGN_TOP_MID, 0, 364);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE); /* a tap starts the min/max and the bars over */
     lv_obj_add_event_cb(scr, nz_tap, LV_EVENT_SHORT_CLICKED, NULL);
-    how_to(scr, tr(TX_NOISE_RESET), 396);
+    if (mic_on()) how_to(scr, tr(TX_NOISE_RESET), 396);
     nz.timer = lv_timer_create(nz_update, 100, NULL);
     nz_update(NULL);
 }
@@ -1225,11 +1316,11 @@ const char *apps_panel_foot(void) { return !qs.scr ? "-" : qs.said_at ? "said" :
 static void qs_foot_tap(lv_event_t *e) /* the next alarm: its page; the version: about */
 {
     (void)e;
-    if (qs.foot_alarm >= 0) shell_open("alarm");
-    else if (!qs.said_at) shell_open("about");
+    if (qs.foot_alarm >= 0) shell_open_from_panel("alarm");
+    else if (!qs.said_at) shell_open_from_panel("about");
 }
 
-static void qs_about(lv_event_t *e) { (void)e; shell_open("about"); }
+static void qs_about(lv_event_t *e) { (void)e; shell_open_from_panel("about"); }
 
 static void qs_say(int t) /* what a button now does, in words: the symbols alone do not say */
 {
@@ -1249,7 +1340,7 @@ static void qs_tap(lv_event_t *e)
 {
     int t = (int)(intptr_t)lv_event_get_user_data(e);
     if (t == QS_LOCK) { shell_lock(true); return; } /* the pocket lock, and back to his face */
-    if (t == QS_FIND || t == QS_TORCH) { shell_open(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back goes to Bib */
+    if (t == QS_FIND || t == QS_TORCH) { shell_open_from_panel(t == QS_FIND ? "find" : "torch"); return; } /* their own screens; back comes here */
     if (t == QS_ECO) bib_eco(!bib_eco_on());
     else if (t == QS_VOICE) bib_feature(BIB_F_VOICE, !bib_feature_on(BIB_F_VOICE));
     else if (t == QS_NIGHT) apps_night_set(!night.now);
@@ -1272,7 +1363,7 @@ static void qs_bt_held(lv_event_t *e) /* held: the page behind the switch */
 {
     (void)e;
     lv_indev_wait_release(lv_indev_active()); /* the finger's release is nobody's */
-    shell_open("bt");
+    shell_open_from_panel("bt");
 }
 
 void apps_save(void) { host.save(); }
@@ -1400,13 +1491,13 @@ static void about_close(void) { lv_timer_delete(ab.timer); }
 
 /* ================= reaction: wait for the green, then tap as fast as you can ================= */
 /* A tap or the top button starts; after 1.5..4 s at random the whole screen turns green; the time to the next tap (or
-   the top button) is the result. Too soon is «рано!». A new best for this sitting makes Bib glad. */
+   the top button) is the result. Too soon is «рано!». A new best makes Bib glad. */
 
 enum { RT_IDLE, RT_WAIT, RT_GO, RT_SHOW };
 static struct {
     lv_obj_t *flash, *word, *num, *unit, *hint, *best;
     lv_timer_t *timer;
-    int state, best_ms; /* best: this sitting, 0 none yet */
+    int state;
     uint32_t go_at, shown_at;
     char report[16];
 } rt;
@@ -1429,7 +1520,7 @@ static void rt_paint(uint32_t bg, const char *word, const char *hint) /* the big
     lv_obj_set_style_text_color(rt.word, lv_color_hex(ink), 0);
     lv_obj_set_style_text_color(rt.hint, lv_color_hex(bg == th->bg ? th->dim : 0x000000), 0);
     char t[40] = "";
-    if (rt.best_ms) snprintf(t, sizeof t, tr(TX_BEST_MS), rt.best_ms);
+    if (scores.reaction) snprintf(t, sizeof t, tr(TX_BEST_MS), scores.reaction);
     lv_label_set_text(rt.best, th_label(t));
     lv_obj_set_style_text_color(rt.best, lv_color_hex(bg == th->bg ? th->dim : 0x000000), 0);
 }
@@ -1446,8 +1537,8 @@ static void rt_press(void)
         voice_say(VOICE_HMPH);
     } else { /* RT_GO: the time */
         int ms = (int)lv_tick_elaps(rt.shown_at);
-        bool record = !rt.best_ms || ms < rt.best_ms;
-        if (record) rt.best_ms = ms;
+        bool record = !scores.reaction || ms < scores.reaction;
+        if (record) scores.reaction = (uint16_t)(ms > 0 ? ms : 1), scores_keep();
         rt.state = RT_SHOW;
         snprintf(rt.report, sizeof rt.report, "%d", ms);
         lv_label_set_text_fmt(rt.num, "%d", ms);
@@ -1466,15 +1557,13 @@ static void rt_tick(lv_timer_t *t)
     rt_paint(0x30D158, tr(TX_RT_GO), "");
 }
 
-static void rt_touch(lv_event_t *e) { (void)e; rt_press(); } /* on the press itself, not the release: no lost ms */
+static void rt_touch(lv_event_t *e) { (void)e; if (rt.state == RT_GO || !shell_on_handle()) rt_press(); } /* on the press itself, not the release: no lost ms */
 static bool rt_button(int id) { if (id != BIB_BTN_PWR) return false; rt_press(); return true; }
 static void rt_close(void) { if (rt.timer) lv_timer_delete(rt.timer), rt.timer = NULL; }
 
 static void rt_open(lv_obj_t *scr)
 {
-    int best = rt.best_ms;
     memset(&rt, 0, sizeof rt);
-    rt.best_ms = best;
     rt.flash = th_box(scr, 0, 0, SCR, SCR, 0, th->bg); /* a plain fill: fast to paint, unlike a big circle */
     lv_obj_add_flag(rt.flash, LV_OBJ_FLAG_HIDDEN);
     rt.word = th_text(scr, th->title, th->text, "");
@@ -1494,28 +1583,6 @@ static void rt_open(lv_obj_t *scr)
 }
 
 const char *apps_reaction_report(void) { return rt.report; }
-
-/* ================= games: a list of its own in the menu ================= */
-
-static void games_go(void *id) { shell_open(id); }
-static void games_pick(lv_event_t *e) { lv_async_call(games_go, lv_event_get_user_data(e)); } /* after this screen is gone */
-
-static void games_open(lv_obj_t *scr)
-{
-    th_header(scr, tr(TX_GAMES), 40);
-    int n = 0;
-    for (int i = app_count; i < app_total; i++) n += apps[i].group && !strcmp(apps[i].group, "games");
-    int pitch = n > 8 ? 30 : n > 6 ? 46 : n > 5 ? 52 : 60, y = SCR / 2 - n * pitch / 2 + 8, k = 0;
-    for (int i = app_count; i < app_total; i++) {
-        if (!apps[i].group || strcmp(apps[i].group, "games")) continue;
-        lv_obj_t *r = th_box(scr, 40, y + k * pitch, SCR - 80, pitch - 4, th->radius, th->bg);
-        lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(r, games_pick, LV_EVENT_CLICKED, (void *)apps[i].id);
-        lv_obj_center(th_text(r, n > 8 ? th->small : th->body, th->text, app_title(&apps[i])));
-        k++;
-    }
-}
 
 /* a shake for the toys: the jolt over gravity, with a rest so one shake is one throw */
 static bool jolt(float ax, float ay, float az, float dt, float *rest)
@@ -1538,7 +1605,11 @@ static struct {
     lv_timer_t *think, *poll;
     int turn, won, line, mode, wins[3][2]; /* mode 0: with Bib, 1: two on one keychain, 2: with the friend's Bib */
     int round, said;                       /* mode 2: the game being shown, its state last drawn */
+    lv_obj_t *ring, *strike;               /* a nought being drawn; the line through the three */
+    int inking;                            /* the cell whose mark is being drawn, -1 none */
+    lv_point_precise_t ink[2][2], through[2];
 } xo;
+static lv_point_precise_t xo_diag[2][2] = {{{0, 0}, {48, 48}}, {{48, 0}, {0, 48}}}; /* a cross's strokes */
 #define XO_FRIEND 2
 
 static const uint8_t xo_lines[8][3] = {{0, 1, 2}, {3, 4, 5}, {6, 7, 8}, {0, 3, 6}, {1, 4, 7}, {2, 5, 8}, {0, 4, 8}, {2, 4, 6}};
@@ -1596,8 +1667,8 @@ static void xo_draw(void)
         bool going = who && xo.won < 0 && xo.st.n[who - 1] == 3 && xo.st.q[who - 1][0] == c && who - 1 == xo.turn;
         bool lit = xo.won >= 0 && xo.line >= 0 && (xo_lines[xo.line][0] == c || xo_lines[xo.line][1] == c || xo_lines[xo.line][2] == c);
         lv_opa_t opa = going ? LV_OPA_30 : xo.won >= 0 && !lit ? LV_OPA_40 : LV_OPA_COVER;
-        for (int k = 0; k < 2; k++) lv_obj_set_flag(xo.x[c][k], LV_OBJ_FLAG_HIDDEN, who != 1), lv_obj_set_style_opa(xo.x[c][k], opa, 0);
-        lv_obj_set_flag(xo.o[c], LV_OBJ_FLAG_HIDDEN, who != 2), lv_obj_set_style_opa(xo.o[c], opa, 0);
+        for (int k = 0; k < 2; k++) lv_obj_set_flag(xo.x[c][k], LV_OBJ_FLAG_HIDDEN, who != 1 || c == xo.inking), lv_obj_set_style_opa(xo.x[c][k], opa, 0);
+        lv_obj_set_flag(xo.o[c], LV_OBJ_FLAG_HIDDEN, who != 2 || c == xo.inking), lv_obj_set_style_opa(xo.o[c], opa, 0);
     }
     static const tx_t say[2][4] = {{TX_YOU_WIN, TX_BIB_WINS, TX_YOUR_TURN, TX_BIB_THINKS},
                                           {TX_X_WINS, TX_O_WINS, TX_X_TURN, TX_O_TURN}};
@@ -1622,9 +1693,70 @@ static void xo_draw(void)
     }
 }
 
+/* marks are drawn in by a pen: a cross stroke by stroke, a nought round; then the line through the three */
+#define XO_INK_MS 240
+static void xo_strike(void *l, int32_t v) /* 0..100 % of it */
+{
+    const uint8_t *w = xo_lines[xo.line];
+    int dx = (w[2] % 3 - w[0] % 3) * 48, dy = (w[2] / 3 - w[0] / 3) * 48; /* half the way from the first to the last */
+    dx += dx / 3, dy += dy / 3; /* a little past them */
+    int mx = SCR / 2 - 96 + w[1] % 3 * 96, my = SCR / 2 - 96 + w[1] / 3 * 96, ox = LV_ABS(dx), oy = LV_ABS(dy);
+    lv_obj_set_pos(l, mx - ox, my - oy);
+    xo.through[0] = (lv_point_precise_t){ox - dx, oy - dy};
+    xo.through[1] = (lv_point_precise_t){ox - dx + dx * 2 * v / 100, oy - dy + dy * 2 * v / 100};
+    lv_line_set_points(l, xo.through, 2);
+}
+
+static void xo_inked(void) /* the mark is whole */
+{
+    int c = xo.inking;
+    if (c < 0) return;
+    xo.inking = -1;
+    lv_anim_delete(&xo, NULL);
+    for (int k = 0; k < 2; k++) lv_line_set_points(xo.x[c][k], xo_diag[k], 2);
+    lv_obj_add_flag(xo.ring, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_flag(xo.o[c], LV_OBJ_FLAG_HIDDEN, xo.st.b[c] != 2);
+    if (xo.line < 0) return;
+    lv_obj_set_style_line_color(xo.strike, lv_color_hex(xo.won ? th->accent : th->text), 0);
+    xo_strike(xo.strike, 0);
+    lv_obj_remove_flag(xo.strike, LV_OBJ_FLAG_HIDDEN);
+    th_move(xo.strike, xo_strike, 0, 100, 260);
+}
+
+static void xo_ink(void *var, int32_t v) /* 0..200 */
+{
+    (void)var;
+    int c = xo.inking;
+    for (int k = 0; k < 2; k++) {
+        int part = LV_CLAMP(0, v - 100 * k, 100);
+        for (int e = 0; e < 2; e++) {
+            const lv_point_precise_t *d = xo_diag[k];
+            xo.ink[k][e] = (lv_point_precise_t){d[0].x + (d[1].x - d[0].x) * part * e / 100, d[0].y + (d[1].y - d[0].y) * part * e / 100};
+        }
+        lv_line_set_points(xo.x[c][k], xo.ink[k], 2);
+        lv_obj_set_flag(xo.x[c][k], LV_OBJ_FLAG_HIDDEN, xo.st.b[c] != 1 || !part);
+    }
+    lv_arc_set_angles(xo.ring, 0, v * 360 / 200);
+}
+static void xo_ink_done(lv_anim_t *a) { (void)a; xo_inked(); }
+
+static void xo_put(int p, int c)
+{
+    xo_inked(); /* the one before, if it is still being drawn */
+    xo_place(&xo.st, p, c);
+    xo.inking = c;
+    lv_obj_set_pos(xo.ring, SCR / 2 - 144 + c % 3 * 96 + 48 - 28, SCR / 2 - 144 + c / 3 * 96 + 48 - 28);
+    lv_obj_set_flag(xo.ring, LV_OBJ_FLAG_HIDDEN, p != 1);
+    th_move((lv_obj_t *)&xo, xo_ink, 0, 200, XO_INK_MS); /* its own variable: marks before it stay as they are */
+    lv_anim_set_completed_cb(lv_anim_get(&xo, xo_ink), xo_ink_done);
+}
+
 static void xo_end(int p)
 {
     xo.won = p, xo.line = xo_line(&xo.st, p);
+    bool duo = xo.mode == XO_FRIEND;
+    fx_peek(lv_obj_get_screen(xo.status), duo ? (p == friend_game_side() ? BIB_HAPPY : BIB_SAD) : xo.mode || p ? BIB_HAPPY : BIB_INDIGNANT,
+            FX_PEEK_Y);
     if (xo.mode == XO_FRIEND) { /* the score is mine : the friend's */
         bool mine = p == friend_game_side();
         xo.wins[2][!mine]++;
@@ -1640,7 +1772,7 @@ static void xo_bib(lv_timer_t *t)
 {
     (void)t;
     xo.think = NULL;
-    xo_place(&xo.st, 1, xo_pick());
+    xo_put(1, xo_pick());
     voice_say(VOICE_TICK);
     if (xo_line(&xo.st, 1) >= 0) xo_end(1);
     else xo.turn = 0;
@@ -1649,8 +1781,11 @@ static void xo_bib(lv_timer_t *t)
 
 static void xo_new(void)
 {
+    xo.line = -1;
+    xo_inked();
+    lv_obj_add_flag(xo.strike, LV_OBJ_FLAG_HIDDEN);
     memset(&xo.st, 0, sizeof xo.st);
-    xo.turn = 0, xo.won = -1, xo.line = -1;
+    xo.turn = 0, xo.won = -1;
     xo_draw();
 }
 
@@ -1674,7 +1809,7 @@ static void xo_tap(lv_event_t *e)
     int c = cy * 3 + cx;
     if (xo.st.b[c]) return;
     int me = xo.mode ? xo.turn : 0;
-    xo_place(&xo.st, me, c);
+    xo_put(me, c);
     if (xo.mode == XO_FRIEND) friend_game_moved(c);
     voice_say(VOICE_TICK);
     if (xo_line(&xo.st, me) >= 0) xo_end(me);
@@ -1702,7 +1837,7 @@ static void xo_poll(lv_timer_t *t)
     }
     if (c >= 0 && c < 9 && xo.won < 0 && !xo.st.b[c]) {
         int other = !friend_game_side();
-        xo_place(&xo.st, other, c);
+        xo_put(other, c);
         voice_say(VOICE_TICK);
         if (xo_line(&xo.st, other) >= 0) xo_end(other);
         else xo.turn = !other;
@@ -1719,6 +1854,7 @@ static void xo_stop_think(void)
 static void xo_close(void)
 {
     xo_stop_think();
+    lv_anim_delete(&xo, NULL);
     if (xo.poll) lv_timer_delete(xo.poll), xo.poll = NULL;
     if (xo.mode == XO_FRIEND && friend_game_kind() == FRIEND_KIND_XO) friend_game_leave();
 }
@@ -1749,12 +1885,11 @@ static void xo_open(lv_obj_t *scr)
         th_box(scr, x0 + i * 96 - 2, y0 + 10, 4, 288 - 20, 2, th->faint);
         th_box(scr, x0 + 10, y0 + i * 96 - 2, 288 - 20, 4, 2, th->faint);
     }
-    static lv_point_precise_t diag[2][2] = {{{0, 0}, {48, 48}}, {{48, 0}, {0, 48}}};
     for (int c = 0; c < 9; c++) {
         int cx = x0 + c % 3 * 96 + 48, cy = y0 + c / 3 * 96 + 48;
         for (int k = 0; k < 2; k++) {
             lv_obj_t *l = xo.x[c][k] = lv_line_create(scr);
-            lv_line_set_points(l, diag[k], 2);
+            lv_line_set_points(l, xo_diag[k], 2);
             lv_obj_set_style_line_width(l, 8, 0);
             lv_obj_set_style_line_rounded(l, th->radius > 0, 0);
             lv_obj_set_style_line_color(l, lv_color_hex(th->text), 0);
@@ -1765,14 +1900,29 @@ static void xo_open(lv_obj_t *scr)
         lv_obj_set_style_border_width(o, 8, 0);
         lv_obj_set_style_border_color(o, lv_color_hex(o_ink), 0);
     }
+    xo.inking = -1;
+    xo.ring = lv_arc_create(scr);
+    lv_obj_set_size(xo.ring, 56, 56);
+    lv_arc_set_bg_angles(xo.ring, 0, 0);
+    lv_arc_set_rotation(xo.ring, 270);
+    lv_obj_set_style_arc_opa(xo.ring, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(xo.ring, 8, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(xo.ring, lv_color_hex(o_ink), LV_PART_INDICATOR);
+    lv_obj_set_style_opa(xo.ring, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_remove_flag(xo.ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(xo.ring, LV_OBJ_FLAG_HIDDEN);
+    xo.strike = lv_line_create(scr);
+    lv_obj_set_style_line_width(xo.strike, 6, 0);
+    lv_obj_set_style_line_rounded(xo.strike, true, 0);
+    lv_obj_add_flag(xo.strike, LV_OBJ_FLAG_HIDDEN);
     xo.status = th_text_at(scr, th->small, th->dim, "", -1, 44);
     /* who you play with: Bib or a friend */
     lv_obj_t *row = lv_obj_create(scr);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 8, 0);
-    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 392);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, 374);
     /* a third choice once a friend's Bib is known: it asks him to play (shorter words then: the screen is round) */
     bool known = *friend_name();
     const char *names[3] = {tr(known ? TX_BIB_LC : TX_WITH_BIB), tr(known ? TX_TOGETHER : TX_WITH_FRIEND), friend_name()};
@@ -1807,7 +1957,7 @@ static void xo_open(lv_obj_t *scr)
 #define EIGHT_SAYS 20 /* TX_EIGHT_1... in a row */
 
 static struct {
-    lv_obj_t *ball, *eight, *tri, *says;
+    lv_obj_t *ball, *eight, *tri, *says, *hint;
     lv_draw_buf_t *tri_buf;
     float rest;
     bool asking;
@@ -1847,6 +1997,7 @@ static void e8_ask(void)
 {
     if (e8.asking) return;
     e8.asking = true;
+    lv_obj_add_flag(e8.hint, LV_OBJ_FLAG_HIDDEN); /* read: not over the answer */
     lv_obj_add_flag(e8.tri, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(e8.eight, LV_OBJ_FLAG_HIDDEN);
     voice_say(VOICE_HM);
@@ -1909,7 +2060,7 @@ static void e8_open(lv_obj_t *scr)
     lv_obj_add_flag(e8.tri, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(scr, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(scr, e8_tap, LV_EVENT_CLICKED, NULL);
-    how_to(scr, tr(TX_EIGHT_HELP), -1);
+    e8.hint = how_to(scr, tr(TX_EIGHT_HELP), -1);
 }
 
 /* ================= heads or tails: tossed up, turning over, lands on one side ================= */
@@ -2788,6 +2939,13 @@ static void dc_pick_open(lv_event_t *e)
 
 static void dc_tap(lv_event_t *e) { (void)e; dc_throw_all(0, 0); }
 
+static bool dc_gesture(int dir) /* a pull down: the picker closes first */
+{
+    if (dir != LV_DIR_BOTTOM || !dc.picker) return false;
+    dc_pick_close(false);
+    return true;
+}
+
 static bool dc_button(int id) /* top: throw (or roll what the picker shows); bottom: the picker closes first */
 {
     if (dc.picker) { dc_pick_close(id == BIB_BTN_PWR); return true; }
@@ -2897,27 +3055,27 @@ const app_t apps[] = {
     {.id = "weather", .title = TX_APP_WEATHER, .icon = ICON_WEATHER, .open = weather_open, .close = weather_close,
      .button = weather_button, .gesture = weather_gesture},
     {.id = "list", .title = TX_APP_LIST, .icon = ICON_LIST, .open = todo_open, .close = todo_close,
-     .button = todo_button, .vertical = true, .gesture = todo_gesture},
+     .button = todo_button, .vertical = true, .strip = true, .gesture = todo_gesture},
     {.id = "cal", .title = TX_APP_CAL, .icon = ICON_CAL, .open = cal_open, .close = cal_close, .button = cal_button,
-     .vertical = true, .horizontal = true, .gesture = cal_gesture},
+     .horizontal = true, .gesture = cal_gesture},
     {.id = "friend", .name = friend_label, .title = TX_FRIEND, .icon = ICON_FRIEND, .open = friend_open, .close = friend_close,
      .button = friend_button, .held = friend_meeting},
     {.id = "ask", .title = TX_APP_ASK, .icon = ICON_ASK, .open = ask_open, .close = ask_close,
-     .button = ask_button, .held = ask_held, .vertical = true},
+     .button = ask_button, .held = ask_held, .vertical = true, .strip = true},
     {.id = "noise", .title = TX_APP_NOISE, .icon = ICON_NOISE, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "alarm", .title = TX_APP_ALARM, .icon = ICON_ALARM, .open = alarm_open, .close = alarm_close,
-     .button = alarm_page_button, .vertical = true},
+     .button = alarm_page_button, .vertical = true, .strip = true, .gesture = alarm_gesture},
     {.id = "timer", .title = TX_APP_TIMER, .icon = ICON_TIMER, .open = timer_open, .close = timer_close,
      .button = timer_button, .horizontal = true, .gesture = timer_gesture},
     {.id = "stopwatch", .title = TX_APP_STOPWATCH, .icon = ICON_STOPWATCH, .open = sw_open, .close = sw_close,
      .button = sw_button, .held = sw_held},
-    {.id = "games", .title = TX_APP_GAMES, .icon = ICON_GAME, .open = games_open},
+    {.id = "games", .title = TX_APP_GAMES, .icon = ICON_GAME}, /* a group: the menu lists its games */
     {.id = "music", .title = TX_APP_MUSIC, .icon = ICON_MUSIC, .open = phone_music_open, .close = phone_music_close,
-     .button = phone_music_button, .vertical = true, .horizontal = true},
+     .button = phone_music_button, .vertical = true, .strip = true, .horizontal = true},
     {.id = "camera", .title = TX_APP_CAMERA, .icon = ICON_CAMERA, .open = phone_camera_open, .close = phone_camera_close,
      .button = phone_camera_button, .awake = true},
     {.id = "remote", .title = TX_APP_REMOTE, .icon = ICON_REMOTE, .open = phone_remote_open, .close = phone_remote_close,
-     .button = phone_remote_button, .vertical = true},
+     .button = phone_remote_button, .vertical = true, .strip = true},
     {.id = "qr", .title = TX_APP_QR, .icon = ICON_QR, .open = qr_open, .close = qr_close, .button = qr_button,
      .held = qr_held, .horizontal = true, .gesture = qr_gesture},
     {.id = "gallery", .title = TX_APP_GALLERY, .icon = ICON_GALLERY, .open = gal_open, .close = gal_close, .button = gal_button,
@@ -2933,23 +3091,23 @@ const app_t apps[] = {
     {.id = "coin", .title = TX_APP_COIN, .icon = ICON_COIN, .open = cn_open, .close = cn_close, .imu = cn_imu, .button = cn_button,
      .group = "games"},
     {.id = "dice", .title = TX_APP_DICE, .icon = ICON_DICE, .open = dc_open, .close = dc_close, .imu = dc_imu, .button = dc_button,
-     .group = "games"},
+     .gesture = dc_gesture, .group = "games"},
     {.id = "maze", .title = TX_APP_MAZE, .icon = ICON_MAZE, .open = mz_open, .close = mz_close, .imu = mz_imu, .button = mz_button,
      .group = "games"},
     {.id = "reaction", .title = TX_APP_REACTION, .icon = GLYPH_BOLT, .open = rt_open, .close = rt_close, .button = rt_button,
-     .vertical = true, .group = "games"},
+     .vertical = true, .strip = true, .group = "games"},
     {.id = "rps", .title = TX_APP_RPS, .icon = ICON_RPS, .open = rps_open, .close = rps_close, .group = "games"},
     {.id = "sea", .title = TX_APP_SEA, .icon = ICON_SEA, .open = sea_open, .close = sea_close, .group = "games"},
     {.id = "tower", .title = TX_APP_TOWER, .icon = ICON_TOWER, .open = tower_open, .close = tower_close, .button = tower_button,
-     .group = "games"},
+     .vertical = true, .strip = true, .group = "games"},
     {.id = "runner", .title = TX_APP_RUNNER, .icon = ICON_RUNNER, .open = runner_open, .close = runner_close, .button = runner_button,
-     .group = "games"},
+     .vertical = true, .strip = true, .group = "games"},
     /* the settings: pulled down from Bib's face, not in the menu */
     {.id = "settings", .title = TX_APP_SETTINGS, .icon = GLYPH_SETTINGS, .open = qs_open, .close = qs_close,
      .button = qs_button, .panel = true},
     /* the notifications: a flick right on Bib's face, or a banner */
     {.id = "notify", .title = TX_APP_NOTIFY, .icon = ICON_BELL, .open = phone_notify_open, .close = phone_notify_close,
-     .button = phone_notify_button, .vertical = true, .gesture = phone_notify_gesture},
+     .button = phone_notify_button, .vertical = true, .strip = true, .gesture = phone_notify_gesture},
     /* from the settings panel, not in the menu */
     {.id = "find", .title = TX_APP_FIND, .icon = ICON_FIND, .open = phone_find_open, .close = phone_find_close,
      .button = phone_find_button, .awake = true},
@@ -2960,10 +3118,10 @@ const app_t apps[] = {
     /* a flick left on Bib (care) and the settings panel (torch): not in the menu */
     {.id = "care", .title = TX_BIB, .icon = ICON_BIB, .open = care_open, .close = care_close, .vertical = true}, /* back by the side flick only */
     {.id = "torch", .title = TX_APP_TORCH, .icon = ICON_TORCH, .open = torch_open, .close = torch_close,
-     .button = torch_button, .awake = true, .vertical = true},
+     .button = torch_button, .awake = true, .vertical = true, .strip = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 19; /* not the menu's own: other, the games (11), settings, notifications, find, bt, about, care, torch */
+const int app_count = app_total - 19; /* not the menu's own: other, the 11 games, settings, notifications, find, bt, about, care, torch */
 
 void apps_init(void)
 {
@@ -2972,4 +3130,5 @@ void apps_init(void)
     lv_timer_create(timer_watch, 250, NULL);
     lv_timer_create(night_check, 1000, NULL); /* the night begins and ends by the clock */
     alarm_init();
+    day_create();
 }

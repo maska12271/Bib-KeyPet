@@ -35,6 +35,7 @@ static struct {
     int tick_row; /* the wheel clicks each time a new row reaches the middle */
     lv_draw_buf_t *sprites[ICON_COUNT];
     int open;  /* app index, -1 = none */
+    bool paneled, next_paneled; /* opened from a button of the settings panel: back goes there */
     int came, next_came; /* BIB_SWIPE_* that brought the open app from Bib's face (0: from the menu); next: for open_app */
     /* the wheel */
     float pos, drag_from, anim_from, anim_to, vy;
@@ -50,12 +51,12 @@ static struct {
 } sh = {.open = -1};
 
 
-static uint32_t icons_drawn; /* a bit per ICON_*: its sprite is drawn */
-
-static void icon_draw(int icon) /* SDF art, slow: only the one asked for */
+/* SDF art, slow, and 90 KB each: only the one asked for (made ahead for every icon, they took 2.7 MB of PSRAM, and the
+   dice, a megabyte themselves, hung the board) */
+static void icon_draw(int icon)
 {
-    if (icons_drawn >> icon & 1) return;
-    icons_drawn |= 1u << icon;
+    if (sh.sprites[icon] || !(sh.sprites[icon] = lv_draw_buf_create(ICON, ICON, LV_COLOR_FORMAT_ARGB8888, 0))) return;
+    lv_draw_buf_clear(sh.sprites[icon], NULL);
     doodle_icon(icon, th->text, th->faint, (uint32_t *)sh.sprites[icon]->data, ICON, ICON);
 }
 lv_draw_buf_t *shell_icon(int icon) /* just this one: an app's offline page must not wait for the whole menu's */
@@ -181,7 +182,7 @@ const char *shell_where(void)
    and shake pages, the radio's (remote, camera, find, friend, bt) or the microphone's (ask, noise) */
 bool shell_calm(void)
 {
-    static const char *const calm[] = {"menu", "games", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch", "about", "qr", "gallery", "cal"};
+    static const char *const calm[] = {"menu", "clock", "weather", "list", "alarm", "timer", "stopwatch", "music", "settings", "notify", "torch", "about", "qr", "gallery", "cal"};
     const char *w = shell_where();
     for (int i = 0; i < (int)(sizeof calm / sizeof calm[0]); i++)
         if (!strcmp(w, calm[i])) return true;
@@ -583,12 +584,18 @@ static void show_menu(lv_screen_load_anim_t anim)
 
 static void back_to_menu(void);
 
+#define STRIP 80 /* px at the top: the handle's, whatever the page does with drags */
+static struct { lv_point_t from; bool on, scrolled; } pull; /* scrolled: it began on a list that is not at its top */
+
 static void app_gesture(lv_event_t *e)
 {
     (void)e;
     if (sh.open < 0) return;
     lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
-    if (apps[sh.open].gesture && apps[sh.open].gesture((int)d)) return; /* a page inside the app goes back first */
+    if (apps[sh.open].gesture && apps[sh.open].gesture((int)d)) { /* a page inside the app goes back first */
+        if (d == LV_DIR_BOTTOM) pull.on = false, lv_indev_wait_release(lv_indev_active()); /* once, and the rest of the drag is nobody's */
+        return;
+    }
     if (apps[sh.open].panel) { if (d == LV_DIR_TOP) shell_home(); return; } /* pushed back up */
     /* a page flicked in from the side goes back the way it came, unless it takes sideways swipes itself */
     if (((sh.came == BIB_SWIPE_RIGHT && d == LV_DIR_LEFT) || (sh.came == BIB_SWIPE_LEFT && d == LV_DIR_RIGHT)) && !apps[sh.open].horizontal) {
@@ -602,8 +609,14 @@ static void app_gesture(lv_event_t *e)
 /* LVGL's own swipe only counts when the finger moves 3 px or more on every touch read, so a slow or wobbly pull down
    (the handle at the top of a page invites exactly that) never closed anything. The pull is also judged by distance when
    the finger lifts, the way the menu's is: down 80 px or more, steeply, from the top of a page that is not working
-   vertical drags itself. */
-static struct { lv_point_t from; bool on; } pull;
+   vertical drags itself (or whose strip at the top is kept for it). A list gives way when it is at its top. */
+bool shell_on_handle(void) { return pull.from.y < STRIP; }
+bool shell_tapped(void)
+{
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    return abs(p.x - pull.from.x) < 20 && abs(p.y - pull.from.y) < 20;
+}
 
 static void pull_watch(lv_event_t *e)
 {
@@ -612,14 +625,15 @@ static void pull_watch(lv_event_t *e)
     lv_point_t p;
     lv_indev_get_point(in, &p);
     if (code == LV_EVENT_PRESSED) {
-        pull.from = p;
-        pull.on = sh.open >= 0 && !apps[sh.open].vertical && !apps[sh.open].panel && p.y < 130;
-    } else if (code == LV_EVENT_PRESSING) {
-        if (lv_indev_get_scroll_obj(in)) pull.on = false; /* a list or page is being scrolled: the finger is its */
+        pull.from = p, pull.scrolled = false;
+        for (lv_obj_t *o = lv_indev_get_active_obj(); o; o = lv_obj_get_parent(o)) pull.scrolled |= lv_obj_get_scroll_y(o) > 0;
+        pull.on = sh.open >= 0 && !apps[sh.open].panel && (apps[sh.open].vertical ? apps[sh.open].strip && p.y < STRIP : p.y < 130);
     } else if (code == LV_EVENT_RELEASED && pull.on) {
         pull.on = false;
         int dx = p.x - pull.from.x, dy = p.y - pull.from.y;
         if (sh.open < 0 || dy < 80 || abs(dx) * 2 > dy) return;
+        if (pull.scrolled && lv_indev_get_scroll_obj(in)) return; /* the list was being scrolled back up */
+        lv_indev_reset(in, NULL); /* what lay under the finger is not clicked */
         if (apps[sh.open].gesture && apps[sh.open].gesture(LV_DIR_BOTTOM)) return; /* it takes the pull itself */
         back_to_menu();
     }
@@ -629,23 +643,42 @@ static void close_app(void)
 {
     if (sh.open < 0) return;
     if (apps[sh.open].close) apps[sh.open].close();
-    sh.open = -1, sh.came = 0;
+    sh.open = -1, sh.came = 0, sh.paneled = false;
+}
+
+void shell_handle(void)
+{
+    const app_t *a = sh.open >= 0 ? &apps[sh.open] : NULL;
+    if (!a || (a->vertical && !a->strip)) return; /* no pull-down */
+    for (uint32_t k = 0; k < lv_obj_get_child_count(sh.app_scr); k++)
+        if (lv_obj_has_flag(lv_obj_get_child(sh.app_scr, (int32_t)k), LV_OBJ_FLAG_USER_1)) return; /* there already */
+    lv_obj_t *pill = lv_obj_create(sh.app_scr); /* the handle: pull down to go back, or push the panel up */
+    lv_obj_remove_style_all(pill);
+    lv_obj_add_flag(pill, LV_OBJ_FLAG_USER_1);
+    lv_obj_remove_flag(pill, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(pill, 44, 5);
+    lv_obj_set_style_radius(pill, 3, 0);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_50, 0);
+    lv_obj_set_style_bg_color(pill, lv_color_hex(th->dim), 0);
+    lv_obj_align(pill, a->panel ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, a->panel ? -24 : 14);
 }
 
 static void open_app(int i)
 {
     if (group_owner(i)) { /* the list turns into the group */
-        sh.next_came = 0;
+        sh.next_came = 0, sh.next_paneled = false;
         sh.pos = 0;
         list_show(apps[i].id, -1);
         if (lv_screen_active() != sh.menu_scr) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
         return;
     }
     lv_obj_t *old = sh.open >= 0 ? sh.app_scr : NULL; /* jumping from one app straight into another */
-    int came = sh.next_came;
-    sh.next_came = 0;
+    bool again = i == sh.open; /* built again (the phone came or went): the way back stays */
+    int came = again ? sh.came : sh.next_came;
+    bool paneled = again ? sh.paneled : sh.next_paneled;
+    sh.next_came = 0, sh.next_paneled = false;
     close_app();
-    sh.open = i, sh.came = came;
+    sh.open = i, sh.came = came, sh.paneled = paneled;
     static bool watching;
     if (!watching && lv_indev_get_next(NULL)) watching = true, lv_indev_add_event_cb(lv_indev_get_next(NULL), pull_watch, LV_EVENT_ALL, NULL);
     sh.app_scr = lv_obj_create(NULL);
@@ -661,20 +694,14 @@ static void open_app(int i)
                                  : came == BIB_SWIPE_LEFT               ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
                                                                         : LV_SCREEN_LOAD_ANIM_FADE_IN;
     uint32_t ms = anim == LV_SCREEN_LOAD_ANIM_FADE_IN ? 200 : 250;
-    if (apps[i].vertical) { lv_screen_load_anim(sh.app_scr, anim, ms, 0, old != NULL); return; } /* no pull-down */
-    lv_obj_t *pill = lv_obj_create(sh.app_scr); /* the handle: pull down to go back, or push the panel up */
-    lv_obj_remove_style_all(pill);
-    lv_obj_set_size(pill, 44, 5);
-    lv_obj_set_style_radius(pill, 3, 0);
-    lv_obj_set_style_bg_opa(pill, LV_OPA_50, 0);
-    lv_obj_set_style_bg_color(pill, lv_color_hex(th->dim), 0);
-    lv_obj_align(pill, apps[i].panel ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, apps[i].panel ? -24 : 14);
+    shell_handle();
     lv_screen_load_anim(sh.app_scr, anim, ms, 0, old != NULL); /* the replaced app goes after */
 }
 
 static void back_to_menu(void)
 {
     if (sh.open < 0) return;
+    if (sh.paneled) { sh.next_came = BIB_SWIPE_DOWN; shell_open("settings"); return; } /* the panel comes down again */
     /* what came from Bib's face, and the pages that are not in the menu (settings, notifications), go back to him */
     if (sh.came || (sh.open >= app_count && !apps[sh.open].group)) { shell_home(); return; }
     int i = sh.open;
@@ -701,6 +728,14 @@ bool shell_open_from_face(const char *id)
     sh.next_came = BIB_SWIPE_UP; /* nothing else opens "from above": it only means the way back is Bib's face */
     bool ok = shell_open(id);
     sh.next_came = 0;
+    return ok;
+}
+
+bool shell_open_from_panel(const char *id)
+{
+    sh.next_paneled = true;
+    bool ok = shell_open(id);
+    sh.next_paneled = false;
     return ok;
 }
 
@@ -768,6 +803,8 @@ void shell_alarm(bool on)
         else lv_obj_remove_flag(sh.lock, LV_OBJ_FLAG_HIDDEN);
     }
 }
+
+bool shell_covered(void) { return sh.alarm; }
 
 /* ---------- the pocket lock ----------
    Over everything on the system layer, see-through: Bib and notifications still show, but no touch and no button does
@@ -1007,10 +1044,6 @@ void shell_create(void)
 
     sh.menu_scr = lv_obj_create(NULL);
     lv_obj_remove_flag(sh.menu_scr, LV_OBJ_FLAG_SCROLLABLE);
-    for (int i = 0; i < ICON_COUNT; i++) {
-        sh.sprites[i] = lv_draw_buf_create(ICON, ICON, LV_COLOR_FORMAT_ARGB8888, 0);
-        LV_ASSERT_MALLOC(sh.sprites[i]);
-    }
     if (!mn.n[MENU_TOP] && !mn.n[MENU_OTHER]) menu_read(NULL); /* as it comes: the host may have said before */
     for (int i = 0; i < app_total; i++) {
         sh.rows[i] = lv_image_create(sh.menu_scr); /* a tinted alpha mask, see rows_build */

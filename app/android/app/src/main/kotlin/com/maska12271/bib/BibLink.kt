@@ -95,7 +95,8 @@ object BibLink {
     @Volatile var input: Int? = null
         private set
 
-    /** Bib's needs, as it answers "pet": food, energy, fun, attention, walks (%), steps today, asleep; null unknown. */
+    /** Bib's needs, as it answers "pet": food, energy, fun, attention, walks (%), steps today, asleep;
+     *  then ("pet more", firmware 1.37.0) the steps' goal (0 off), may it be fed, may it play. Null unknown. */
     @Volatile var pet: List<Int>? = null
         private set
 
@@ -374,7 +375,7 @@ object BibLink {
             "far" -> p.getOrNull(2)?.let { BibFar.marker(it) }
             "say" -> BibSay.onBib(ctx, p.getOrNull(2), p.getOrNull(3)) // an answer tapped on Bib
             "friend" -> send("config") // introduced, or forgotten: what do they share now?
-            "pet" -> p.drop(2).mapNotNull { it.toIntOrNull() }.takeIf { it.size == 7 }?.let { pet = it; set(state) }
+            "pet" -> p.drop(2).mapNotNull { it.toIntOrNull() }.takeIf { it.size >= 7 }?.let { pet = it; set(state) }
             "night" -> send("config") // switched on Bib, or by its clock
             "menu" -> p.getOrNull(2)?.let { menu = it; set(state) }
             "qr_end" -> { qr = qrComing.toList(); qrComing.clear(); set(state) }

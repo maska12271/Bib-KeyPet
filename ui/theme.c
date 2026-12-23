@@ -156,6 +156,103 @@ void th_leader(lv_obj_t *label, const char *key, const char *val, int width)
     th_set_text(label, out);
 }
 
+void th_move(lv_obj_t *o, lv_anim_exec_xcb_t exec, int from, int to, uint32_t ms)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, exec);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
+void th_exec_y(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+
+static void deaf(lv_obj_t *o) { for (uint32_t i = lv_obj_get_event_count(o); i-- > 0;) lv_obj_remove_event(o, i); }
+
+void th_pop_out(lv_obj_t *o, lv_anim_exec_xcb_t exec, int from, int to)
+{
+    deaf(o);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) deaf(lv_obj_get_child(o, (int32_t)i));
+    lv_anim_delete(o, NULL); /* still coming in */
+    th_move(o, exec, from, to, 180);
+    lv_anim_set_completed_cb(lv_anim_get(o, exec), lv_obj_delete_anim_completed_cb);
+}
+
+#define SLIDE 110 /* px: about a quarter of the glass */
+static void slide(lv_obj_t *page, int32_t x, int32_t y)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(page); i++) {
+        lv_obj_t *o = lv_obj_get_child(page, (int32_t)i);
+        if (lv_obj_has_flag_any(o, TH_STILL | LV_OBJ_FLAG_USER_1)) continue;
+        lv_obj_set_style_translate_x(o, x, 0), lv_obj_set_style_translate_y(o, y, 0);
+    }
+}
+static void slide_x(void *page, int32_t v) { slide(page, v, 0); }
+static void slide_y(void *page, int32_t v) { slide(page, 0, v); }
+
+void th_slide(lv_obj_t *page, lv_dir_t way)
+{
+    bool x = way == LV_DIR_LEFT || way == LV_DIR_RIGHT;
+    lv_anim_delete(page, slide_x), lv_anim_delete(page, slide_y); /* one still under way */
+    th_move(page, x ? slide_x : slide_y, way == LV_DIR_LEFT || way == LV_DIR_TOP ? SLIDE : -SLIDE, 0, 220);
+}
+
+static lv_obj_t *cover; /* the picture on its way: an image, or with a host only its place holder */
+static void (*cover_show)(const uint16_t *page, int x);
+void th_cover_host(void (*show)(const uint16_t *page, int x)) { cover_show = show; }
+
+static void cover_gone(lv_event_t *e)
+{
+    lv_draw_buf_t *b = lv_event_get_user_data(e);
+    cover = NULL;
+    if (cover_show) {
+        cover_show(NULL, 0);
+        lv_display_t *d = lv_obj_get_display(lv_event_get_target_obj(e));
+        lv_display_enable_invalidation(d, true);
+        lv_obj_invalidate(lv_display_get_screen_active(d)); /* the frame buffer still holds the old page */
+    }
+    lv_draw_buf_destroy(b);
+}
+static void cover_x(void *o, int32_t v)
+{
+    if (cover_show) cover_show((const uint16_t *)((lv_draw_buf_t *)lv_obj_get_user_data(o))->data, v);
+    else lv_obj_set_x(o, v);
+}
+
+void th_cover(lv_obj_t *scr, void (*paint)(void), lv_dir_t way)
+{
+    lv_display_t *d = lv_obj_get_display(scr);
+    if (cover) lv_obj_delete(cover); /* the one before is there at once */
+    lv_refr_now(d); /* what is still to be drawn belongs to the old page */
+    lv_display_enable_invalidation(d, false); /* the old page stays on the glass */
+    paint();
+    lv_draw_buf_t *b = lv_snapshot_take(scr, LV_COLOR_FORMAT_RGB565);
+    if (!b) { /* no memory for it: the page is just there */
+        lv_display_enable_invalidation(d, true);
+        lv_obj_invalidate(scr);
+        return;
+    }
+    if (lv_display_get_color_format(d) == LV_COLOR_FORMAT_RGB565_SWAPPED) { /* as the frame has it: a plain copy then */
+        lv_draw_sw_rgb565_swap(b->data, b->header.stride / 2 * b->header.h);
+        b->header.cf = LV_COLOR_FORMAT_RGB565_SWAPPED;
+    }
+    int from = way == LV_DIR_LEFT ? b->header.w : -b->header.w;
+    cover = lv_image_create(scr);
+    lv_obj_set_user_data(cover, b);
+    lv_obj_add_event_cb(cover, cover_gone, LV_EVENT_DELETE, b);
+    if (!cover_show) {
+        lv_image_set_src(cover, b);
+        lv_obj_set_x(cover, from);
+        lv_obj_update_layout(cover);
+        lv_display_enable_invalidation(d, true);
+    } /* else LVGL draws nothing until it is over */
+    th_move(cover, cover_x, from, 0, 320);
+    lv_anim_set_completed_cb(lv_anim_get(cover, cover_x), lv_obj_delete_anim_completed_cb);
+}
+
 void th_set_text(lv_obj_t *label, const char *text)
 {
     if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);

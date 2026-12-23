@@ -37,6 +37,12 @@ void alarm_on_save(void (*save)(const void *data, size_t size));
 void alarm_restore(const void *data, size_t size);
 void alarm_on_change(void (*changed)(void)); /* changed on Bib: the host tells the phone ("@A alarm") */
 
+/* ---------- the timer (apps.c) ---------- */
+enum { TIMER_OFF, TIMER_MORE, TIMER_MISSED }; /* switched off, a minute more, nobody came in TIMER_LIMIT minutes */
+#define TIMER_LIMIT 4 /* an alarm due meanwhile waits for it, and is dropped after 5 */
+/* its time is up: rings over the page as an alarm with a button does, softer at night; false: an alarm rings, try later */
+bool alarm_timer(int minutes, bool night, void (*over)(int how));
+
 /* ---------- the shell ---------- */
 void alarm_init(void);
 void alarm_clock(bool real); /* the host: false while its clock is a guess (after a power loss, before the phone): nothing rings */
@@ -46,9 +52,10 @@ void alarm_button_up(int id);
 void alarm_imu(float ax, float ay, float dt);
 void alarm_counts(int *on, int *all);
 int64_t alarm_next(void); /* local seconds of the next ring (a snoozed one's included); -1: none, or no real clock */
-const char *alarm_report(void); /* "idle", "snooze", "ring:<how>:<s>[:<slot>:<got>/<need>]", "done:<s>", "gave_up", "stopped" */
+const char *alarm_report(void); /* "idle", "snooze", "ring:<how or timer>:<s>[:<slot>:<got>/<need>]", "done:<s>", "gave_up", "stopped" */
 
 /* ---------- the app ---------- */
 void alarm_open(lv_obj_t *scr);
 void alarm_close(void);
 bool alarm_page_button(int id);
+bool alarm_gesture(int dir);

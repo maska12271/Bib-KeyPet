@@ -1290,6 +1290,8 @@ List<(int, String, String, String, Color)> get _features => [
   (4, tr('Charging', 'Laadimine', 'Зарядка'), tr('Happy on the charger (but not fed by it)', 'Laadijal rõõmus (aga kõht täis ei saa)', 'На зарядке радуется (но не наедается)'), 'bolt', Color(0xFF3FBF7F)),
   (6, tr('Loud noises', 'Valjud helid', 'Громкие звуки'), tr('A bang nearby startles it', 'Pauk läheduses ehmatab teda', 'Хлопок рядом его пугает'), 'bang', Color(0xFFE5607A)),
   (7, tr('Friend nearby', 'Sõber lähedal', 'Друг рядом'), tr('Notices the other Bib and gets its feelings', 'Märkab teist Bibi ja saab tema tundeid', 'Замечает второго Биба и получает его чувства'), 'friend', Color(0xFFB27FE8)),
+  (9, tr('Step goal', 'Sammueesmärk', 'Цель по шагам'), tr('5000 a day: it asks for a walk and is glad when they are made', '5000 päevas: kutsub jalutama ja rõõmustab, kui käes', '5000 в день: зовёт гулять и радуется, когда набрано'), 'steps', Color(0xFF3FBF7F)),
+  (10, tr('Morning weather', 'Hommikune ilm', 'Погода утром'), tr('Says good morning with the forecast', 'Ütleb tere hommikust ja ilma', 'Здоровается утром и говорит прогноз'), 'sun', Color(0xFFE0A630)),
   (8, tr('Pocket lock by itself', 'Taskulukk ise', 'Блокировка в кармане'), tr('Carried with the screen off, it locks. To open: a button, then hold the circle', 'Kaasas kandes, ekraan kustunud, läheb ise lukku. Avamiseks nupp, siis hoia ringi', 'На ходу с погасшим экраном блокируется сам. Открыть: кнопка, затем удержать круг'), 'lock', Color(0xFF8FA3B8)),
 ];
 
@@ -3281,7 +3283,13 @@ class _StatsPageState extends State<_StatsPage> {
     tick = Timer.periodic(const Duration(seconds: 3), (_) => _askBib());
   }
 
-  void _askBib() => widget.host._call('send', {'line': 'pet'});
+  Future<void> _askBib() => widget.host._call('send', {'line': 'pet more'});
+
+  /// "feed" or "play": Bib does it, and its needs are asked again at once.
+  Future<void> _do(String what) async {
+    await widget.host._call('send', {'line': what});
+    await _askBib();
+  }
 
   @override
   void dispose() {
@@ -3322,6 +3330,8 @@ class _StatsPageState extends State<_StatsPage> {
                 style: TextStyle(color: P.sub))
           ];
         }
+        final more = pet.length >= 10; // an older firmware does not say: the buttons are simply there
+        final steps = more && pet[7] > 0 ? '${pet[5]} / ${pet[7]}' : '${pet[5]}';
         return [
           _Section(title: tr('How it is', 'Kuidas tal läheb', 'Как он'), children: [
             _bar(tr('Food', 'Toit', 'Еда'), pet[0]),
@@ -3330,11 +3340,17 @@ class _StatsPageState extends State<_StatsPage> {
             _bar(tr('Attention', 'Hellus', 'Внимание'), pet[3]),
             _bar(tr('Walks', 'Jalutus', 'Прогулки'), pet[4]),
             const SizedBox(height: 6),
-            Text(tr('Steps today: ${pet[5]}', 'Samme täna: ${pet[5]}', 'Шагов сегодня: ${pet[5]}'), style: TextStyle(color: P.sub)),
+            Text(tr('Steps today: $steps', 'Samme täna: $steps', 'Шагов сегодня: $steps'), style: TextStyle(color: P.sub)),
             if (pet[6] != 0) Text(tr('Asleep right now', 'Praegu magab', 'Сейчас спит'), style: TextStyle(color: P.sub)),
             const SizedBox(height: 8),
           ]),
-          Text(tr('Feed and play with it on Bib: swipe left on its face.', 'Sööda ja mängi temaga Bibil: tõmba näol vasakule.', 'Кормить и играть с ним — на самом Бибе: свайп влево по лицу.'), style: TextStyle(color: P.faint, fontSize: 13)),
+          Row(children: [
+            Expanded(child: FilledButton(onPressed: more && pet[8] == 0 ? null : () => _do('feed'), child: Text(tr('Feed', 'Sööda', 'Кормить')))),
+            const SizedBox(width: 10),
+            Expanded(child: OutlinedButton(onPressed: more && pet[9] == 0 ? null : () => _do('play'), child: Text(tr('Play', 'Mängi', 'Играть')))),
+          ]),
+          const SizedBox(height: 10),
+          Text(tr('On Bib itself you pick the food and the toy: swipe left on its face.', 'Bibil endal valid toidu ja mänguasja: tõmba näol vasakule.', 'На самом Бибе можно выбрать еду и игрушку: свайп влево по лицу.'), style: TextStyle(color: P.faint, fontSize: 13)),
         ];
       },
     );
@@ -3864,6 +3880,11 @@ class _IcoPainter extends CustomPainter {
         c.drawRRect(RRect.fromLTRBR(8.5, 5, 15.5, 19, const Radius.circular(2.5)), s);
         for (final (x, k) in [(5, -1.0), (19, 1.0)]) {
           c.drawPath(Path()..moveTo(x.toDouble(), 8.5)..quadraticBezierTo(x + 1.8 * k, 12, x.toDouble(), 15.5), s);
+        }
+      case 'steps': // two footprints, one ahead
+        for (final (x, y) in [(8.0, 10.5), (16.0, 6.5)]) {
+          c.drawOval(Rect.fromCenter(center: Offset(x, y), width: 5, height: 7.5), s);
+          c.drawOval(Rect.fromCenter(center: Offset(x, y + 7.5), width: 3.4, height: 3.4), s);
         }
       case 'wind':
         line(3, 9, 14, 9);

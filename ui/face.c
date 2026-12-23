@@ -129,7 +129,7 @@ typedef struct {
     uint16_t pupil_color;
     float lid, smile, lid_y, lid_n, cut_r, cut_y, taper, grad_hint, inv_ext_y, inv_dd;
     float in_k, lit1_k, lit0_k; /* squared distance thresholds for the fast paths */
-    face_rect_t pupil;          /* screen box the pupil (and its glints, heart, spiral) can touch */
+    face_rect_t pupil;          /* screen box the pupil (and its glints, heart) can touch */
     float r_min, inv_A, wb;     /* the silhouette's minor semi-axis (model px), for the per-row spans */
     face_rect_t r;
 } eye_setup_t;
@@ -166,7 +166,7 @@ static void eye_prepare(const face_t *f, const eye_t *e, int w, int h, eye_setup
     v3 g = {sinf(gyw) * cosf(gpt), sinf(gpt), cosf(gyw) * cosf(gpt)};
     v3 t1 = {cosf(gyw), 0, -sinf(gyw)};
     v3 t2 = {g.y * t1.z - g.z * t1.y, g.z * t1.x - g.x * t1.z, g.x * t1.y - g.y * t1.x};
-    float pw = fmaxf(e->pw, 0.01f), ph = fmaxf(e->ph, 0.01f), prr = (1 - clamp01(e->square)) * fminf(pw, ph);
+    float pw = fmaxf(e->pw, 0.01f), ph = fmaxf(e->ph, 0.01f), prr = fminf(pw, ph);
     float hm = clamp01(e->heart), hs = fmaxf(pw, ph) * 2.1f;
     uint16_t pupil_color = mix565(f->pupil_color, f->heart_color, hm);
     s->g = g, s->t1 = t1, s->t2 = t2, s->pw = pw, s->ph = ph, s->prr = prr, s->hm = hm, s->hs = hs, s->inv_hs = 1.0f / hs;
@@ -274,11 +274,11 @@ FACE_HOT static void eye_rows(const face_t *f, const eye_t *e, const eye_setup_t
     for (int i = 0; i <= r.x2 - r.x1; i++) prev_row[i] = NAN;
     /* Inside the pupil's box the field is sampled on a 2 px grid (pixel corners, a line per 2 rows, cached):
        a 2x2 block whose corners are all well inside, or all well outside, the pupil is filled flat. Only its rim and
-       the catchlights get the full per-pixel treatment. Not for the spiral. */
+       the catchlights get the full per-pixel treatment. */
     pupil_line_t *lines = band->lines;
     const face_rect_t P = s->pupil;
     const int pbw = (P.x2 - P.x1 + 2) / 2;
-    const bool blocks = e->spiral <= 0 && pbw <= PB_MAX;
+    const bool blocks = pbw <= PB_MAX;
     lines[0].y = lines[1].y = -100000;
 
     const float inv_dd = s->inv_dd;
@@ -456,14 +456,9 @@ FACE_HOT static void eye_rows(const face_t *f, const eye_t *e, const eye_setup_t
                 float gg = mx(grad, 1e-4f);
                 pc = clamp01(0.5f - pd * rsqrt(gg * gg));
             }
-            if (pc > 0 && grad < 0 && (e->glint > 0 || e->spiral > 0))
+            if (pc > 0 && grad < 0 && e->glint > 0)
                 grad = isnan(gl) ? (isnan(gu) ? grad_hint : fabsf(gu)) : isnan(gu) ? fabsf(gl) : sqrt_fast(gl * gl + gu * gu);
             prev_row[i] = left = real ? pd : NAN;
-            if (pc > 0 && e->spiral > 0) { /* two arms winding in, turning with the eye's clock */
-                float ang = atan2_fast(pt, ps), rr_ = sqrt_fast(ps * ps + pt * pt) / mx(pw, ph);
-                float st = sin_fast(2 * ang + rr_ * 14 - e->wob_t * 6);
-                pc *= 1 - clamp01(e->spiral) * clamp01(0.5f + st * 2.5f) * clamp01(rr_ * 3);
-            }
             if (pc > 0 && e->glint > 0) { /* catchlights stay up-left, toward the light */
                 float m = mn(pw, ph) * clamp01(e->glint), ax1 = ps + 0.35f * pw, ay1 = pt + 0.38f * ph, ax2 = ps - 0.30f * pw, ay2 = pt - 0.32f * ph;
                 float d1 = sqrt_fast(ax1 * ax1 + ay1 * ay1) - 0.32f * m;

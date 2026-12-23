@@ -3,6 +3,7 @@
    only leave a note (r.act) that the timer acts on: nothing is deleted inside its own event. */
 #include "alarm.h"
 #include "bib.h"
+#include "imu.h"
 #include "maze.h"
 #include "moods.h"
 #include "phone.h"
@@ -55,16 +56,19 @@ static struct {
     lv_obj_t *o, *clock, *hint, *ask, *tally, *slot[4], *ball;
     int answer, right, got, need; /* sums */
     maze_t m;
-    float bx, by, gx, gy;
-    bool calibrated;
+    imu_lean_t lean;
     uint32_t last;
 } r = {.id = -1};
+#define TIMER -2 /* r.id: the timer rings, not an alarm */
+static void (*timer_over)(int how);
+static struct { alarm_t a; int id, snoozes; int64_t at; uint32_t first; } slept; /* an alarm snoozed while the timer rings (at: 0 none) */
 static lv_draw_buf_t *pic, *walls; /* kept once made (PSRAM) */
 
 static struct {
     lv_obj_t *scr, *next, *hr, *mn, *day[7], *how;
     int edit; /* -1: the list; else the one edited (al_n: a new one) */
-    alarm_t e;
+    alarm_t e, was; /* was: as it came into the editor */
+    lv_obj_t *warn; /* the bottom key with changes: said once, the next press drops them */
 } pg = {.edit = -1};
 
 static int cl(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -144,8 +148,20 @@ static void close_overlay(void)
     page_refresh();
 }
 
+static void timer_end(int how)
+{
+    voice_alarm(-1);
+    voice_stop();
+    r.state = R_IDLE, r.id = -1, r.holding = false;
+    close_overlay();
+    if (slept.at) r.a = slept.a, r.id = slept.id, r.snoozes = slept.snoozes, r.first = slept.first, r.snooze_at = slept.at, r.state = R_SNOOZE;
+    slept.at = 0;
+    timer_over(how);
+}
+
 static void finish(int how) /* R_SNOOZE, R_DONE, R_GAVE_UP, R_STOPPED */
 {
+    if (r.id == TIMER) { timer_end(how == R_SNOOZE ? TIMER_MORE : how == R_GAVE_UP ? TIMER_MISSED : TIMER_OFF); return; }
     r.took = lv_tick_elaps(r.start) / 1000.0f;
     r.state = how;
     r.holding = false;
@@ -230,7 +246,8 @@ static void build(void)
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE); /* nothing under it answers */
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
-    const char *name = r.a.name[0] ? r.a.name : tr(TX_ALARM);
+    bool timer = r.id == TIMER;
+    const char *name = timer ? tr(TX_TIME_UP) : r.a.name[0] ? r.a.name : tr(TX_ALARM);
     if (r.a.how == ALARM_BUTTON) {
         if (!pic) {
             lv_color_format_t cf = lv_display_get_color_format(NULL) == LV_COLOR_FORMAT_RGB565_SWAPPED
@@ -246,7 +263,7 @@ static void build(void)
         r.clock = th_text_at(o, th->digits, th->text, "", -1, 170);
         th_text_at(o, th->small, th->dim, name, -1, 282);
         bool more = r.snoozes < SNOOZES;
-        if (more) lv_obj_add_event_cb(th_button_at(o, 97, 330, 130, tr(TX_SNOOZE5), false, nothing), tapped, LV_EVENT_CLICKED, (void *)ACT_SNOOZE);
+        if (more) lv_obj_add_event_cb(th_button_at(o, 97, 330, 130, tr(timer ? TX_PLUS_MIN : TX_SNOOZE5), false, nothing), tapped, LV_EVENT_CLICKED, (void *)ACT_SNOOZE);
         lv_obj_t *off = th_button_at(o, more ? 239 : 168, 330, 130, tr(TX_ALARM_OFF), true, nothing);
         lv_obj_add_event_cb(off, tapped, LV_EVENT_CLICKED, (void *)ACT_OFF);
         r.hint = th_text_at(o, th->tiny, th->dim, "", -1, 392);
@@ -288,7 +305,7 @@ static void ring(int id, const alarm_t *a, bool again)
 {
     close_overlay(); /* a message still up */
     r.a = *a, r.id = id, r.state = R_RING, r.start = lv_tick_get(), r.holding = false, r.testing = false;
-    r.snooze_at = 0, r.act = ACT_NONE, r.got = 0, r.calibrated = false, r.gx = r.gy = 0;
+    r.snooze_at = 0, r.act = ACT_NONE, r.got = 0, r.lean = (imu_lean_t){0};
     if (!again) r.snoozes = 0, r.first = r.start;
     if (id >= 0 && !a->days && al[id].on) al[id].on = false, changed_here(); /* once: done with */
     voice_alarm(gain(0));
@@ -297,6 +314,17 @@ static void ring(int id, const alarm_t *a, bool again)
     shell_alarm(true);
     build();
     lv_timer_set_period(r.timer, RING_MS);
+}
+
+bool alarm_timer(int minutes, bool night, void (*over)(int how))
+{
+    if (r.state == R_RING) return false;
+    slept.at = 0;
+    if (r.state == R_SNOOZE) slept.a = r.a, slept.id = r.id, slept.snoozes = r.snoozes, slept.first = r.first, slept.at = r.snooze_at;
+    timer_over = over;
+    alarm_t a = {.on = true, .min = (uint8_t)minutes, .days = 127, .vol = night ? 2 : 3, .tune = 2, .how = ALARM_BUTTON, .ramp = night, .limit = TIMER_LIMIT};
+    ring(TIMER, &a, false);
+    return true;
 }
 
 static void picked(int k)
@@ -326,19 +354,20 @@ static void ringing(void)
     if (r.a.how == ALARM_MAZE) {
         float dt = fminf(lv_tick_elaps(r.last) / 1000.0f, 0.05f); /* never more than half a cell a step: maze_test */
         r.last = lv_tick_get();
-        maze_step(&r.m, r.gx * MZ_PUSH, r.gy * MZ_PUSH, dt);
+        maze_step(&r.m, r.lean.x * MZ_PUSH, r.lean.y * MZ_PUSH, dt);
         maze_place(r.ball, r.m.x, r.m.y);
         if (maze_done(&r.m)) { finish(R_DONE); return; }
     }
     int64_t now = shell_local_time();
     char s[64];
-    snprintf(s, sizeof s, "%02d:%02d", (int)(now / 3600 % 24), (int)(now / 60 % 60));
+    if (r.id == TIMER) snprintf(s, sizeof s, "%02d:00", r.a.min); /* how long it was */
+    else snprintf(s, sizeof s, "%02d:%02d", (int)(now / 3600 % 24), (int)(now / 60 % 60));
     if (r.a.how != ALARM_BUTTON && r.a.name[0]) snprintf(s + 5, sizeof s - 5, " · %s", r.a.name);
     th_set_text(r.clock, r.a.how == ALARM_BUTTON ? s : th_label(s));
     if (r.holding) snprintf(s, sizeof s, tr(TX_HOLD_MORE), (int)((STOP_HOLD_MS - lv_tick_elaps(r.hold) + 999) / 1000));
     else if (r.a.how == ALARM_SUM) snprintf(s, sizeof s, tr(TX_IN_A_ROW), r.need);
     else if (r.a.how == ALARM_MAZE) snprintf(s, sizeof s, "%s", tr(TX_TILT_TO_DOT));
-    else snprintf(s, sizeof s, "%s", r.snoozes < SNOOZES ? tr(TX_BOTTOM_SNOOZE) : "");
+    else snprintf(s, sizeof s, "%s", r.id != TIMER && r.snoozes < SNOOZES ? tr(TX_BOTTOM_SNOOZE) : "");
     th_set_text(r.hint, th_label(s));
 }
 
@@ -452,10 +481,7 @@ void alarm_button_up(int id)
 void alarm_imu(float ax, float ay, float dt)
 {
     if (r.state != R_RING || r.a.how != ALARM_MAZE) return;
-    if (!r.calibrated) r.bx = ax, r.by = ay, r.calibrated = true;
-    float k = 1 - expf(-dt / 6.0f); /* slowly follow the way he is held, as the maze game does */
-    r.bx += (ax - r.bx) * k, r.by += (ay - r.by) * k;
-    r.gx = -(ax - r.bx), r.gy = ay - r.by;
+    imu_lean(&r.lean, ax, ay, dt);
 }
 
 const char *alarm_report(void)
@@ -465,7 +491,7 @@ const char *alarm_report(void)
     switch (r.state) {
     case R_RING:
         if (r.a.how == ALARM_SUM) snprintf(s, sizeof s, "ring:sum:%d:%d:%d/%d", secs, r.right, r.got, r.need);
-        else snprintf(s, sizeof s, "ring:%s:%d", hows[r.a.how], secs);
+        else snprintf(s, sizeof s, "ring:%s:%d", r.id == TIMER ? "timer" : hows[r.a.how], secs);
         return s;
     case R_SNOOZE: return "snooze";
     case R_DONE: snprintf(s, sizeof s, "done:%d", (int)r.took); return s;
@@ -558,15 +584,19 @@ static void how_icon(lv_obj_t *row, int how, int x, int y)
 }
 
 static void edit_async(void *p);
-static void row_tap(lv_event_t *e) { lv_async_call(edit_async, lv_obj_get_user_data(lv_event_get_current_target(e))); }
+static void row_tap(lv_event_t *e) { if (shell_tapped()) lv_async_call(edit_async, lv_obj_get_user_data(lv_event_get_current_target(e))); }
+
+static void knob_exec(void *o, int32_t v) { lv_obj_set_x(o, v); }
 
 static void switch_tap(lv_event_t *e)
 {
+    if (!shell_tapped()) return;
     lv_obj_t *row = lv_obj_get_parent(lv_event_get_current_target(e));
     int i = (int)(intptr_t)lv_obj_get_user_data(row);
     if (i >= al_n) return;
     al[i].on = !al[i].on;
     switch_paint(row, al[i].on);
+    th_move(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(row, 2), 0), 0), knob_exec, al[i].on ? 2 : 26, al[i].on ? 26 : 2, 140);
     changed_here();
     char s[64];
     next_text(s, sizeof s);
@@ -581,13 +611,15 @@ static void edit_async(void *p)
     pg.edit = i < al_n ? i : al_n;
     if (pg.edit < al_n) pg.e = al[pg.edit];
     else pg.e = (alarm_t){.on = true, .hour = 7, .vol = 3, .ramp = true, .limit = 10, .level = 1};
+    pg.was = pg.e;
     edit_paint();
 }
-static void add_tap(lv_event_t *e) { (void)e; lv_async_call(edit_async, (void *)(intptr_t)ALARM_MAX); }
+static void add_tap(lv_event_t *e) { (void)e; if (shell_tapped()) lv_async_call(edit_async, (void *)(intptr_t)ALARM_MAX); }
 
 static void list_paint(void)
 {
     lv_obj_clean(pg.scr);
+    shell_handle();
     pg.edit = -1;
     lv_obj_t *list = lv_obj_create(pg.scr);
     lv_obj_remove_style_all(list);
@@ -704,6 +736,11 @@ static void edit_delete(void)
     list_paint();
 }
 
+static bool edit_changed(void)
+{
+    return lv_roller_get_selected(pg.hr) != pg.was.hour || lv_roller_get_selected(pg.mn) != pg.was.min || pg.e.days != pg.was.days || pg.e.how != pg.was.how;
+}
+
 static void save_async(void *p) { (void)p; if (pg.scr && pg.edit >= 0) edit_save(); }
 static void delete_async(void *p) { (void)p; if (pg.scr && pg.edit >= 0) edit_delete(); }
 static void save_tap(lv_event_t *e) { (void)e; lv_async_call(save_async, NULL); }
@@ -712,7 +749,7 @@ static void delete_tap(lv_event_t *e) { (void)e; lv_async_call(delete_async, NUL
 static void edit_paint(void)
 {
     lv_obj_clean(pg.scr);
-    pg.next = NULL;
+    pg.next = pg.warn = NULL;
     if (pg.e.name[0]) th_text_at(pg.scr, th->tiny, th->dim, pg.e.name, -1, 22);
     pg.hr = wheel(pg.scr, 24, pg.e.hour, SCR / 2 - 122);
     pg.mn = wheel(pg.scr, 60, pg.e.min, SCR / 2 + 12);
@@ -739,11 +776,15 @@ void alarm_open(lv_obj_t *scr)
 
 void alarm_close(void) { pg.scr = pg.next = NULL, pg.edit = -1; }
 
+/* the editor has no pull back: its wheels are right under the finger there, and a slip would lose the changes */
+bool alarm_gesture(int dir) { return dir == LV_DIR_BOTTOM && pg.edit >= 0; }
+
 bool alarm_page_button(int id) /* top: a new one (in the editor: done); bottom in the editor: back to the list */
 {
     if (!pg.scr) return false;
     if (pg.edit >= 0) {
         if (id == BIB_BTN_PWR) edit_save();
+        else if (!pg.warn && edit_changed()) pg.warn = th_text_at(pg.scr, th->tiny, th->accent, th_label(tr(TX_UNSAVED)), -1, 402), voice_say(VOICE_TICK);
         else list_paint();
         return true;
     }

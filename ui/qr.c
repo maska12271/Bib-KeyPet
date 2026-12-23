@@ -140,7 +140,7 @@ static void turn(int step) /* round and round */
     int n = count();
     if (n < 2) return;
     qr.shown = (qr.shown + step + n) % n;
-    paint();
+    th_cover(lv_obj_get_screen(qr.page), paint, step > 0 ? LV_DIR_LEFT : LV_DIR_RIGHT);
 }
 
 bool qr_button(int id) /* top: the next code */

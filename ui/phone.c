@@ -182,11 +182,13 @@ void phone_link(int state, uint32_t code)
 
 /* ================= the banner over whatever is on screen ================= */
 
-static void banner_hide(void)
+static void height_exec(void *o, int32_t v) { lv_obj_set_height(o, v); }
+
+static void banner_hide(void) /* back up, as it came */
 {
     if (ph.banner_t) lv_timer_delete(ph.banner_t), ph.banner_t = NULL;
     if (ph.banner) {
-        lv_obj_delete(ph.banner), ph.banner = NULL, bib_glance(0, 0, 0);
+        th_pop_out(ph.banner, height_exec, lv_obj_get_height(ph.banner), 0), ph.banner = NULL, bib_glance(0, 0, 0);
     }
 }
 
@@ -201,7 +203,6 @@ static void banner_open(void)
 
 static void banner_tap(lv_event_t *e) { (void)e; banner_open(); }
 static void banner_timeout(lv_timer_t *t) { (void)t; ph.banner_t = NULL; banner_hide(); }
-static void height_exec(void *o, int32_t v) { lv_obj_set_height(o, v); }
 
 /* ---------- privacy ---------- */
 static int privacy = PHONE_PRIV_HIDE;
@@ -578,6 +579,7 @@ static void nt_build(void)
 {
     lv_obj_t *scr = nt.scr;
     lv_obj_clean(scr);
+    shell_handle();
     lv_anim_delete(&nt, nt_exec);
     if (phone_missing(scr, NEED_PHONE, ICON_BELL, "notify")) return;
     int di = nt.detail ? note_find(nt.detail_uid) : -1;
@@ -685,7 +687,7 @@ static void nt_open_focused(void)
 
 static void nt_input(lv_event_t *e)
 {
-    if (nt.detail || !ph.n || ph.link != PHONE_ON) return;
+    if (nt.detail || !ph.n || ph.link != PHONE_ON || shell_on_handle()) return;
     lv_event_code_t code = lv_event_get_code(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
@@ -946,7 +948,7 @@ static float mu_bar_at(int x) { return fmaxf(0, fminf(1, (x - (SCR / 2 - BAR_W /
 
 static void mu_input(lv_event_t *e)
 {
-    if (ph.link != PHONE_ON) return;
+    if (ph.link != PHONE_ON || shell_on_handle()) return;
     lv_event_code_t code = lv_event_get_code(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
@@ -1317,6 +1319,7 @@ static void rm_stroke(void)
     rm.px = (float)p.x, rm.py = (float)p.y, rm.last_at = lv_tick_get();
     rm.travel += fabsf(dx) + fabsf(dy);
     if (rm.rim) { /* round the rim: clockwise, the page goes down */
+        if (shell_on_handle() && hypotf(p.x - SCR / 2.0f, p.y - SCR / 2.0f) < 120) { rm.down = false; return; } /* off the rim, into the pad: the pull back */
         float a = atan2f(p.y - SCR / 2.0f, p.x - SCR / 2.0f), da = a - rm.angle;
         if (da > 3.14159f) da -= 6.28318f;
         if (da < -3.14159f) da += 6.28318f;

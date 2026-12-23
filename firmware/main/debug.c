@@ -25,11 +25,13 @@
 #include "bib.h"
 #include "phone.h"
 #include "shell.h"
+#include "day.h"
 #include "weather.h"
 #include "todo.h"
 #include "qr.h"
 #include "cal.h"
 #include "friend.h"
+#include "games.h"
 #include "ask.h"
 #include "alarm.h"
 #include "mbedtls/base64.h"
@@ -384,6 +386,7 @@ static void list_save(const char *key, const void *data, size_t size)
 static bool voice_send(const uint8_t *adpcm, int bytes, int samples);
 static void say_ask(bool start) { put(start ? "@A say\n" : "@A say stop\n"); } /* the answer, read aloud */
 static void alarm_keep(const void *data, size_t size) { list_keep("alm", data, size); }
+static void scores_save(const void *data, size_t size) { list_keep("best", data, size); }
 static void alarm_told(void) { put("@A alarm\n"); } /* changed on Bib: the phone asks "alarm list" */
 static void alarm_out(const char *line)
 {
@@ -437,6 +440,7 @@ void weather_load(void)
     qr_on_save(list_keep);
     cal_on_save(cal_keep);
     alarm_on_save(alarm_keep);
+    scores_on_save(scores_save);
     alarm_on_change(alarm_told);
     friend_on_save(friend_keep);
     friend_on_far(far_send);
@@ -453,8 +457,8 @@ void weather_load(void)
         size_t n = sizeof s;
         if (nvs_get_str(h, wx_keys[i], s, &n) == ESP_OK) weather_set_town(i, s);
     }
-    static const char *const lists[] = {"todo", "todon", "friend", "alm", "qr"};
-    for (int i = 0; i < 5; i++) {
+    static const char *const lists[] = {"todo", "todon", "friend", "alm", "qr", "best"};
+    for (int i = 0; i < 6; i++) {
         size_t size = 0;
         if (nvs_get_blob(h, lists[i], NULL, &size) != ESP_OK || !size) continue;
         void *data = malloc(size);
@@ -465,7 +469,8 @@ void weather_load(void)
             }
             else if (i == 2) friend_restore(data, size);
             else if (i == 3) alarm_restore(data, size);
-            else qr_restore(data, size);
+            else if (i == 4) qr_restore(data, size);
+            else scores_restore(data, size);
         }
         free(data);
     }
@@ -713,9 +718,11 @@ static void command(char *line)
     if (!strcmp(c, "tune")) { tune(); return; }
     if (!strcmp(c, "config")) { config(); return; }
     if (!strcmp(c, "pet")) { /* the app's «Stats»: each need in %, steps today, asleep */
-        char t[80];
-        snprintf(t, sizeof t, "@A pet %d %d %d %d %d %d %d\n", (int)(p->food * 100 + .5f), (int)(p->energy * 100 + .5f),
-                 (int)(p->fun * 100 + .5f), (int)(p->love * 100 + .5f), (int)(p->walk * 100 + .5f), (int)p->steps_today, p->asleep);
+        char t[96], more[32] = ""; /* "pet more": the day's goal (0 off), may he be fed, may he play; older apps take seven only */
+        if (n > 1) snprintf(more, sizeof more, " %d %d %d", bib_feature_on(BIB_F_GOAL) ? STEP_GOAL : 0,
+                            bib_can_feed() && p->food <= pet_tune.full_line, bib_can_play() && p->energy >= pet_tune.play_tired);
+        snprintf(t, sizeof t, "@A pet %d %d %d %d %d %d %d%s\n", (int)(p->food * 100 + .5f), (int)(p->energy * 100 + .5f),
+                 (int)(p->fun * 100 + .5f), (int)(p->love * 100 + .5f), (int)(p->walk * 100 + .5f), (int)p->steps_today, p->asleep, more);
         put(t);
         return;
     }

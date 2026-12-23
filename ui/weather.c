@@ -109,6 +109,18 @@ static int sky_of(int code)
 
 static const char *sky_word(int sky) { return tr((tx_t)(TX_SKY_CLEAR + sky)); } /* the rows are in SKY_* order */
 
+bool weather_today(const char **sky, int *min, int *max, int *rain, bool *wet)
+{
+    const town_t *w = &towns[0];
+    long long old = shell_local_time() / 86400 - w->at / 86400;
+    if (!w->have || old < 0 || old > 1) return false;
+    const day_t *t = &w->day[old];
+    int s = sky_of(t->code);
+    *sky = sky_word(s), *min = t->min, *max = t->max, *rain = t->rain;
+    *wet = s == SKY_DRIZZLE || s == SKY_RAIN || s == SKY_POUR || s == SKY_SLEET || s == SKY_STORM;
+    return true;
+}
+
 static lv_draw_buf_t *mask(int g, int size) /* each glyph once at each size */
 {
     static struct { int g, size; lv_draw_buf_t *b; } cache[48];
@@ -355,7 +367,10 @@ static void paint(void)
     int code = fresh ? wx.now_code : today->code, sky = sky_of(code);
     /* the wash, scrolling away with today */
     lv_draw_buf_t *w = wash(sky_tint(code));
-    if (w) lv_image_set_src(lv_image_create(app.body), w);
+    if (w) {
+        lv_obj_t *sky_o = lv_image_create(app.body);
+        lv_image_set_src(sky_o, w);
+    }
     lv_obj_t *city = text_at(th->small, 0xD0D8E8, wx.city, 40);
     lv_label_set_long_mode(city, LV_LABEL_LONG_DOT);
     sky_draw(app.body, code, SCR / 2, 100, 76);
@@ -442,7 +457,7 @@ bool weather_gesture(int dir)
     if (n < 2 || (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT)) return false;
     shown = (shown + (dir == LV_DIR_LEFT ? 1 : n - 1)) % n;
     lv_indev_wait_release(lv_indev_active()); /* the flick is no tap */
-    paint();
+    th_cover(app.scr, paint, (lv_dir_t)dir);
     return true;
 }
 

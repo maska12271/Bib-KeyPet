@@ -55,6 +55,8 @@ bool bib_pet_restore(const void *data, size_t size);
 enum { BIB_F_SHAKE, BIB_F_BLOW, BIB_F_FACEDOWN, BIB_F_VOICE, BIB_F_BATTERY, BIB_F_TIME, BIB_F_NOISE,
        BIB_F_FRIEND, /* the other Bib (friend.h): noticing it, feelings */
        BIB_F_POCKET, /* the pocket lock by itself, when he is carried with the screen dark */
+       BIB_F_GOAL,    /* the day's steps: he asks for a walk, is glad when they are made (day.c) */
+       BIB_F_MORNING, /* the forecast in the morning (day.c) */
        BIB_F_COUNT };
 void bib_feature(int f, bool on);
 bool bib_feature_on(int f);
@@ -91,6 +93,7 @@ void bib_note(void);                              /* a new notification: a pile 
 void bib_friend(int near);                        /* the other Bib's distance, PET_NEAR_* (pet.h): his mood tree reads it */
 /* a still portrait of a mood: both eyes, looking ahead, into a size*size RGB565 buffer (the display's byte order) */
 void bib_portrait(int mood, uint16_t *buf, int size);
+void bib_portrait_cut(int mood, uint32_t *argb, int size); /* the eyes alone, see-through around them (ARGB8888) */
 void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy); /* looking aside: radians, + right, down */
 void bib_get_info(bib_info_t *out);
 const char *bib_mood_name(int mood);

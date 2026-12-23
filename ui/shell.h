@@ -16,6 +16,7 @@ const char *shell_where(void);                          /* "bib", "menu" or the 
 bool shell_calm(void);                                  /* a plain page: the board may slow down between touches */
 bool shell_open(const char *id);                        /* jump straight into an app */
 bool shell_open_from_face(const char *id);              /* the same from something on Bib's face (the foot, a card): back goes to him, not the menu */
+bool shell_open_from_panel(const char *id);             /* from a button of the settings panel: back goes to the panel */
 void shell_names_changed(void);                         /* an app's name changed (the friend's): redraw the menu's rows */
 void shell_language(int lang);                          /* LANG_*: the phone said which; the host keeps it */
 /* the menu as the owner arranged it: "<its rows>|<under Other>|<hidden>", app ids with commas; NULL: as it comes */
@@ -24,6 +25,9 @@ void shell_menu(char *out, size_t size);                /* what it is now, all t
 const char *shell_menu_report(void);                    /* for the checks: the list shown, its row, its rows */
 
 /* ---------- for the apps ---------- */
+bool shell_on_handle(void);                             /* this touch began on the handle's strip at the top: a pull back, not the page's */
+bool shell_tapped(void);                                /* the finger stayed where it came down: a tap, not the end of a drag */
+void shell_handle(void);                                /* a page that cleaned its screen: the handle again */
 typedef struct {
     const char *id, *name; /* name: its own, never translated (the friend's, "Bluetooth"); NULL or "": .title */
     tx_t title;
@@ -34,6 +38,7 @@ typedef struct {
     bool (*button)(int id);                               /* may be NULL; true = the app used the side button */
     void (*button_up)(int id);                            /* may be NULL; the key let go (for holding it) */
     bool vertical;                                        /* the app uses vertical drags itself: no swipe-down back */
+    bool strip;                                           /* ... but a pull from the handle's strip at the top still goes back */
     bool awake;                                           /* there to be looked at: no falling asleep while it is open */
     bool (*held)(void);                                   /* may be NULL; true: the screen stays on for now (a stopwatch running) */
     const char *group;                                    /* NULL: in the menu; else the id of the app that lists it (back goes there) */
@@ -57,6 +62,7 @@ bool shell_finding(void);
 void shell_alarm(bool on);               /* an alarm rings over everything (alarm.c): lit, the lock and Bib's face put by */
 void shell_lock(bool on);                /* the pocket lock: see-through, nothing answers; hold the circle to open */
 bool shell_locked(void);
+bool shell_covered(void);                /* an alarm or the timer rings over the page: a game stands still */
 void apps_find_light(bool on);          /* the screen at full while he calls */
 void apps_version(const char *version); /* the firmware's, shown at the foot of the settings panel */
 void apps_on_restart(void (*restart)(void)); /* the «About» page's button; without a host (the web simulator) there is none */
@@ -70,6 +76,7 @@ int apps_night_from(void);
 int apps_night_to(void);
 bool apps_night_now(void);                  /* it is night now: dim, silent, no pop-ups */
 const char *apps_xo_report(void);       /* noughts and crosses: the board and the turn, for the checks */
+void apps_maze_solve(void);              /* the ball onto the mark (bibsim) */
 void apps_dice_roll(int sides);           /* open the dice and throw this one (debug: dice 20) */
 const char *apps_dice_tally(void);        /* this die's throws and their sum: "3:27" */
 const char *apps_dice_timing(void);    /* the last roll: frames and the time spent drawing the dice (debug: dicet) */

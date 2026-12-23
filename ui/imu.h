@@ -17,3 +17,8 @@ typedef struct {
 /* a: acceleration in g, device axes: x right, y toward the top of the screen, z out of the screen.
    Returns IMU_* event bits. */
 int imu_feed(imu_t *m, float ax, float ay, float az, float dt);
+
+/* Tilt for a rolling ball (the ball game, the maze, the alarm's maze): x, y is downhill on the screen, in g, against the
+   way the keychain is usually held, which it slowly follows. Zeroed, it takes the first reading as that pose. */
+typedef struct { float x, y, bx, by; bool ready; } imu_lean_t;
+void imu_lean(imu_lean_t *l, float ax, float ay, float dt);

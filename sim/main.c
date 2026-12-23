@@ -32,6 +32,8 @@
                  E<0|1>         energy saving off/on
                  =<en|et|ru>    the language (English at first); status lang=
                  (--gallery a.bibp,b.bibp  photos in the gallery; open it with ogallery; status gal=<grid|view>:<n>/<all>:<fit|zoom@x,y>)
+                 %<ball>,<reaction ms>,<tower>,<runner>,<maze 0..3>  the best scores as kept before the restart;
+                                status best=<the five, by commas>:<times kept since>
                  &<0|1|3|4>     QR codes from the phone: none, a link, three, the longest; status qr=<shown>/<all>
                  s<0|1|2|3>     the calendar from the phone (September to November): none, a sample (one in 30 min), 401
                                 (one too many), one under way; status cal=<cal_report()> cfoot=<the face's foot, _ for spaces>
@@ -41,6 +43,7 @@
                  f<0|1>         «Найти Биба» from the phone: stop / call
                  l<0|1|2|3>     «Список» from the phone: empty, five things, eighteen, three named lists; w3: two towns of weather
                  r<sides>       open the dice and throw one (r20; r100: the d100)
+                 $              the maze's ball onto the mark: solved
                  w<1|2>         a forecast from the phone (rainy, snowy)
                  b<dBm> e<n> i<0|1> j<mood> c z   the other Bib (Biba): here at this signal (b alone: gone), sends a
                                 feeling, is stroked, its mood, looks to be introduced (cold: an older Bib, no keys),
@@ -71,6 +74,7 @@
 #include "todo.h"
 #include "qr.h"
 #include "cal.h"
+#include "day.h"
 #include "gallery.h"
 #include "friend.h"
 #include "games.h"
@@ -121,6 +125,8 @@ static double clock_jump; /* s */
 #define START 1791633600LL /* 2026-10-10 12:00 UTC: runs are reproducible */
 
 static bool flushed; /* LVGL redrew something this frame: what the panel would be sent */
+static int sim_scores; /* times the best scores were kept */
+static void scores_kept(const void *data, size_t size) { (void)data, (void)size, sim_scores++; }
 static float refr;    /* such frames a second: the status's refr= (ffps= is Bib's own face frames) */
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void)a; (void)px; flushed = true; lv_display_flush_ready(d); }
 
@@ -226,6 +232,12 @@ static void run_event(const char *ev)
     }
     else if (ev[0] == 'E') bib_eco(atoi(ev + 1) != 0);
     else if (ev[0] == '#') shell_menu_set(ev + 1);
+    else if (ev[0] == '%') { /* the scores kept before the restart */
+        int v[5] = {0};
+        sscanf(ev + 1, "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]);
+        scores_t s = {(uint16_t)v[0], (uint16_t)v[1], (uint16_t)v[2], (uint16_t)v[3], (uint16_t)v[4], {0}};
+        scores_restore(&s, sizeof s);
+    }
     else if (ev[0] == '&') { /* codes from the phone: &1 a link, &3 a link, a Wi-Fi and a contact, &4 the longest, &0 none */
         static const char *const codes[] = {"Bib|https://github.com/maska12271/Bib-KeyPet", "Wi-Fi|WIFI:T:WPA;S:Home;P:test-password-123;;",
                                             "Контакт|MECARD:N:Test Person;TEL:+37250000000;EMAIL:test@example.com;;"};
@@ -244,6 +256,7 @@ static void run_event(const char *ev)
     else if (ev[0] == 's') cal_sim(atoi(ev + 1));
     else if (ev[0] == '=' && lang_of(ev + 1) >= 0) shell_language(lang_of(ev + 1));
     else if (ev[0] == 'r') apps_dice_roll(atoi(ev + 1));
+    else if (ev[0] == '$') apps_maze_solve(); /* the maze's ball onto the mark */
     else if (ev[0] == 'w') { /* a forecast as the phone sends it: w1 a rainy day, w2 a snowy one */
         char s[420];
         long long at = START + (int64_t)0;
@@ -269,11 +282,12 @@ static void run_event(const char *ev)
     }
     else if (ev[0] == 'h') bib_hiccups();  /* hiccups now */
     else if (ev[0] == 'g') bib_daydream(); /* as if nothing had happened for a while */
-    else if (ev[0] == '^') { /* ^<need>,<v>: set a need (0 food, 1 energy, 2 fun, 3 love, 4 walk) */
+    else if (ev[0] == '^') { /* ^<need>,<v>: set a need (0 food, 1 energy, 2 fun, 3 love, 4 walk), 5: the steps today */
         pet_t *p = bib_pet();
         float *v[5] = {&p->food, &p->energy, &p->fun, &p->love, &p->walk};
         int i = atoi(ev + 1);
         if (i >= 0 && i < 5 && strchr(ev, ',')) *v[i] = strtof(strchr(ev, ',') + 1, NULL);
+        if (i == 5 && strchr(ev, ',')) p->steps_today = atoi(strchr(ev, ',') + 1);
     }
     else if (ev[0] == 'G' && ev[1] == 'g') bib_play_start(); /* «Играть» */
     else if (ev[0] == 'G' && ev[1] && strchr("ctf", ev[1])) { /* a finger on a toy: Gc<i> taps toy i on the picker, Gt taps the
@@ -470,6 +484,7 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(indev, read_cb);
     shell_create();
     apps_settings_host(sim_brightness, sim_set_brightness, sim_save, sim_bright_force);
+    scores_on_save(scores_kept);
     apps_version("1.4.0");
     apps_on_restart(sim_restart);
     fake_phone_init();
@@ -555,10 +570,10 @@ int main(int argc, char **argv)
     char cfoot[96];
     snprintf(cfoot, sizeof cfoot, "%s", *cal_foot() ? cal_foot() : "-");
     for (char *c = cfoot; *c; c++) if (*c == ' ') *c = '_';
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d menu=%s qr=%s gal=%s cal=%s cfoot=%s csum=%s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d bright=%d vol=%d sleep=%d saves=%d dice=%s tally=%s rt=%s bnow=%d night=%d wx=%s notes=%d secret=%d ring=%s list=%s lock=%d bton=%d %s %s %s xo=%s %s ask=%s %s feed=%s play=%s puke=%s dream=%d wish=%s hic=%d %s ffps=%.0f refr=%.0f calm=%d alarm=%s alarms=%d/%d tfoot=%s pfoot=%s lang=%s restarts=%d menu=%s qr=%s gal=%s cal=%s cfoot=%s csum=%s best=%d,%d,%d,%d,%d:%d mazes=%d/%d/%d/%d day=%s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), bib_mood_name(base), why.kind, why.which, bib_display_on(), bib_eco_on(), bib_mic_wanted(),
            sim_bright, (int)lroundf(voice_volume() * 100), bib_power_after(), sim_saves, *apps_dice_report() ? apps_dice_report() : "-", apps_dice_tally(), *apps_reaction_report() ? apps_reaction_report() : "-", sim_force >= 0 ? sim_force : sim_bright, apps_night_now(), weather_report(), phone_note_count(), phone_secret_count(), phone_find_state(), todo_report(), shell_locked(), phone_bt_on(),
-           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts, shell_menu_report(), qr_report(), gal_report(), cal_report(), cfoot, cal_sum);
+           fake_host_report(), friend_report(), fake_friend_report(), apps_xo_report(), games_report(), ask_report(), fake_voice_report(), bib_feed_report(), play_report(), bib_puke_report(), bib_dreaming(), (const char *[]){"none", "food", "toy"}[bib_wish()], bib_hiccupping(), fake_music_report(), bib_face_fps(), refr, shell_calm(), alarm_report(), al_on, al_all, *apps_timer_foot() ? apps_timer_foot() : "-", apps_panel_foot(), lang_code(), sim_restarts, shell_menu_report(), qr_report(), gal_report(), cal_report(), cfoot, cal_sum, scores.ball, scores.reaction, scores.tower, scores.runner, scores.maze, sim_scores, scores.maze_t[0], scores.maze_t[1], scores.maze_t[2], scores.maze_t[3], day_report());
     return pclose(ff) ? 1 : 0;
 }

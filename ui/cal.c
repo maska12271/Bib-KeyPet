@@ -240,6 +240,7 @@ static void open_event_async(void *p);
 
 static void grid_tap(lv_event_t *e)
 {
+    if (!shell_tapped()) return;
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
     lv_area_t a;
@@ -285,7 +286,7 @@ static void month_paint(lv_obj_t *pg)
     }
 }
 
-static void row_tap(lv_event_t *e) { lv_async_call(open_event_async, lv_obj_get_user_data(lv_event_get_current_target(e))); }
+static void row_tap(lv_event_t *e) { if (shell_tapped()) lv_async_call(open_event_async, lv_obj_get_user_data(lv_event_get_current_target(e))); }
 
 static void day_paint(lv_obj_t *pg)
 {
@@ -394,6 +395,8 @@ static void paint(void)
     else event_paint(cal.page);
 }
 
+static void turn(lv_dir_t way) { paint(), th_slide(cal.page, way); } /* another page: deeper comes up, back comes down */
+
 static void show_month_of(int64_t day)
 {
     int d;
@@ -403,16 +406,18 @@ static void show_month_of(int64_t day)
 static void open_day_async(void *p)
 {
     if (!cal.page) return;
-    cal.day = (int64_t)(intptr_t)p, cal.pg = P_DAY, cal.pick = -1;
+    int64_t to = (int64_t)(intptr_t)p;
+    lv_dir_t way = cal.pg == P_MONTH || to == cal.day ? (cal.pg == P_EVENT ? LV_DIR_BOTTOM : LV_DIR_TOP) : to > cal.day ? LV_DIR_LEFT : LV_DIR_RIGHT;
+    cal.day = to, cal.pg = P_DAY, cal.pick = -1;
     show_month_of(cal.day);
-    paint();
+    turn(way);
 }
 
 static void open_event_async(void *p)
 {
     if (!cal.page) return;
     cal.pick = (int)(intptr_t)p, cal.pg = P_EVENT;
-    paint();
+    turn(LV_DIR_TOP);
 }
 
 void cal_open(lv_obj_t *scr)
@@ -440,12 +445,13 @@ bool cal_button(int id) /* top: today's day; bottom: back a page (from the month
     }
     if (cal.pg == P_MONTH || (cal.pg == P_EVENT && cal.direct)) return false; /* out: to the menu, or to his face where it came from */
     cal.pg = cal.pg == P_EVENT ? P_DAY : P_MONTH, cal.pick = -1;
-    paint();
+    turn(LV_DIR_BOTTOM);
     return true;
 }
 
 bool cal_gesture(int dir)
 {
+    if (dir == LV_DIR_BOTTOM) return cal_button(BIB_BTN_BOOT); /* a pull down: a page back, as the button */
     if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return false;
     lv_indev_wait_release(lv_indev_active());
     int step = dir == LV_DIR_LEFT ? 1 : -1;
@@ -461,7 +467,7 @@ bool cal_gesture(int dir)
         if (cal.pick + step < 0 || cal.pick + step >= n) return true;
         cal.pick += step;
     }
-    paint();
+    turn((lv_dir_t)dir);
     return true;
 }
 

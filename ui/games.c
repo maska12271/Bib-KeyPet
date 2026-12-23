@@ -10,6 +10,16 @@
 #include <stdio.h>
 #include <string.h>
 
+scores_t scores;
+static void (*scores_save)(const void *, size_t);
+void scores_on_save(void (*save)(const void *, size_t)) { scores_save = save; }
+void scores_keep(void) { if (scores_save) scores_save(&scores, sizeof scores); }
+void scores_restore(const void *data, size_t size)
+{
+    memcpy(&scores, data, size < sizeof scores ? size : sizeof scores);
+    if (scores.maze > 3) scores.maze = 3;
+}
+
 #define SCR 466
 #define PI_F 3.14159265f
 
@@ -49,6 +59,7 @@ static void who_paint(lv_obj_t **chips, int mode)
     for (int i = 0; i < 2; i++) {
         if (!chips[i]) continue;
         bool on = i == mode;
+        if (lv_obj_get_style_bg_opa(chips[i], 0) == (on ? LV_OPA_COVER : LV_OPA_TRANSP) && lv_obj_get_style_border_width(chips[i], 0) == (on ? 0 : 2)) continue;
         lv_obj_set_style_bg_opa(chips[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(chips[i], on ? 0 : 2, 0);
         lv_obj_set_style_text_color(lv_obj_get_child(chips[i], 0), lv_color_hex(on ? th->bg : th->dim), 0);
@@ -69,6 +80,84 @@ static void duo_leave(int kind) /* leaving the app: the game with the friend end
     if (friend_game_kind() == kind) friend_game_leave();
 }
 
+/* ================= small effects for the games ================= */
+static void fx_x(void *o, int32_t v) { lv_obj_set_style_translate_x(o, v, 0); }
+static void fx_y(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+static void fx_opa(void *o, int32_t v) { lv_obj_set_style_opa(o, (lv_opa_t)v, 0); }
+static void fx_anim(lv_obj_t *o, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uint32_t ms, bool last)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, cb);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    if (last) lv_anim_set_completed_cb(&a, lv_obj_delete_anim_completed_cb); /* gone with its fade */
+    lv_anim_start(&a);
+}
+
+/* a few dots fly out from (x, y) and fade: a crash, a perfect landing */
+void fx_burst(lv_obj_t *scr, int x, int y, uint32_t color, int n, int reach)
+{
+    for (int i = 0; i < n; i++) {
+        float a = i * 2 * PI_F / n + lv_rand(0, 50) / 100.0f;
+        int r = reach * (60 + (int)lv_rand(0, 40)) / 100, s = 5 + (int)lv_rand(0, 4);
+        lv_obj_t *d = th_box(scr, x - s / 2, y - s / 2, s, s, LV_RADIUS_CIRCLE, color);
+        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
+        fx_anim(d, fx_x, 0, (int32_t)(r * cosf(a)), 480, false);
+        fx_anim(d, fx_y, 0, (int32_t)(r * sinf(a)), 480, false);
+        fx_anim(d, fx_opa, 255, 0, 480, true);
+    }
+}
+
+static void fx_grow(void *o, int32_t v) { lv_obj_set_style_outline_pad(o, v, 0); }
+void fx_ring(lv_obj_t *scr, int x, int y, uint32_t color, int reach) /* a ring spreads from (x, y) and fades: water, a heart taken */
+{
+    lv_obj_t *d = th_box(scr, x - 5, y - 5, 10, 10, LV_RADIUS_CIRCLE, color);
+    lv_obj_set_style_bg_opa(d, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_outline_color(d, lv_color_hex(color), 0);
+    lv_obj_set_style_outline_width(d, 4, 0);
+    fx_anim(d, fx_grow, 0, reach, 480, false);
+    fx_anim(d, fx_opa, 255, 0, 480, true);
+}
+
+/* Bib looks in from below: his eyes rise with their middle at y, stay a moment and go down again */
+#define PEEK 120  /* his whole picture; the eyes are the middle of it */
+#define PEEK_H 58
+static lv_obj_t *peek;
+static void peek_gone(lv_event_t *e)
+{
+    lv_draw_buf_destroy(lv_event_get_user_data(e));
+    peek = NULL;
+}
+static void peek_y(void *o, int32_t v) { lv_obj_set_y(lv_obj_get_child(o, 0), (PEEK_H - PEEK) / 2 + v); }
+void fx_peek(lv_obj_t *scr, int mood, int y)
+{
+    if (peek) lv_obj_delete(peek);
+    lv_draw_buf_t *b = lv_draw_buf_create(PEEK, PEEK, LV_COLOR_FORMAT_ARGB8888, 0); /* see-through: the game goes on behind */
+    if (!b) return;
+    bib_portrait_cut(mood, (uint32_t *)b->data, PEEK);
+    peek = th_box(scr, (SCR - PEEK) / 2, y - PEEK_H / 2, PEEK, PEEK_H, 0, 0);
+    lv_obj_set_style_bg_opa(peek, LV_OPA_TRANSP, 0);
+    lv_obj_t *im = lv_image_create(peek);
+    lv_image_set_src(im, b);
+    lv_obj_add_event_cb(im, peek_gone, LV_EVENT_DELETE, b);
+    peek_y(peek, PEEK_H * 2);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, peek);
+    lv_anim_set_exec_cb(&a, peek_y);
+    lv_anim_set_values(&a, PEEK_H * 3 / 2, 0);
+    lv_anim_set_delay(&a, 300); /* after what brought him */
+    lv_anim_set_duration(&a, 320);
+    lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
+    lv_anim_set_reverse_delay(&a, 2000);
+    lv_anim_set_reverse_duration(&a, 220);
+    lv_anim_set_completed_cb(&a, lv_obj_delete_anim_completed_cb);
+    lv_anim_start(&a);
+}
+
 /* ================= rock paper scissors ================= */
 enum { R_NONE, R_ROCK, R_SCISSORS, R_PAPER };
 static const char *rps_word(int pick) { return pick ? tr((tx_t)(TX_ROCK + pick - 1)) : ""; }
@@ -76,6 +165,7 @@ static bool rps_beats(int a, int b) { return (a == R_ROCK && b == R_SCISSORS) ||
 
 #define RPS_BIG 104
 #define RPS_BTN 98
+#define RPS_BTN_W 112
 
 static struct {
     lv_obj_t *scr, *status, *score, *big[2], *names[2], *btn[3], *chips[2];
@@ -134,9 +224,11 @@ static void rps_paint(void)
 {
     char s[64];
     bool duo = rps.mode == 1, on = duo && friend_game_on(FRIEND_KIND_RPS);
-    hand(rps.big[0], 0, rps.mine ? rps.mine : -1, RPS_BIG, th->text);
-    int shown = rps.theirs ? rps.theirs : rps.waiting || (duo && on && rps.my_n > rps.their_n) ? -2 : -1;
-    hand(rps.big[1], 1, shown, RPS_BIG, th->accent);
+    int shown = rps.theirs ? rps.theirs : duo && on && rps.my_n > rps.their_n ? -2 : -1;
+    hand(rps.big[0], 0, rps.waiting ? R_ROCK : rps.mine ? rps.mine : -1, RPS_BIG, th->text); /* fists till the reveal */
+    hand(rps.big[1], 1, rps.waiting ? R_ROCK : shown, RPS_BIG, th->accent);
+    fx_opa(rps.big[0], !rps.waiting && rps_beats(rps.theirs, rps.mine) ? LV_OPA_40 : LV_OPA_COVER); /* the beaten one fades */
+    fx_opa(rps.big[1], !rps.waiting && rps_beats(rps.mine, rps.theirs) ? LV_OPA_40 : LV_OPA_COVER);
     lv_label_set_text(rps.names[1], th_label(duo ? friend_name() : tr(TX_BIB_LC)));
     if (duo && !on) duo_waiting(s, sizeof s, FRIEND_KIND_RPS);
     else if (rps.result && !rps.waiting && (!duo || rps.shown_n == rps.my_n)) snprintf(s, sizeof s, "%s", rps.result);
@@ -150,9 +242,16 @@ static void rps_paint(void)
     who_paint(rps.chips, rps.mode);
 }
 
+static void rps_still(void) /* the fists stop */
+{
+    if (rps.reveal) lv_timer_delete(rps.reveal), rps.reveal = NULL;
+    rps.waiting = false;
+    for (int i = 0; i < 2 && rps.big[i]; i++) lv_anim_delete(rps.big[i], NULL), fx_x(rps.big[i], 0), fx_y(rps.big[i], 0);
+}
+
 static void rps_reveal(void)
 {
-    rps.waiting = false;
+    rps_still();
     int me = rps.mine, him = rps.theirs;
     bool won = rps_beats(me, him), lost = rps_beats(him, me);
     rps.wins[rps.mode][0] += won, rps.wins[rps.mode][1] += lost;
@@ -164,20 +263,51 @@ static void rps_reveal(void)
     } else if (won || lost) bib_game(won ? BIB_GAME_LOST : BIB_GAME_WON); /* his side of it */
     else voice_say(VOICE_HM);
     rps_paint();
+    if (!won && !lost) return;
+    lv_anim_t a; /* the winner pushes the other one */
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, rps.big[lost]);
+    lv_anim_set_exec_cb(&a, fx_x);
+    lv_anim_set_values(&a, 0, won ? 26 : -26);
+    lv_anim_set_duration(&a, 110);
+    lv_anim_set_reverse_duration(&a, 200);
+    lv_anim_start(&a);
+    fx_peek(rps.scr, rps.mode ? (won ? BIB_HAPPY : BIB_SAD) : won ? BIB_INDIGNANT : BIB_HAPPY, FX_PEEK_Y);
 }
 
-static void rps_bib(lv_timer_t *t)
+static void rps_shown(lv_timer_t *t)
 {
     (void)t;
-    rps.reveal = NULL;
-    rps.theirs = (int)lv_rand(R_ROCK, R_PAPER);
+    rps.reveal = NULL; /* it ran its one time: LVGL deletes it */
+    if (rps.mode == 0) rps.theirs = (int)lv_rand(R_ROCK, R_PAPER);
     rps_reveal();
+}
+
+static void rps_shake(void) /* one, two, three: both fists, then the hands */
+{
+    rps.waiting = true;
+    rps.reveal = lv_timer_create(rps_shown, 750, NULL);
+    lv_timer_set_repeat_count(rps.reveal, 1);
+    for (int i = 0; i < 2; i++) {
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, rps.big[i]);
+        lv_anim_set_exec_cb(&a, fx_y);
+        lv_anim_set_values(&a, 0, -24);
+        lv_anim_set_duration(&a, 130);
+        lv_anim_set_reverse_duration(&a, 110);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_set_repeat_count(&a, 3);
+        lv_anim_start(&a);
+    }
+    rps_paint();
 }
 
 static void rps_new(void) /* a fresh game with the friend */
 {
+    rps_still();
     rps.mine = rps.theirs = rps.my_n = rps.their_n = rps.shown_n = 0;
-    rps.result = NULL, rps.waiting = false;
+    rps.result = NULL;
 }
 
 static void rps_pick(lv_event_t *e)
@@ -185,11 +315,9 @@ static void rps_pick(lv_event_t *e)
     int k = (int)(intptr_t)lv_event_get_user_data(e);
     if (rps.mode == 0) {
         if (rps.waiting) return;
-        rps.mine = k, rps.theirs = R_NONE, rps.waiting = true;
-        rps.reveal = lv_timer_create(rps_bib, 700, NULL);
-        lv_timer_set_repeat_count(rps.reveal, 1);
+        rps.mine = k, rps.theirs = R_NONE;
         voice_say(VOICE_TICK);
-        rps_paint();
+        rps_shake();
         return;
     }
     if (!friend_game_on(FRIEND_KIND_RPS)) { friend_game_invite(FRIEND_KIND_RPS); rps_paint(); return; }
@@ -198,7 +326,7 @@ static void rps_pick(lv_event_t *e)
     rps.my_n++, rps.mine = k, rps.theirs = R_NONE;
     friend_game_moved(k);
     voice_say(VOICE_TICK);
-    if (rps.their_n == rps.my_n) rps.theirs = rps.their_last, rps_reveal(); /* he had picked already */
+    if (rps.their_n == rps.my_n) rps.theirs = rps.their_last, rps_shake(); /* he had picked already */
     else rps_paint();
 }
 
@@ -214,7 +342,7 @@ static void rps_poll(lv_timer_t *t)
     int v = friend_game_take();
     if (v >= R_ROCK && v <= R_PAPER) {
         rps.their_n++, rps.their_last = v, draw = true;
-        if (rps.their_n == rps.my_n && rps.shown_n < rps.my_n) { rps.theirs = v; rps_reveal(); return; }
+        if (rps.their_n == rps.my_n && rps.shown_n < rps.my_n) { rps.theirs = v; rps_shake(); return; }
     }
     if (draw) rps_paint();
 }
@@ -222,10 +350,10 @@ static void rps_poll(lv_timer_t *t)
 static void rps_mode(lv_event_t *e)
 {
     int mode = (int)(intptr_t)lv_event_get_user_data(e);
-    if (rps.reveal) lv_timer_delete(rps.reveal), rps.reveal = NULL;
+    rps_still();
     if (rps.mode == 1 && mode == 0) duo_leave(FRIEND_KIND_RPS);
     rps.mode = mode;
-    rps.mine = rps.theirs = 0, rps.result = NULL, rps.waiting = false;
+    rps.mine = rps.theirs = 0, rps.result = NULL;
     if (mode == 1) {
         rps.round = friend_game_round(), rps_new();
         if (!friend_game_on(FRIEND_KIND_RPS)) friend_game_invite(FRIEND_KIND_RPS);
@@ -257,13 +385,13 @@ void rps_open(lv_obj_t *scr)
     }
     rps.score = th_text_at(scr, th->body, th->text, "", -1, 222);
     for (int k = 0; k < 3; k++) {
-        lv_obj_t *b = rps.btn[k] = th_box(scr, SCR / 2 - 157 + k * 108, 268, RPS_BTN, RPS_BTN, th->radius ? 22 : 0, th->panel);
+        lv_obj_t *b = rps.btn[k] = th_box(scr, SCR / 2 - 176 + k * 120, 268, RPS_BTN_W, RPS_BTN, th->radius ? 22 : 0, th->panel);
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b, rps_pick, LV_EVENT_CLICKED, (void *)(intptr_t)(k + 1));
-        lv_obj_t *box = hand_box(b, (RPS_BTN - 54) / 2, 4, 54);
+        lv_obj_t *box = hand_box(b, (RPS_BTN_W - 54) / 2, 4, 54);
         hand(box, 2 + k, k + 1, 54, th->text);
         lv_obj_t *w = th_text(b, th->tiny, th->dim, rps_word(k + 1));
-        lv_obj_set_style_text_letter_space(w, 0, 0); /* «scissors» only just fits */
+        lv_obj_set_style_text_letter_space(w, 0, 0); /* «scissors» is the widest */
         lv_obj_align(w, LV_ALIGN_BOTTOM_MID, 0, -4);
     }
     who_build(scr, rps.chips, 376, rps_mode);
@@ -287,6 +415,7 @@ void rps_close(void)
 #define SEA_X0 (SCR / 2 - SEA_N * SEA_CELL / 2)
 #define SEA_Y0 110
 #define SEA_FLEET 7 /* cells of ship */
+#define SEA_WATER 0x6FA8DC
 enum { SH_NONE, SH_MISS, SH_HIT, SH_SUNK };
 static const int sea_lens[3] = {3, 2, 2};
 
@@ -306,6 +435,7 @@ static struct {
     int last_mine, last_theirs;
     int wins[2][2];
     int round, said;
+    uint8_t shown[25];          /* how each cell was last painted (sea_paint), 0: not yet */
 } sea = {.pending = -1, .over = -1, .last_mine = -1, .last_theirs = -1};
 
 static void sea_place(int8_t *b)
@@ -399,13 +529,16 @@ static void sea_paint(void)
     bool theirs = sea.theirs_shown;
     for (int c = 0; c < 25; c++) {
         int mark = theirs ? sea.on_them[c] : sea.on_me[c];
+        bool last = c == (theirs ? sea.last_mine : sea.last_theirs);
+        uint8_t key = (uint8_t)(1 | mark << 1 | last << 4 | (!theirs && sea.fleet[c]) << 5);
+        if (sea.shown[c] == key) continue; /* polled ten times a second: only what changed is drawn */
+        sea.shown[c] = key;
         uint32_t col = th->panel;
         if (mark == SH_HIT) col = th->accent;
         else if (mark == SH_SUNK) col = 0x8A3A1E;
         else if (!theirs && sea.fleet[c]) col = 0x58585E;
         if (mark == SH_MISS) col = th->bg;
         lv_obj_set_style_bg_color(sea.cell[c], lv_color_hex(col), 0);
-        bool last = c == (theirs ? sea.last_mine : sea.last_theirs);
         lv_obj_set_style_border_width(sea.cell[c], last || mark == SH_MISS ? 2 : 0, 0);
         lv_obj_set_style_border_color(sea.cell[c], lv_color_hex(last ? th->text : th->faint), 0);
         lv_obj_set_flag(sea.dot[c], LV_OBJ_FLAG_HIDDEN, mark != SH_MISS);
@@ -423,8 +556,8 @@ static void sea_paint(void)
         if (duo) snprintf(s, sizeof s, tr(TX_SHOOTS), them);
         else snprintf(s, sizeof s, "%s", tr(TX_BIB_AIMS));
     }
-    lv_label_set_text(sea.status, th_label(s));
-    lv_label_set_text(sea.view, th_label(tr(theirs ? TX_THEIR_SEA : TX_YOUR_SEA)));
+    th_set_text(sea.status, th_label(s));
+    th_set_text(sea.view, th_label(tr(theirs ? TX_THEIR_SEA : TX_YOUR_SEA)));
     who_paint(sea.chips, sea.mode);
 }
 
@@ -441,6 +574,30 @@ static void sea_new(void)
 
 static const char *sea_said(int r) { return tr(r == SH_MISS ? TX_MISS : r == SH_HIT ? TX_HIT : TX_SUNK); }
 
+static void sea_down(const uint8_t *marks, int c, uint32_t *seen) /* each cell of the ship slides under, bubbles over it */
+{
+    if (c < 0 || c >= 25 || marks[c] != SH_SUNK || *seen >> c & 1) return;
+    *seen |= 1u << c;
+    int x = c % SEA_N, y = c / SEA_N, px = SEA_X0 + x * SEA_CELL, py = SEA_Y0 + y * SEA_CELL;
+    lv_obj_t *o = th_box(sea.scr, px + 2, py + 2, SEA_CELL - 4, SEA_CELL - 4, 8, th->accent);
+    fx_anim(o, fx_y, 0, 30, 900, false);
+    fx_anim(o, fx_opa, 255, 0, 900, true);
+    fx_burst(sea.scr, px + SEA_CELL / 2, py + SEA_CELL / 2, SEA_WATER, 4, 40);
+    if (x > 0) sea_down(marks, c - 1, seen);
+    if (x < SEA_N - 1) sea_down(marks, c + 1, seen);
+    sea_down(marks, c - SEA_N, seen);
+    sea_down(marks, c + SEA_N, seen);
+}
+
+static void sea_fx(const uint8_t *marks, int c, int r) /* what a shot does there: a splash, a hit, a ship going down */
+{
+    int x = SEA_X0 + c % SEA_N * SEA_CELL + SEA_CELL / 2, y = SEA_Y0 + c / SEA_N * SEA_CELL + SEA_CELL / 2;
+    uint32_t seen = 0;
+    if (r == SH_SUNK) { sea_down(marks, c, &seen); return; }
+    fx_ring(sea.scr, x, y, r == SH_MISS ? SEA_WATER : th->accent, r == SH_MISS ? 34 : 22);
+    fx_burst(sea.scr, x, y, r == SH_MISS ? SEA_WATER : 0xFFC04A, r == SH_MISS ? 5 : 10, r == SH_MISS ? 30 : 58);
+}
+
 static void sea_hold(const char *what, bool theirs, uint32_t ms)
 {
     sea.flash = what, sea.theirs_shown = theirs, sea.hold_until = lv_tick_get() + ms;
@@ -452,6 +609,7 @@ static void sea_end(int who)
     sea.wins[sea.mode][who]++;
     if (sea.mode) bib_react(who ? BIB_SAD : BIB_HAPPY, 2.5f, who ? "lost" : "won");
     else bib_game(who ? BIB_GAME_WON : BIB_GAME_LOST);
+    fx_peek(sea.scr, sea.mode ? (who ? BIB_SAD : BIB_HAPPY) : who ? BIB_HAPPY : BIB_INDIGNANT, FX_PEEK_Y);
 }
 
 static void sea_answered(int r) /* my shot's result */
@@ -463,6 +621,7 @@ static void sea_answered(int r) /* my shot's result */
     sea.hits_mine += r >= SH_HIT;
     voice_say(r == SH_MISS ? VOICE_TICK : VOICE_OH);
     sea_hold(sea_said(r), true, 1200);
+    sea_fx(sea.on_them, c, r);
     if (sea.hits_mine == SEA_FLEET) sea_end(0);
 }
 
@@ -474,6 +633,7 @@ static void sea_hit_me(int c) /* their shot */
     if (sea.mode) friend_game_reply(r);
     voice_say(r == SH_MISS ? VOICE_TICK : VOICE_SAD);
     sea_hold(sea_said(r), false, 1400);
+    sea_fx(sea.on_me, c, r);
     if (sea.hits_theirs == SEA_FLEET) sea_end(1);
 }
 
@@ -545,6 +705,7 @@ static void sea_mode(lv_event_t *e)
 void sea_open(lv_obj_t *scr)
 {
     sea.scr = scr;
+    memset(sea.shown, 0, sizeof sea.shown);
     sea.mode = friend_game_on(FRIEND_KIND_SEA) ? 1 : 0;
     sea.round = friend_game_round(), sea.said = -1;
     sea_new();
@@ -571,37 +732,6 @@ void sea_close(void)
     sea.scr = NULL;
 }
 
-/* ================= small effects for the games ================= */
-static void fx_x(void *o, int32_t v) { lv_obj_set_style_translate_x(o, v, 0); }
-static void fx_y(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
-static void fx_opa(void *o, int32_t v) { lv_obj_set_style_opa(o, (lv_opa_t)v, 0); }
-static void fx_anim(lv_obj_t *o, lv_anim_exec_xcb_t cb, int32_t from, int32_t to, uint32_t ms, bool last)
-{
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, o);
-    lv_anim_set_exec_cb(&a, cb);
-    lv_anim_set_values(&a, from, to);
-    lv_anim_set_duration(&a, ms);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    if (last) lv_anim_set_completed_cb(&a, lv_obj_delete_anim_completed_cb); /* gone with its fade */
-    lv_anim_start(&a);
-}
-
-/* a few dots fly out from (x, y) and fade: a crash, a perfect landing */
-static void burst(lv_obj_t *scr, int x, int y, uint32_t color, int n, int reach)
-{
-    for (int i = 0; i < n; i++) {
-        float a = i * 2 * PI_F / n + lv_rand(0, 50) / 100.0f;
-        int r = reach * (60 + (int)lv_rand(0, 40)) / 100, s = 5 + (int)lv_rand(0, 4);
-        lv_obj_t *d = th_box(scr, x - s / 2, y - s / 2, s, s, LV_RADIUS_CIRCLE, color);
-        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
-        fx_anim(d, fx_x, 0, (int32_t)(r * cosf(a)), 480, false);
-        fx_anim(d, fx_y, 0, (int32_t)(r * sinf(a)), 480, false);
-        fx_anim(d, fx_opa, 255, 0, 480, true);
-    }
-}
-
 /* ================= tower: a block swings over the tower; tap to drop it, what hangs over is cut off ================= */
 #define TW_H 26
 #define TW_FLOOR 400 /* the base's bottom edge */
@@ -615,7 +745,7 @@ static struct {
     lv_timer_t *t;
     float x[TW_N];
     int w[TW_N];
-    int level, best, state; /* state 0 playing, 1 over */
+    int level, state; /* state 0 playing, 1 over */
     float phase, speed, mx, cam, piece_x, piece_y, piece_v;
     int mw, piece_w;
     uint32_t last, over_at;
@@ -640,7 +770,7 @@ static void tw_text(void)
     char s[32];
     snprintf(s, sizeof s, "%d", tw.level);
     lv_label_set_text(tw.score, s);
-    snprintf(s, sizeof s, tr(TX_BEST), tw.best);
+    snprintf(s, sizeof s, tr(TX_BEST), scores.tower);
     lv_label_set_text(tw.best_l, th_label(s));
 }
 
@@ -688,10 +818,11 @@ static void tw_drop(void)
         tw_cut(tw.mx, tw.mw);
         lv_obj_add_flag(tw.moving, LV_OBJ_FLAG_HIDDEN);
         tw.state = 1, tw.over_at = lv_tick_get();
-        bool record = tw.level > tw.best && tw.best > 0;
-        if (tw.level > tw.best) tw.best = tw.level;
+        bool record = tw.level > scores.tower && scores.tower > 0;
+        if (tw.level > scores.tower) scores.tower = (uint16_t)tw.level, scores_keep();
         if (record) bib_game(BIB_GAME_RECORD);
         else voice_say(VOICE_SAD);
+        fx_peek(tw.scr, record ? BIB_AMAZED : BIB_SAD, FX_PEEK_Y);
         lv_label_set_text(tw.hint, th_label(tr(TX_TOWER_FELL)));
         tw_text();
         return;
@@ -728,8 +859,8 @@ static void tw_drop(void)
         lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
         lv_anim_start(&a);
         int y = (int)lroundf(TW_FLOOR - (tw.level + 1) * TW_H + tw.cam + TW_H / 2.0f);
-        burst(tw.scr, (int)lroundf(SCR / 2 + nx - nw / 2.0f), y, 0xFFFFFF, 5, 34);
-        burst(tw.scr, (int)lroundf(SCR / 2 + nx + nw / 2.0f), y, 0xFFFFFF, 5, 34);
+        fx_burst(tw.scr, (int)lroundf(SCR / 2 + nx - nw / 2.0f), y, 0xFFFFFF, 5, 34);
+        fx_burst(tw.scr, (int)lroundf(SCR / 2 + nx + nw / 2.0f), y, 0xFFFFFF, 5, 34);
     }
 }
 
@@ -738,6 +869,7 @@ static void tw_tick(lv_timer_t *t)
     (void)t;
     float dt = fminf(lv_tick_elaps(tw.last) / 1000.0f, 0.05f);
     tw.last = lv_tick_get();
+    if (shell_covered()) return;
     float cam_to = fmaxf(0, TW_TOP - (TW_FLOOR - (tw.level + 2) * TW_H));
     if (fabsf(cam_to - tw.cam) > 0.5f) tw.cam += (cam_to - tw.cam) * fminf(1, dt * 6), tw_layout();
     if (!tw.state) {
@@ -753,7 +885,7 @@ static void tw_tick(lv_timer_t *t)
     }
 }
 
-static void tw_tap(lv_event_t *e) { (void)e; tw_drop(); }
+static void tw_tap(lv_event_t *e) { (void)e; if (!shell_on_handle()) tw_drop(); }
 
 void tower_open(lv_obj_t *scr)
 {
@@ -799,16 +931,20 @@ bool tower_button(int id)
 #define RR_STEPS 64  /* turned copies of each shape */
 #define RR_MASK 30
 #define RR_SEEN 4.9f /* rad ahead where things come into view, fading in */
-#define RR_GONE 0.8f /* rad behind where they go */
+#define RR_GONE 0.9f /* rad behind where they are gone, */
+#define RR_PASS 0.25f /* fading from here */
+#define RR_IN 0.9f   /* rad they take to come into view */
+#define RR_SINK 16   /* px they rise out of the ground meanwhile, and sink back */
 #define RR_DOTS 30   /* the ground's pebbles, turning with it */
 
 static struct {
     lv_obj_t *scr, *bib, *eye[2], *score_l, *best_l, *hint, *thing[RR_N], *dot[RR_DOTS];
     lv_timer_t *t;
+    float in; /* a new round: what is there already comes into view, 0..1 */
     float a, h, v, speed, ahead; /* how far the world has turned (rad), Bib's height and climb, px/s along the ground */
     float thing_a[RR_N];
     bool on[RR_N], bird[RR_N], passed[RR_N];
-    int score, best, state; /* state 0 ready, 1 running, 2 over */
+    int score, state; /* state 0 ready, 1 running, 2 over */
     uint32_t last, over_at;
 } rr;
 
@@ -864,7 +1000,7 @@ static void rr_text(void)
     char s[32];
     snprintf(s, sizeof s, "%d", rr.score);
     lv_label_set_text(rr.score_l, s);
-    snprintf(s, sizeof s, tr(TX_BEST), rr.best);
+    snprintf(s, sizeof s, tr(TX_BEST), scores.runner);
     lv_label_set_text(rr.best_l, th_label(s));
 }
 
@@ -878,9 +1014,11 @@ static void rr_show(int k)
         lv_draw_buf_t *m = &rr_masks[(rr.bird[k] ? RR_STEPS : 0) + step];
         if (lv_image_get_src(rr.thing[k]) != m) lv_image_set_src(rr.thing[k], m);
     }
-    rr_at(rr.thing[k], th, rr.bird[k] ? RR_R - RR_BIRD_H + 3 * sinf(rr.a * 9 + k) : RR_R - RR_SPIKE / 2.0f, RR_MASK);
-    float fade = (RR_SEEN - d) / 0.5f;
-    lv_obj_set_style_opa(rr.thing[k], (lv_opa_t)(255 * (fade > 1 ? 1 : fade < 0 ? 0 : fade)), 0);
+    float in = fminf(rr.in, fminf((RR_SEEN - d) / RR_IN, (d + RR_GONE) / (RR_GONE - RR_PASS)));
+    in = in > 1 ? 1 : in < 0 ? 0 : in * in * (3 - 2 * in);
+    float r = rr.bird[k] ? RR_R - RR_BIRD_H + 3 * sinf(rr.a * 9 + k) - RR_SINK * (1 - in) : RR_R - RR_SPIKE / 2.0f + RR_SINK * (1 - in);
+    rr_at(rr.thing[k], th, r, RR_MASK);
+    lv_obj_set_style_opa(rr.thing[k], (lv_opa_t)(255 * in), 0);
 }
 
 static void rr_spawn(void)
@@ -916,6 +1054,7 @@ static void rr_eyes(bool dazed) /* round, or squeezed shut when he hits */
 static void rr_new(void)
 {
     rr.a = 0, rr.h = rr.v = 0, rr.speed = 150, rr.score = 0, rr.state = 0;
+    rr.in = 0;
     rr.ahead = 1.4f; /* the first spike well ahead */
     for (int k = 0; k < RR_N; k++) rr.on[k] = false, lv_obj_add_flag(rr.thing[k], LV_OBJ_FLAG_HIDDEN);
     rr_spawn();
@@ -942,14 +1081,14 @@ static void rr_shake(void *o, int32_t v) { lv_obj_set_style_translate_x(o, v, 0)
 static void rr_over(void)
 {
     rr.state = 2, rr.over_at = lv_tick_get();
-    bool record = rr.score > rr.best && rr.best > 0;
-    if (rr.score > rr.best) rr.best = rr.score;
+    bool record = rr.score > scores.runner && scores.runner > 0;
+    if (rr.score > scores.runner) scores.runner = (uint16_t)rr.score, scores_keep();
     if (record) bib_game(BIB_GAME_RECORD);
     else voice_say(VOICE_POKE);
     rr_eyes(true);
     int py = (int)(SCR / 2 + RR_R - RR_BIB / 2.0f - rr.h); /* bits fly off him */
-    burst(rr.scr, SCR / 2, py, 0xFFFFFF, 9, 62);
-    burst(rr.scr, SCR / 2, py, th->accent, 7, 44);
+    fx_burst(rr.scr, SCR / 2, py, 0xFFFFFF, 9, 62);
+    fx_burst(rr.scr, SCR / 2, py, th->accent, 7, 44);
     lv_anim_t s; /* and he wobbles */
     lv_anim_init(&s);
     lv_anim_set_var(&s, rr.bib);
@@ -968,7 +1107,12 @@ static void rr_tick(lv_timer_t *t)
     (void)t;
     float dt = fminf(lv_tick_elaps(rr.last) / 1000.0f, 0.05f);
     rr.last = lv_tick_get();
-    if (rr.state != 1) return;
+    if (rr.in < 1) {
+        rr.in = fminf(1, rr.in + dt / 0.45f);
+        for (int k = 0; k < RR_N; k++)
+            if (rr.on[k]) rr_show(k);
+    }
+    if (rr.state != 1 || shell_covered()) return;
     rr.a += rr.speed / RR_R * dt;
     if (rr.h > 0 || rr.v > 0) {
         rr.h += rr.v * dt, rr.v -= RR_FALL * dt;
@@ -993,7 +1137,7 @@ static void rr_tick(lv_timer_t *t)
     rr_at(rr.bib, PI_F, RR_R - RR_BIB / 2.0f - rr.h, RR_BIB);
 }
 
-static void rr_tap(lv_event_t *e) { (void)e; rr_jump(); }
+static void rr_tap(lv_event_t *e) { (void)e; if (!shell_on_handle()) rr_jump(); }
 
 void runner_open(lv_obj_t *scr)
 {
@@ -1040,6 +1184,6 @@ const char *games_report(void)
     int turn = sea.scr ? sea_my_turn() : 0;
     snprintf(r, sizeof r, "rps=%d:%d:%d-%d sea=%d:%d/%d:%c:%d tower=%d:%d:%d:%d run=%d:%d:%d:%d", rps.mine, rps.theirs,
              rps.wins[rps.mode][0], rps.wins[rps.mode][1], turn, sea.hits_mine, sea.hits_theirs, sea.theirs_shown ? 'T' : 'M', sea.over,
-             tw.level, tw.mw, tw.best, tw.state, rr.score, rr.best, rr.state, (int)rr.h);
+             tw.level, tw.mw, scores.tower, tw.state, rr.score, scores.runner, rr.state, (int)rr.h);
     return r;
 }

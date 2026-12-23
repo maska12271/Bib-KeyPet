@@ -102,11 +102,16 @@ renders black and prints `display=0`); turning it over or any button wakes it (t
 **Shell** (`ui/shell.c`): Bib ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). On Bib (`bib_on_swipe`,
 `BIB_SWIPE_*`) a flick up brings the menu, down the settings panel, right the notifications, left the care page «Биб»
 (none of these three is in the menu, nor are the torch and «где телефон», which are buttons on the panel). Pages brought from Bib's face go back to
-him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Bib. `apps[]` in
+him (`sh.came`), the way they came (a side page by the opposite flick, unless the app is `.horizontal`). The list pulled down from its top goes back to Bib.
+In an app a pull down is one step back (`.gesture(LV_DIR_BOTTOM)` first, then out). A page with vertical drags of its own (`.vertical`) says `.strip`:
+the top 80 px, where the handle is, are the pull's (its touch handlers skip `shell_on_handle()`; after cleaning its screen it calls
+`shell_handle()`); rows check `shell_tapped()`, a drag is no tap. A page opened by a button of the settings panel (`shell_open_from_panel`) goes back to it. `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g; the QMI8658's gyroscope is left
 off on the board) while it is open. The maze's physics is plain C in `ui/maze.c`
-(`maze_test` checks it). The menu is a list wheel. Side buttons in an app: top = its main action (an app with
+(`maze_test` checks it). Small effects for the games are `fx_burst`, `fx_ring` and `fx_peek` (Bib looks in at the end; games.h).
+The best scores, the maze's level and its best time per level (bibsim `mazes=`, `$` solves the maze) are one blob (`scores_t` in games.h, NVS `best`), written
+only when beaten; bibsim `%<ball>,<ms>,<tower>,<runner>,<maze>`, status `best=…:<writes>`. The menu is a list wheel. Side buttons in an app: top = its main action (an app with
 none ignores it, it never leaves), bottom = back. A page worked by tilting, shaking or a tap anywhere says so with
 `how_to()` (apps.c, a line that fades); the stopwatch's hint follows its state.
 List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
@@ -135,7 +140,10 @@ Bibs send feelings and games as numbers, so each reads them in its own language.
 (`new` in latest.json stays Russian for older apps); docs/guide is Russian only.
 
 **Look** (`ui/theme.c`): one, «Приборка»; `th->…` colours and fonts, `th_*` helpers for the pages (capitals by `th_label`,
-which stops at 92 bytes; `th_text` does not).
+which stops at 92 bytes; `th_text` does not). A page repainted by a flick glides in with `th_slide(page, dir)` (what is `TH_STILL`, the dots,
+stays put; deeper comes up, back comes down); a town or a QR code instead slides over the old page whole (`th_cover`: one
+picture of the new page, 434 KB of PSRAM while it moves, `LV_USE_SNAPSHOT`; on the board main.c's `slide_out` joins the two pages row by row on the way to the panel, LVGL draws nothing
+meanwhile); a pop-up leaves the way it came with `th_pop_out`.
 
 **iPhone** (`ui/phone.c` UI model ↔ `firmware/main/ble.c`, `sim/fakephone.c` in the sim): NimBLE peripheral
 advertising as a HID keyboard "Bib"; ANCS notifications/calls, AMS music, CTS time, HID volume-up = camera shutter.
@@ -267,6 +275,9 @@ bibsim `!<hhmm>,<how>[,<level>,<limit>,<days>,<name>]` (`!+…` adds one; Window
 (`alarm=edit`: the editor is open).
 The next one shows at the settings panel's foot instead of the version (`alarm_next()`, a tap opens them; bibsim `pfoot=`);
 a timer at work shows at the foot of Bib's face, a ring and the time left (apps.c `tf`, bibsim `tfoot=`).
+The timer rings as an alarm does (`alarm_timer`, status `alarm=ring:timer:<s>`): over the page, night and volume (softer at night), bottom or
+«+1 min» a minute more, 4 minutes at most, then `00:00` stays at the foot; a snoozed alarm is put aside and comes back (`slept`). Games stand
+still under it (`shell_covered()`).
 
 **Calls on Android** (`BibCalls.kt`, app Settings → Phone calls, prefs `calls`, off at first): an `InCallService` that Android 12+
 binds for a wearable's companion app, so switching it on asks for a companion association with the watch profile. Apps cannot
@@ -288,6 +299,11 @@ under way, shows at the foot of Bib's face (over a running timer's). At each of 
 reminders a card (`phone_card`, the notifications' banner, a tap the event; not at night or with notifications off; one that
 waited 5 min behind a call or alarm is let go), phone near or not; the app then leaves out the calendar app's own notification of it. Android only (the iPhone and the panel: no events).
 bibsim `s0|s1|s2|s3|s4` (s4 reminders), status `cal=<page>:<n>:<yyyymm>[:<day>[:<k>]] cfoot= csum=`.
+
+**The day's cards** (`ui/day.c`): once a day each, on Bib's lit face when nothing else goes on (not at night, nor with notifications off):
+the morning's forecast (`BIB_F_MORNING`, 5:00-11:00), a walk asked for (`BIB_F_GOAL`, 16:00-20:00, under half of `STEP_GOAL`), the
+goal reached. bibsim `^5,<steps>`, status `day=<greeted><asked><reached>`. The app asks `pet more`: `@A pet` then also ends in
+`<goal, 0 off> <may be fed> <may play>`.
 
 **Weather** (`ui/weather.c`): a line per town from the phone (the town's name in the app's or panel's language, looked up by its Open-Meteo id) (`weather …`, `weather2 …`, `weather3 …`, `wxcount n`;
 format in weather.h), kept in NVS `wx`, `wx1`, `wx2`; a town is one scrolling page (today on a dithered sky wash,

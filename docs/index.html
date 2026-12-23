@@ -214,7 +214,7 @@ details p{margin:8px 0 0}
               <option value="300" data-tr="after 5 minutes|5 minuti pärast|через 5 минут">after 5 minutes</option>
               <option value="0" data-tr="never (the battery drains fast)|mitte kunagi (aku tühjeneb kiiresti)|никогда (батарея сядет быстро)">never (the battery drains fast)</option>
             </select></div>
-          <p class="muted"><span lang="en">A touch, a button, picking it up or a notification wakes it. While, say, the timer, torch, remote, “Friend” or “Ask” is open, Bib doesn’t sleep.</span><span lang="et">Ärkab puudutusest, nupust, kätte võtmisest ja teavitusest. Kuni on avatud näiteks taimer, taskulamp, pult, „Sõber“ või „Küsi“, Bib magama ei jää.</span><span lang="ru">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Пока открыты, например, таймер, фонарик, пульт, «Друг» или «Спросить», Биб не засыпает.</span></p>
+          <p class="muted"><span lang="en">A touch, a button, picking it up or a notification wakes it. While, say, the torch or the camera is open or the stopwatch runs, Bib doesn’t sleep.</span><span lang="et">Ärkab puudutusest, nupust, kätte võtmisest ja teavitusest. Kuni on avatud näiteks taskulamp või kaamera või käib stopper, Bib magama ei jää.</span><span lang="ru">Просыпается от касания, кнопки, если взять в руку, и при уведомлении. Пока открыты, например, фонарик или камера или идёт секундомер, Биб не засыпает.</span></p>
           <div><label for="bright"><span lang="en">Brightness</span><span lang="et">Heledus</span><span lang="ru">Яркость</span></label>
             <div class="range"><input type="range" id="bright" min="10" max="100" step="5" value="80"><output id="brightOut">80%</output></div></div>
         </div>
@@ -329,10 +329,10 @@ details p{margin:8px 0 0}
         <div class="card wide" id="otaCard">
           <h3><span lang="en">Over Bluetooth</span><span lang="et">Bluetoothi kaudu</span><span lang="ru">По Bluetooth</span></h3>
           <p class="muted" id="otaInfo"><span lang="en">Connect Bib over Bluetooth.</span><span lang="et">Ühenda Bib Bluetoothiga.</span><span lang="ru">Подключи Биба по Bluetooth.</span></p>
-          <div id="news" hidden><p class="muted"><span lang="en">What’s new (in Russian):</span><span lang="et">Mis on uut (vene keeles):</span><span lang="ru">Что нового:</span></p><ul id="newsList" class="news"></ul></div>
+          <div id="news" hidden><p class="muted"><span lang="en">What’s new:</span><span lang="et">Mis on uut:</span><span lang="ru">Что нового:</span></p><ul id="newsList" class="news"></ul></div>
           <div class="pstep" id="sendStep" hidden><div class="plabel"><span><span lang="en">Sending and writing to the keychain</span><span lang="et">Saatmine ja võtmehoidjale kirjutamine</span><span lang="ru">Передача и запись на брелок</span></span><output id="sendPct">0%</output></div>
             <div class="bar"><i id="sendBar"></i></div></div>
-          <p id="otaState" class="muted"><span lang="en">About two minutes. Keep the keychain close and don’t close the page. The pet, settings and connected phone are kept.</span><span lang="et">Umbes kaks minutit. Hoia võtmehoidja lähedal ja ära sulge lehte. Lemmik, seaded ja ühendatud telefon säilivad.</span><span lang="ru">Около двух минут. Держи брелок рядом и не закрывай страницу. Питомец, настройки и подключённый телефон сохраняются.</span></p>
+          <p id="otaState" class="muted"><span lang="en">About a minute. Keep the keychain close and don’t close the page. The pet, settings and connected phone are kept.</span><span lang="et">Umbes minut. Hoia võtmehoidja lähedal ja ära sulge lehte. Lemmik, seaded ja ühendatud telefon säilivad.</span><span lang="ru">Около минуты. Держи брелок рядом и не закрывай страницу. Питомец, настройки и подключённый телефон сохраняются.</span></p>
           <div class="row"><button class="main" id="ota" disabled><span lang="en">Update over Bluetooth</span><span lang="et">Uuenda Bluetoothi kaudu</span><span lang="ru">Обновить по Bluetooth</span></button></div>
         </div>
         <ol class="steps wide" id="usbSteps">
@@ -392,6 +392,8 @@ const FEATS = [ /* [number, name, what it does], each in en|et|ru */
   [4, 'Charging|Laadimine|Зарядка', 'happy on the charger (but not fed: feeding is your job)|laadijal on ta rõõmus (aga kõht täis ei saa: söötma pead ise)|на зарядке радуется (но не наедается: кормить нужно самому)'],
   [6, 'Loud sounds|Valjud helid|Громкие звуки', 'a bang nearby frightens it|lähedane pauk ehmatab teda|хлопок рядом его пугает'],
   [7, 'Friend nearby|Sõber lähedal|Друг рядом', 'notices the other Bib and gets its feelings (Bluetooth)|märkab teist Bibi ja saab temalt tundeid (Bluetooth)|замечает второго Биба и получает от него чувства (Bluetooth)'],
+  [9, 'Step goal|Sammueesmärk|Цель по шагам', '5000 a day: it asks for a walk and is glad when they are made|5000 päevas: kutsub jalutama ja rõõmustab, kui käes|5000 в день: зовёт гулять и радуется, когда набрано'],
+  [10, 'Morning weather|Hommikune ilm|Погода утром', 'says good morning with the forecast|ütleb tere hommikust ja ilma|здоровается утром и говорит прогноз'],
   [8, 'Pocket lock by itself|Taskulukk ise|Блокировка в кармане', 'carried with the screen off it locks; a button, then hold the circle to open|kaasas kandes, ekraan kustunud, läheb ise lukku; avamiseks nupp ja hoia ringi|с погасшим экраном на ходу блокируется сам; открыть: кнопка, затем удержать круг'],
 ];
 /* the cable only on a computer: a phone (Bluefy on the iPhone, Chrome on Android) gets Bluetooth only */

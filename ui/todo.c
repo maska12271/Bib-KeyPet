@@ -42,7 +42,8 @@ static struct {
     bool names; /* the page of their names is up */
     void (*save)(const char *, const void *, size_t);
     lv_obj_t *scr, *rows, *count_label;
-} td;
+    int tick_i, tick_v; /* the line whose box is filling or emptying (-1 none), 0..256 of it filled */
+} td = {.tick_i = -1};
 
 static bool ready(void) /* one block, well over 2 KB: the board puts it in PSRAM */
 {
@@ -362,15 +363,18 @@ static void rows_draw(lv_event_t *e)
         int x = c.x1 + indent(l), rows = a->row0[i + 1] - a->row0[i], ty = y + (h - rows * lh) / 2;
         bool done = l->kind == K_CHECK && l->done;
         if (l->kind == K_CHECK) {
-            lv_draw_rect_dsc_t box;
-            lv_draw_rect_dsc_init(&box);
-            box.radius = 9;
-            box.bg_color = lv_color_hex(th->accent), box.bg_opa = l->done ? LV_OPA_COVER : LV_OPA_TRANSP;
-            box.border_color = lv_color_hex(l->done ? th->accent : th->dim), box.border_width = 3;
+            int v = i == td.tick_i ? td.tick_v : l->done ? 256 : 0, in = (BOX / 2) * (256 - v) / 256; /* the fill grows from its middle */
+            lv_draw_rect_dsc_t box, fill;
+            lv_draw_rect_dsc_init(&box), lv_draw_rect_dsc_init(&fill);
+            box.radius = fill.radius = 9;
+            fill.bg_color = lv_color_hex(th->accent), box.bg_opa = LV_OPA_TRANSP;
+            box.border_color = lv_color_hex(v ? th->accent : th->dim), box.border_width = 3;
             int by = ty + (lh - BOX) / 2; /* beside the first row of its text */
             lv_area_t b = {c.x1 + 6, by, c.x1 + 6 + BOX - 1, by + BOX - 1};
             lv_draw_rect(layer, &box, &b);
-            if (l->done) { /* the tick */
+            lv_area_t f = {b.x1 + in, b.y1 + in, b.x2 - in, b.y2 - in};
+            if (v) lv_draw_rect(layer, &fill, &f);
+            if (v > 160) { /* the tick */
                 lv_draw_line_dsc_t t;
                 lv_draw_line_dsc_init(&t);
                 t.color = lv_color_hex(th->bg), t.width = 4, t.round_start = t.round_end = 1;
@@ -419,10 +423,21 @@ static void counted(void)
     lv_label_set_text(td.count_label, boxes ? th_label(t) : "");
 }
 
-static void paint_later(void *p) { (void)p; if (td.scr) paint(); } /* not from inside the list being rebuilt */
+static void paint_later(void *way) { if (td.scr) paint(), th_slide(td.scr, (lv_dir_t)(intptr_t)way); } /* not from inside the list being rebuilt */
+static void turn(int way) { lv_async_call(paint_later, (void *)(intptr_t)way); }
+
+static void tick_exec(void *o, int32_t v) /* only the box is drawn again */
+{
+    td.tick_v = v;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    a.y1 += HEAD_H + td.lay->y[td.tick_i], a.y2 = a.y1 + td.lay->y[td.tick_i + 1] - td.lay->y[td.tick_i], a.x2 = a.x1 + 6 + BOX;
+    lv_obj_invalidate_area(o, &a);
+}
 
 static void tapped(lv_event_t *e)
 {
+    if (!shell_tapped()) return;
     lv_obj_t *o = lv_event_get_target(e);
     lv_area_t c;
     lv_obj_get_coords(o, &c);
@@ -431,7 +446,7 @@ static void tapped(lv_event_t *e)
     int y = p.y - c.y1 - HEAD_H;
     if (y < 0) return;
     if (td.names) { /* a name opens its note */
-        if (y / NAME_H < note_count()) td.shown = y / NAME_H, td.names = false, lv_async_call(paint_later, NULL);
+        if (y / NAME_H < note_count()) td.shown = y / NAME_H, td.names = false, turn(LV_DIR_LEFT);
         return;
     }
     for (int i = 0; i < td.count; i++) {
@@ -444,6 +459,7 @@ static void tapped(lv_event_t *e)
         voice_say(VOICE_TICK);
         counted();
         lv_obj_invalidate(o);
+        td.tick_i = i, th_move(o, tick_exec, l->done ? 0 : 256, l->done ? 256 : 0, 160);
         return;
     }
 }
@@ -462,7 +478,8 @@ static lv_obj_t *head(const char *text, int y)
 static void paint(void)
 {
     lv_obj_clean(td.scr);
-    td.rows = td.count_label = NULL;
+    shell_handle();
+    td.rows = td.count_label = NULL, td.tick_i = -1;
     int n = note_count(), lines = td.now ? td.now->n : 0;
     if (!lines && n <= 1 && phone_missing(td.scr, NEED_BT, ICON_LIST, "list")) return; /* nothing here, nothing comes */
     if (n < 2) td.names = false;
@@ -498,10 +515,11 @@ static void paint(void)
     if (n > 10) { /* too many for dots: which one, in figures */
         char t[32];
         snprintf(t, sizeof t, "%d / %d", td.shown + 1, n);
-        lv_obj_align(th_text(td.scr, th->tiny, th->dim, t), LV_ALIGN_BOTTOM_MID, 0, -8);
+        lv_obj_t *l = th_text(td.scr, th->tiny, th->dim, t);
+        lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -8), lv_obj_add_flag(l, TH_STILL);
     } else
         for (int i = 0; n > 1 && i < n; i++) /* which note of them: swipe sideways */
-            th_box(td.scr, SCR / 2 - n * 9 + i * 18 + 4, 448, 10, 10, LV_RADIUS_CIRCLE, i == td.shown ? th->text : th->faint);
+            lv_obj_add_flag(th_box(td.scr, SCR / 2 - n * 9 + i * 18 + 4, 448, 10, 10, LV_RADIUS_CIRCLE, i == td.shown ? th->text : th->faint), TH_STILL);
 }
 
 void todo_open(lv_obj_t *scr)
@@ -518,15 +536,16 @@ bool todo_button(int id) /* top: nothing to do; bottom: from a note to their nam
     if (id == BIB_BTN_PWR) return true;
     if (id != BIB_BTN_BOOT || td.names || note_count() < 2) return false;
     td.names = true;
-    lv_async_call(paint_later, NULL);
+    turn(LV_DIR_RIGHT); /* they lie to the left of the first note */
     return true;
 }
 
 bool todo_gesture(int dir)
 {
+    if (dir == LV_DIR_BOTTOM) return todo_button(BIB_BTN_BOOT); /* a pull down: their names, or back */
     if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return false;
     lv_indev_wait_release(lv_indev_active()); /* the swipe is no tap: nothing gets ticked */
     if (dir == LV_DIR_RIGHT || note_count() < 2) shell_button(BIB_BTN_BOOT); /* their names, or back */
-    else if (!td.names && td.shown + 1 < note_count()) td.shown++, lv_async_call(paint_later, NULL);
+    else if (!td.names && td.shown + 1 < note_count()) td.shown++, turn(LV_DIR_LEFT);
     return true;
 }

@@ -325,7 +325,30 @@ ok &= check("stopwatch keeps both buttons (start/lap, reset)", st["screen"] == "
 _, st = run("0.2:otimer 0.6:d179,325 0.65:u", 3.0)
 ok &= check("timer starts", st["screen"] == "timer", st)
 _, st = run("0.2:otimer 0.4:d62,320 0.5:m85,350 0.6:m100,372 0.7:u 0.9:d179,325 0.95:u", 64)  # knob to 1 min, start
-ok &= check("1-minute timer rings: back to Bib, surprised", st["screen"] == "bib" and st["reaction"] == "time's", st)
+ok &= check("1-minute timer rings over the page", (st["screen"], st["alarm"][:10]) == ("alarm!", "ring:timer"), (st["screen"], st["alarm"]))
+ONE = "0.3:otimer 0.8:d137,127 0.85:u"  # the quick «1»: a tap sets it and starts it
+OUT = "1.2:d233,15 1.25:m233,120 1.3:m233,300 1.35:u"
+_, st = run(ONE, 2.5)
+ok &= check("timer: a tap on 1 starts a minute", (st["screen"], st["tfoot"]) == ("timer", "00:58"), (st["screen"], st["tfoot"]))
+_, st = run("0.3:otimer 0.8:d137,127 0.83:m150,160 0.86:m170,200 0.9:u", 2.0)
+ok &= check("timer: a drag off a quick one starts nothing", st["tfoot"] == "-", st["tfoot"])
+_, st = run(ONE + " 1.5:orunner", 90)
+ok &= check("timer: still ringing half a minute on, over a game", (st["screen"], st["alarm"][:10]) == ("alarm!", "ring:timer"), (st["screen"], st["alarm"]))
+_, st = run(ONE + " 1.5:orunner 64:d305,350 64.1:u", 65)
+ok &= check("timer: off, and the game is there as it was", (st["screen"], st["alarm"], st["tfoot"]) == ("runner", "idle", "-"), (st["screen"], st["alarm"], st["tfoot"]))
+_, st = run(ONE + " " + OUT + " 64:B", 70)
+ok &= check("timer: the bottom button gives a minute more", (st["alarm"], st["tfoot"]) == ("idle", "00:54"), (st["alarm"], st["tfoot"]))
+_, st = run(ONE + " " + OUT + " 64:B", 126)
+ok &= check("timer: and it rings again after it", st["alarm"].startswith("ring:timer"), st["alarm"])
+_, st = run(ONE + " " + OUT, 305)
+ok &= check("timer: nobody came in 4 minutes: quiet, 00:00 left at the foot", (st["alarm"], st["tfoot"]) == ("idle", "00:00"), (st["alarm"], st["tfoot"]))
+_, st = run("0.1:!n0 0.6:B 1:otimer 1.5:d137,127 1.55:u 64:P", 66)
+ok &= check("timer: an alarm snoozed meanwhile stays snoozed", st["alarm"] == "snooze", st["alarm"])
+_, st = run("0.1:!n0 0.6:B 1:otimer 1.5:d137,127 1.55:u 64:P", 304)
+ok &= check("timer: ... and rings when its 5 minutes are over", st["alarm"].startswith("ring:button"), st["alarm"])
+_, st = run(ONE + " 55:!n0", 70)
+_, st2 = run(ONE + " 55:!n0 70:P", 76)
+ok &= check("timer: its time up under a ringing alarm, it waits and rings after", (st["alarm"][:11], st2["alarm"][:10]) == ("ring:button", "ring:timer"), (st["alarm"], st2["alarm"]))
 _, st = run("0.3:S 1.0:S 1.8:S 2.5:S 3.3:S 4.0:S", 4.5)
 ok &= check("shaken three times in a row -> he goes green and gags", st["mood"] == "nauseous" and st["reaction"] == "gag", st)
 _, st = run("0.3:S 1.0:S 1.8:S 2.5:S 3.3:S 4.0:S", 9.0)
@@ -906,9 +929,44 @@ bad = []
 for a in app_ids:
     img, st = run(f"0.3:o{a}", 0.9, "th")
     lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
-    want = "menu" if a == "games" else a  # in the list menu, "games" turns the list into the games
+    want = "menu" if a == "games" else a  # in the list menu these turn the list into their own
     if st["screen"] != want or lit < 20: bad.append((a, st["screen"], lit))
 ok &= check(f"all {len(app_ids)} apps open and draw something", not bad, bad)
+
+_, st = run("0.3:odice 0.8:B", 1.5)
+ok &= check("back from the dice: the games, on the dice", st["menu"] == "games:4:ball,xo,eight,coin,dice,maze,reaction,rps,sea,tower,runner", st["menu"])
+_, st = run("0.3:odice 0.8:B 1.4:B", 2.1)
+ok &= check("back from the dice: the games, then the menu; the coin and the dice are among the games", st["menu"].startswith("-:"), st["menu"])
+
+# one way back on every page: a pull down from the handle at the top, a step at a time
+def drag(y0, y1, t, x=233): return f"{t:.2f}:d{x},{y0} " + " ".join(f"{t + 0.03 * k:.2f}:m{x},{y0 + (y1 - y0) * k // 8}" for k in range(1, 9)) + f" {t + 0.27:.2f}:u"
+def pull(t): return drag(30, 230, t)
+for what, ev, want in (("calendar", "0.1:s1 0.2:ocal", "menu"), ("ask", "0.1:L3 0.3:oask", "menu"), ("alarms", "0.1:!0730,0 0.3:oalarm", "menu"),
+                       ("music", "0.1:L3 0.2:M1 0.3:omusic", "menu"), ("torch", "0.3:otorch", "bib"), ("reaction", "0.3:oreaction", "menu"),
+                       ("tower", "0.3:otower", "menu"), ("runner", "0.3:orunner", "menu"), ("notifications", "0.1:L2 0.2:N 0.3:onotify", "bib"),
+                       ("notes", "0.1:l3 0.3:olist", "menu"), ("torch from the panel", "0.3:osettings 0.7:d187,344 0.75:u", "settings")):
+    _, st = run(ev + " " + pull(1.4), 2.3)
+    ok &= check(f"a pull from the handle leaves: {what} -> {want}", st["screen"] == want, st["screen"])
+_, st = run("0.1:s1 0.2:ocal 0.7:P 1.0:d233,140 1.05:u " + pull(1.4), 2.3)
+ok &= check("a pull from the handle: an event -> its day", st["cal"].startswith("day:"), st["cal"])
+_, st = run("0.1:s1 1.6:d233,420 1.7:u " + pull(2.4), 3.3)
+ok &= check("a pull from the handle: an event opened from Bib's face -> his face", st["screen"] == "bib", st["screen"])
+_, st = run("0.1:l3 0.3:olist 0.8:d233,140 0.85:u " + pull(1.4), 2.3)
+ok &= check("a pull from the handle: a note -> their names", st["list"].startswith("notes:"), st["list"])
+_, st = run("0.1:l2 0.3:olist " + drag(400, 150, 1.0) + " " + pull(2.2), 3.2)
+ok &= check("a long note scrolled down: a drag from the top scrolls it, does not leave", st["screen"] == "list", st["screen"])
+_, st = run("0.1:!0730,0 0.3:oalarm 0.7:P " + pull(1.4), 2.3)
+ok &= check("the alarm's editor keeps the pull for its wheels", (st["screen"], st["alarm"]) == ("alarm", "edit"), st)
+_, st = run("0.3:odice 0.8:d233,46 0.9:u " + pull(1.4), 2.3)
+ok &= check("a pull from the handle closes the dice picker first", st["screen"] == "dice", st["screen"])
+_, st = run("0.1:L3 0.2:M1 0.3:omusic " + pull(1.4), 1.75)
+ok &= check("music: a pull from the handle is no volume", st["phone"] != "vol_down", st["phone"])
+# a drag that ends on a row is not a tap on it
+for y0, y1 in ((150, 210), (200, 400), (150, 110)):
+    _, st = run("0.1:!0730,0 0.3:oalarm " + drag(y0, y1, 1.0), 1.7)
+    ok &= check(f"alarms: a drag {y0} -> {y1} opens and switches nothing", (st["alarm"], st["alarms"]) == ("idle", "1/1"), (st["alarm"], st["alarms"]))
+_, st = run("0.1:s1 0.2:ocal 0.7:P " + drag(140, 175, 1.2), 1.9)
+ok &= check("calendar: a short drag on a day's event does not open it", st["cal"].startswith("day:"), st["cal"])
 
 # the layouts drive the same apps through the buttons the hints promise
 _, st = run("0.2:P 0.5:d233,290 0.55:m233,260 0.6:m233,244 0.9:u 1.5:P", 1.9)
@@ -1119,7 +1177,7 @@ ok &= check("care: a pull down from the top does not close it (no handle there)"
 _, st = run("0.3:osettings 0.7:d187,344 0.75:u", 1.4)
 ok &= check("settings: the torch button turns the screen into a torch", (st["screen"], st["bnow"]) == ("torch", "100"), (st["screen"], st["bnow"]))
 _, st = run("0.3:osettings 0.7:d187,344 0.75:u 1.2:B", 1.8)
-ok &= check("torch from the settings: the bottom button goes back to Bib", (st["screen"], st["bnow"]) == ("bib", "80"), (st["screen"], st["bnow"]))
+ok &= check("torch from the settings: the bottom button goes back to the panel", (st["screen"], st["bnow"]) == ("settings", "80"), (st["screen"], st["bnow"]))
 # the list goes back to Bib when it is pulled down from its top, not from further down
 _, st = run("0.2:P 0.7:d233,150 0.75:m233,220 0.8:m233,290 0.85:u", 1.4)
 ok &= check("list: pulled down at the top -> Bib", st["screen"] == "bib", st)
@@ -1215,7 +1273,7 @@ _, st = run("0.2:L3 0.3:ofind 0.6:P", 1.2)
 _, st2 = run("0.3:osettings 0.7:d279,344 0.75:u", 1.4)
 ok &= check("settings: the last button opens «где телефон»", st2["screen"] == "find", st2["screen"])
 _, st2 = run("0.3:osettings 0.7:d279,344 0.75:u 1.2:B", 2.0)
-ok &= check("settings: back from «где телефон» goes to Bib", st2["screen"] == "bib", st2["screen"])
+ok &= check("settings: back from «где телефон» goes to the panel", st2["screen"] == "settings", st2["screen"])
 ok &= check("find the phone: the top button calls, the app answers", (st["screen"], st["phone"], st["ring"]) == ("find", "find_phone", "ringing"), (st["screen"], st["phone"], st["ring"]))
 _, st = run("0.2:L3 0.3:ofind 0.6:P 1.0:P", 1.5)
 ok &= check("find the phone: again stops it", (st["phone"], st["ring"]) == ("find_stop", "idle"), (st["phone"], st["ring"]))
@@ -1327,8 +1385,8 @@ _, st = run(PAD + " 0.6:P 0.9:P", 1.3)
 ok &= check("touchpad: the top button is the right click, each press", (st["rclicks"], st["clicks"], st["screen"]) == ("2", "0", "remote"), st)
 _, st = run(PAD + " 0.6:B", 1.2)
 ok &= check("touchpad: the bottom button goes back to the menu, no click", st["screen"] == "menu" and st["rclicks"] == "0", st)
-img, st = run(PAD, 0.8, "th")
-ok &= check("touchpad: no pull-down handle at the top", all(abs(img.getpixel((x, 16)) - img.getpixel((233, 60))) < 8 for x in range(210, 257, 4)), st)
+_, st = run(PAD + " 0.6:d233,30 0.65:m235,100 0.7:m234,200 0.75:m236,300 0.8:u", 1.3)
+ok &= check("touchpad: a pull straight down from the handle leaves, and the computer gets nothing", (st["screen"], st["scroll"], st["clicks"], st["mx"], st["my"]) == ("menu", "0", "0", "0", "0"), st)
 # the music app is the phone's alone: a computer there for the remote gets no media keys
 _, st = run("0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:P", 1.0)
 ok &= check("music with the phone and a computer: the top button plays / pauses the phone", st["phone"] == "play_pause" and st["media"] == "-", st)
@@ -1362,6 +1420,9 @@ rings = loudness("0.2:otimer 0.4:d62,320 0.5:m85,350 0.6:m100,372 0.7:u 0.9:d179
 ok &= check("the timer sings when it rings", rings > 1000, rings)
 rings = loudness("0.2:osettings 0.7:d233,252 0.75:u 1.1:B 1.7:otimer 1.9:d62,320 2.0:m85,350 2.1:m100,372 2.2:u 2.4:d179,325 2.45:u", 64.5, [(62.5, 64.0)])[0]
 ok &= check("the timer rings with Bib's voice off too", rings > 1000, rings)
+day = loudness(ONE, 95, [(92, 95)])[0]
+night = loudness("0.1:x1 " + ONE, 95, [(92, 95)])[0]
+ok &= check("the timer rings at night too, softer", 300 < night < day * 0.8, (night, day))
 ticks = loudness("0.2:P 0.6:d233,330 0.63:m233,280 0.66:m233,230 0.69:m233,180 0.7:u", 2.0, [(0.3, 0.55), (0.6, 1.4)])
 ok &= check("the menu wheel clicks as rows pass, silent before", ticks[0] < 50 and ticks[1] > 300, ticks)
 curse = loudness("0:nswearing", 11, [(0, 0.5), (1.2, 3.9), (4.0, 4.5), (5.2, 8.4), (8.5, 9.0), (9.7, 10.9)])
@@ -1410,7 +1471,7 @@ ok &= check("Bluetooth button held: its page, and it stays on", (st["screen"], s
 _, st = run("0.3:osettings 0.7:d393,252 1.6:u 2.0:d233,98 2.05:u", 2.6)
 ok &= check("Bluetooth page: the switch works there too, and is kept", (st["bton"], st["saves"], st["screen"]) == ("0", "1", "bt"), (st["bton"], st["saves"], st["screen"]))
 _, st = run("0.3:osettings 0.7:d393,252 1.6:u 2.0:B", 2.7)
-ok &= check("Bluetooth page: the bottom button goes back to Bib", st["screen"] == "bib", st["screen"])
+ok &= check("Bluetooth page: the bottom button goes back to the panel", st["screen"] == "settings", st["screen"])
 line = lambda link: run(f"0.1:L{link} 0.3:obt", 1.0)[0].crop((60, 158, 440, 182)).tobytes()
 ok &= check("Bluetooth page: the iPhone, the Android app and nobody read differently", len({line(0), line(2), line(3)}) == 3, "same")
 _, st = run("0.3:obt 0.6:d233,372 0.65:u 1.0:d233,372 1.05:u", 1.5)
@@ -1508,6 +1569,114 @@ _, st = run("0.1:=et 0.5:oclock 1:=et", 2)
 ok &= check("language: the same one again leaves the page", st["screen"] == "clock", st["screen"])
 names = subprocess.run([sim, "--list"], check=True, capture_output=True, text=True).stdout.split()
 ok &= check(f"{len(names)} moods, all with a table entry", len(names) >= 40, names)
+# the best scores and the maze's level come back after a restart, and are written only when beaten
+_, st = run("0.1:%7,1,3,9,2 0.3:otower 0.8:d233,233 0.85:u 6:d233,233 6.05:u", 8)
+ok &= check("scores: kept ones come back, a worse round writes nothing", st["best"] == "7,1,3,9,2:0" and st["tower"].split(":")[2] == "3", st["best"])
+_, st = run("0.1:%7,1,3,9,2 0.3:oreaction 0.6:P 5.6:P", 6.0)
+ok &= check("scores: a slower reaction is no record", st["best"] == "7,1,3,9,2:0", st["best"])
+_, st = run("0.1:%7,60000,3,9,2 0.3:oreaction 0.6:P 5.6:P", 6.0)
+ok &= check("scores: a faster one is kept, once", 0 < int(st["best"].split(",")[1]) < 5000 and st["best"].endswith(":1"), st["best"])
+_, st = run("0.1:%0,0,0,0,9 0.3:omaze", 1)
+ok &= check("scores: a level out of the four is the last one", st["best"] == "0,0,0,0,3:0", st["best"])
+# the ball: the rim touched in the very moment the time runs out does not start another round
+img, _ = run("0:a0,0,1 0.3:oball 19.540:a-0.5,0,0.86", 22, "ballend")
+ok &= check("ball: time's up stays up, though the rim is touched just then", sum(img.getpixel((x, 233)) > 150 for x in range(100, 366)) > 60, "")
+# pages polled for changes draw nothing while nothing changes
+for app in ("sea", "care", "xo", "rps"):
+    _, st = run(f"0.3:o{app}", 6)
+    ok &= check(f"{app}: still, nothing is redrawn", st["refr"] == "0", st["refr"])
+# the 8 ball's hint goes once it is asked; the sound meter without a microphone shows no empty boxes
+a, _ = run("0.3:oeight 0.7:P", 3.4, "eight_a")
+b, _ = run("0.3:oeight 4.8:P", 7.5, "eight_b")
+plate = lambda im: sum(20 < im.getpixel((x, 268)) < 40 for x in range(95, 135))
+ok &= check("8 ball: the hint is not over a quick answer", plate(a) == plate(b), (plate(a), plate(b)))
+img, _ = run("0.1:O3,0 0.3:onoise", 2, "nomic")
+ok &= check("sound meter: no microphone, no number", not any(img.getpixel((x, y)) > 60 for x in range(150, 316, 2) for y in range(150, 235, 2)), "")
+# the alarm editor: the bottom key says once that the changes are not saved, then drops them
+one = "0.1:!0730,0 0.3:oalarm 0.8:d200,140 0.85:u "
+_, st = run(one + "1.5:B", 2)
+ok &= check("alarm editor: nothing changed, the bottom key leaves at once", st["alarm"] == "idle" and st["screen"] == "alarm", st["alarm"])
+_, st = run(one + "1.5:d233,320 1.55:u 2:B", 2.5)
+ok &= check("alarm editor: changed, the bottom key asks first", st["alarm"] == "edit", st["alarm"])
+_, st = run(one + "1.5:d233,320 1.55:u 2:B 2.6:B", 3.2)
+ok &= check("alarm editor: the second press leaves", st["alarm"] == "idle" and st["screen"] == "alarm", st["alarm"])
+# a page changed by a flick glides in the finger's way and comes to rest where it always was; the dots stay put
+def lit_x(img, y0, y1):
+    xs = [x for x in range(0, 466, 2) for y in range(y0, y1, 3) if (x - 233) ** 2 + (y - 233) ** 2 < 225 ** 2 and img.getpixel((x, y)) > 150]
+    return sum(xs) / max(1, len(xs))
+L, R = ("d350,233 {0}5:m260,233 {1}:m170,233 {1}5:m100,233 {2}:u", "d110,233 {0}5:m200,233 {1}:m290,233 {1}5:m370,233 {2}:u")
+def glide(open_, way, y0, y1, name):
+    ev = open_ + " 1.5:" + way.format("1.5", "1.6", "1.7")
+    return [lit_x(run(ev, t, f"{name}{i}", fps=60)[0], y0, y1) for i, t in enumerate((1.68, 2.6))]
+for name, open_, y0, y1 in (("cal", "0.1:s1 0.3:ocal", 36, 380),):
+    a, b = glide(open_, L, y0, y1, name)
+    ok &= check(f"{name}: flicked left, the next page comes from the right and stops", a > b + 15 and 200 < b < 266, (a, b))
+a, b = glide("0.1:s1 0.3:ocal", R, 36, 380, "calr")
+ok &= check("cal: flicked right, from the left", a < b - 15 and 200 < b < 266, (a, b))
+# a town or a code: the whole new page slides over the old one, which stands still under it
+cut = lambda a, b, box: ImageChops.difference(a.crop(box), b.crop(box)).getbbox() is None
+for name, open_ in (("qr", "0.1:&3 0.3:oqr"), ("weather", "0.1:w3 0.3:oweather")):
+    ev = open_ + " 1.5:" + L.format("1.5", "1.6", "1.7")
+    was, mid, done = (run(ev, t, f"cover{name}{t}", fps=60)[0] for t in (1.5, 1.66, 2.6))
+    x = next((x for x in range(466, 0, -1) if cut(was, mid, (0, 60, x, 400))), 0)  # the old one is untouched up to here
+    slid = [k for k in range(max(1, x - 60), x + 3) if cut(mid.crop((k + 8, 185, 458, 281)), done.crop((8, 185, 458 - k, 281)), (0, 0, 450 - k, 96))]  # inside the round glass
+    ok &= check(f"{name}: flicked left, the next page slides whole over the old one", 60 < x < 440 and len(slid) > 0, (x, slid))
+    _, st = run(ev, 6)
+    ok &= check(f"{name}: then nothing is redrawn", st["refr"] == "0", st["refr"])
+# the clock's date; the day's three cards (day.c): once each, only looked at, and each can be switched off
+a, b = (run(e + "0.3:oclock", 1, n)[0] for e, n in (("", "day0"), ("0.1:T24 ", "day1")))
+ok &= check("clock: the date, another the next day", lit_x(a, 290, 330) > 0 and ImageChops.difference(a.crop((110, 290, 356, 330)), b.crop((110, 290, 356, 330))).getbbox() is not None, "")
+dayof = lambda ev, t: run(ev, t)[1]
+st = dayof("0.1:T-4 0.2:w1", 6)
+ok &= check("morning: the forecast on a card, once", (st["screen"], st["day"]) == ("banner", "100"), (st["screen"], st["day"]))
+st = dayof("0.1:T-4 0.2:w1 6:d233,100 6.05:u", 8)
+ok &= check("morning: the card tapped opens the weather", st["screen"] == "weather", st["screen"])
+for name, ev in (("no forecast", "0.1:T-4"), ("switched off", "0.1:T-4 0.1:O10,0 0.2:w1"), ("noon", "0.2:w1"), ("another page open", "0.1:T-4 0.2:w1 0.3:oclock"), ("night mode", "0.1:T-4 0.2:x1 0.2:w1")):
+    st = dayof(ev, 6)
+    ok &= check(f"morning: {name}, nothing said", st["day"][0] == "0" and st["screen"] != "banner", (st["screen"], st["day"]))
+st = dayof("0.1:T5 0.2:^5,1234", 6)
+ok &= check("steps: few by the evening, he asks for a walk", (st["screen"], st["day"]) == ("banner", "010"), (st["screen"], st["day"]))
+for name, ev in (("over half made", "0.1:T5 0.2:^5,3000"), ("switched off", "0.1:T5 0.2:^5,1234 0.2:O9,0"), ("at noon", "0.2:^5,1234")):
+    st = dayof(ev, 6)
+    ok &= check(f"steps: {name}, he does not ask", st["day"] == "000", st["day"])
+st = dayof("1.5:^5,5003", 4)
+ok &= check("steps: the goal reached, he is glad", (st["screen"], st["day"], st["reaction"]) == ("banner", "011", "goal"), (st["screen"], st["day"], st["reaction"]))
+st = dayof("0.2:^5,5003", 6)
+ok &= check("steps: switched on with it reached already, no news", st["day"] == "001" and st["screen"] == "bib", (st["screen"], st["day"]))
+# the games' small animations: a mark is drawn in, then stands; the line through three; the fists; a peek; all quiet after
+press = lambda t, at: f"{t}:d{at[0]},{at[1]} {t + 0.05:.2f}:u"
+lit = lambda im, box: sum(v > 100 for v in im.crop(box).getdata())
+a, b = (run("0.3:oxo " + press(1, (137, 137)), t, f"ink{t}", fps=60)[0] for t in (1.14, 1.45))
+ok &= check("xo: a cross is drawn in stroke by stroke", 0 < lit(a, (100, 100, 180, 180)) < 0.7 * lit(b, (100, 100, 180, 180)), (lit(a, (100, 100, 180, 180)), lit(b, (100, 100, 180, 180))))
+WON = PLAY + " 3.2:qm0 4:d137,233 4.05:u 5:qm1 6:d233,233 6.05:u 7:qm2"
+a, b = (run(WON, t, f"strike{t}", fps=60)[0] for t in (7.3, 8.5))
+gap = (178, 130, 190, 144)  # between the first cross and the second
+ok &= check("xo: a line goes through the three, Bib looks in", lit(a, gap) < lit(b, gap) and lit(b, (170, 425, 296, 460)) > 300 > lit(a, (170, 425, 296, 460)), (lit(a, gap), lit(b, gap), lit(b, (170, 425, 296, 460))))
+_, st = run(WON, 12)
+ok &= check("xo: over, he is gone again and nothing is redrawn", st["refr"] == "0", st["refr"])
+a, st = run("0.3:orps " + press(0.8, (233, 314)), 1.2, "fists")
+_, st2 = run("0.3:orps " + press(0.8, (233, 314)), 7)
+ok &= check("rps: fists until the third shake, then the hands, then quiet", (field(st, "rps")[1], st2["refr"]) == ("0", "0") and field(st2, "rps")[1] != "0", (st["rps"], st2["rps"], st2["refr"]))
+_, st = run(SEA_DUO + " 3.2:qm12 " + press(5.0, (133, 135)) + " 5.8:qr3", 9)
+ok &= check("sea: a ship goes down, then nothing is redrawn", st["refr"] == "0", st["refr"])
+rim, st = run("0:a0,0,1 0.3:oball 1:a0.3,0.1,0.95", 3, "rim")
+ok &= check("ball: the rim ends the round and says so", lit(rim, (130, 180, 336, 290)) > 300 and lit(rim, (170, 355, 296, 415)) > 300, "")
+back, _ = run("0:a0,0,1 0.3:oball 1:a0.3,0.1,0.95 2.6:a0,0,1 6:d233,233 6.05:u", 6.6, "rimback")
+ok &= check("ball: a tap starts another", back.getpixel((233, 233)) > 200 and lit(back, (170, 355, 296, 415)) < 300, back.getpixel((233, 233)))
+_, st = run("0.1:%0,0,0,0,3 0.3:omaze 3:$", 4)
+ok &= check("maze: solved, its time is the level's best, one write", st["best"].endswith(":1") and st["mazes"][:6] == "0/0/0/" and 20 < int(st["mazes"][6:]) < 30, (st["best"], st["mazes"]))
+first = st["mazes"]
+_, st = run("0.1:%0,0,0,0,3 0.3:omaze 3:$ 12:$", 13)
+ok &= check("maze: slower keeps the best, no write", st["best"].endswith(":1") and st["mazes"] == first, (st["best"], st["mazes"]))
+_, st = run("0.1:%0,0,0,0,3 0.3:omaze 3:$ 6.4:$", 8)
+ok &= check("maze: faster is the new best", st["best"].endswith(":2") and int(st["mazes"][6:]) < 15, (st["best"], st["mazes"]))
+_, st = run("0.1:%0,0,0,0,0 0.3:omaze 3:$", 7)
+ok &= check("maze: a level's time and the next level, one write", st["best"] == "0,0,0,0,1:1" and st["mazes"].endswith("/0/0/0"), (st["best"], st["mazes"]))
+z, st = run("0.2:T13", 4, "zzz")
+letters = lambda im: sum(v > 60 for v in im.crop((320, 60, 390, 190)).getdata())
+ok &= check("asleep: letters z rise off him, at no more frames", letters(z) > 40 and float(st["ffps"]) <= 11 and int(st["refr"]) <= 12, (letters(z), st["ffps"], st["refr"]))
+a, b = (run("0.2:L2 0.4:N 1.2:B", t, f"ban{t}", fps=60)[0] for t in (1.25, 1.6))
+ok &= check("the banner goes back up, and is gone", 20 < a.getpixel((233, 60)) < 60 and b.getpixel((233, 60)) < 10, (a.getpixel((233, 60)), b.getpixel((233, 60))))
 for n in names:  # every mood shows up as itself and draws eyes (asleep is a thin line, still bright)
     img, st = run(f"0:n{n}", 2.0, "m")
     ok &= check(f"mood {n} renders", st["mood"] == n and eyes(img)[2] > 0, st)

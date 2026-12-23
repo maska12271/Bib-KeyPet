@@ -18,7 +18,7 @@
 #define HEAD_R (REST_SPACING / (2 * 0.5227f)) /* sin(SPREAD); turning the head slides the far eye behind the near one */
 #define EYE_SCALE 1.45f /* mood table sizes -> screen */
 
-typedef struct { float w, h, roll, taper, lid, tilt, smile, pw, ph, square, heart, glint, spiral, veins, wet; } shape_t;
+typedef struct { float w, h, roll, taper, lid, tilt, smile, pw, ph, heart, glint, veins, wet; } shape_t;
 #define SHAPE_N (int)(sizeof(shape_t) / sizeof(float))
 
 /* One mood = eye shape + how Bib behaves in it. Anything left out is "neutral":
@@ -46,7 +46,7 @@ typedef struct {
     uint32_t text_color;
 } mood_def_t;
 
-enum { FX_NONE, FX_SWEAR, FX_RAIN, FX_DROOL };
+enum { FX_NONE, FX_SWEAR, FX_RAIN, FX_DROOL, FX_ZZZ };
 
 #define S(...) .s = {__VA_ARGS__}
 static const mood_def_t moods[BIB_MOOD_COUNT] = {
@@ -56,7 +56,7 @@ static const mood_def_t moods[BIB_MOOD_COUNT] = {
     [BIB_ANGRY]       = {"angry", S(.w = 114, .h = 114, .roll = .16f, .taper = .3f, .lid = .3f, .tilt = .45f, .pw = .2f, .ph = .4f), .gy = .1f},
     [BIB_SURPRISED]   = {"surprised", S(.w = 124, .h = 160, .taper = -.05f, .pw = .24f, .ph = .26f), .gy = -.1f, .look_rate = 2},
     [BIB_SLEEPY]      = {"sleepy", S(.w = 122, .h = 124, .lid = .5f, .tilt = -.05f, .pw = .44f, .ph = .44f), .gy = .45f, .head_roll = .08f, .slow = .5f, .blink = 1.6f},
-    [BIB_ASLEEP]      = {"asleep", S(.w = 122, .h = 124, .pw = .44f, .ph = .44f), .closed = 1, .gy = .4f, .head_roll = .1f},
+    [BIB_ASLEEP]      = {"asleep", S(.w = 122, .h = 124, .pw = .44f, .ph = .44f), .closed = 1, .gy = .4f, .head_roll = .1f, .fx = FX_ZZZ},
     [BIB_SKEPTICAL]   = {"skeptical", S(.w = 128, .h = 76, .roll = .04f, .lid = .08f, .pw = .52f, .ph = .3f), .lid_asym = .28f, .head_roll = -.06f},
     [BIB_CURIOUS]     = {"curious", S(.w = 124, .h = 148, .taper = -.05f, .pw = .5f, .ph = .54f), .lid_asym = -.1f, .gy = -.1f, .head_roll = .22f},
     [BIB_LOVE]        = {"love", S(.w = 120, .h = 128, .taper = -.08f, .smile = .2f, .pw = .46f, .ph = .46f, .heart = 1), .gy = -.15f, .head_roll = .1f, .blush = .6f},
@@ -210,6 +210,7 @@ static struct {
     float glance_x, glance_y, glance_left; /* something on screen worth a look, e.g. a notification */
     void (*on_swipe)(int dir);
     int fx_shown;
+    float zzz_t; /* when the letters last moved */
     float spawn_t;
     float t, blink_t, next_blink, next_look, tgx, tgy, idle_roll, beat;
     float micro_x, micro_y, next_micro;
@@ -882,7 +883,8 @@ void bib_get_info(bib_info_t *o)
 typedef struct { lv_obj_t *o; float x, y, vx, vy, life, max; } part_t;
 #define N_SWEAR 2
 #define N_DROPS 28
-static part_t swear[N_SWEAR], drops[N_DROPS];
+#define N_ZZZ 3
+static part_t swear[N_SWEAR], drops[N_DROPS], zzz[N_ZZZ];
 
 static part_t *free_part(part_t *pool, int n)
 {
@@ -1045,6 +1047,12 @@ static void effects(int fx, float dt)
         launch(p, cx + frand(30, 140), 92, -25, frand(300, 360), 1.0f);
         s.spawn_t = frand(0.03f, 0.08f);
     }
+    if (fx == FX_ZZZ && s.spawn_t <= 0 && (p = free_part(zzz, N_ZZZ))) { /* z, z, Z: off his brow, up and aside */
+        launch(p, SCR / 2 + 92, 168, 15, -27, 3.6f);
+        lv_obj_set_style_opa(p->o, 0, 0);
+        s.spawn_t = 1.4f;
+    }
+    if (fx != FX_ZZZ) for (int i = 0; i < N_ZZZ; i++) zzz[i].life = fminf(zzz[i].life, 0.3f); /* awake: gone at once */
     animate(swear, N_SWEAR, dt);
     animate(drops, N_DROPS, dt);
     lv_obj_set_pos(s.rain_cloud, SCR / 2 - 85 + (int32_t)(sinf(s.t * 0.7f) * 10), 26); /* the cloud drifts a little */
@@ -1297,10 +1305,8 @@ static void update(float dt)
         e->look_y = fmaxf(-0.7f, fminf(0.7f, s.look_y.x - hp + sinf(ph) * dz));
         e->pw = sh->pw;
         e->ph = sh->ph;
-        e->square = sh->square;
         e->heart = sh->heart;
         e->glint = sh->glint;
-        e->spiral = sh->spiral;
         e->veins = sh->veins;
         e->wet = sh->wet;
         e->wobble = 0.022f * fminf(e->w, e->h) * 0.5f;
@@ -1352,6 +1358,7 @@ static void redraw(const face_rect_t *was, const face_rect_t *now)
         lv_area_t r = {LV_MIN(a.x1, b.x1), LV_MIN(a.y1, b.y1), LV_MAX(a.x2, b.x2), LV_MAX(a.y2, b.y2)};
         lv_obj_invalidate_area(s.canvas, &r);
     }
+    animate(zzz, N_ZZZ, fminf(s.t - s.zzz_t, 0.25f)), s.zzz_t = s.t; /* with the face: no frames of their own */
 }
 
 /* how long frames take: smoothed, and the worst of each second with what was on then */
@@ -1505,7 +1512,7 @@ static uint32_t frame_gap(void)
     const mood_def_t *m = &moods[s.shown];
     bool calm = s.t > s.busy_until && !s.touching && s.react_mood < 0 && s.glance_left <= 0 && s.blink_t < 0 &&
                 s.wink_t < 0 && s.intro < 0 && feed.mode == FEED_OFF && !play_busy() && s.heaves <= 0 && s.hic_left <= 0 &&
-                m->fx == FX_NONE && m->tremble < 0.5f && s.shown != BIB_DIZZY && !dev.on; /* dev mode measures the full rate */
+                (m->fx == FX_NONE || m->fx == FX_ZZZ) && m->tremble < 0.5f && s.shown != BIB_DIZZY && !dev.on; /* dev mode measures the full rate */
     uint32_t gap = calm ? CALM_FRAME_MS : 0;
     return s.eco && gap < ECO_FRAME_MS ? ECO_FRAME_MS : gap;
 }
@@ -1674,6 +1681,13 @@ void bib_create(lv_obj_t *parent)
         lv_obj_set_style_bg_color(d, lv_color_hex(0x9CC4FF), 0);
         lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
     }
+    for (int i = 0; i < N_ZZZ; i++) {
+        lv_obj_t *l = zzz[i].o = lv_label_create(parent);
+        lv_obj_set_style_text_font(l, i == 1 ? &lv_font_montserrat_48 : &lv_font_montserrat_24, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(0x7F98B8), 0);
+        lv_label_set_text(l, "z");
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    }
     for (int i = 0; i < N_SWEAR; i++) {
         lv_obj_t *l = swear[i].o = lv_label_create(parent);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_48, 0);
@@ -1732,7 +1746,28 @@ void bib_create(lv_obj_t *parent)
 
 void bib_portrait(int mood, uint16_t *buf, int size) { bib_portrait_look(mood, buf, size, 0, 0); }
 
-void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy)
+static void portrait(int mood, uint16_t *buf, int size, float dx, float dy, bool plain, bool mask);
+void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy) { portrait(mood, buf, size, dx, dy, false, false); }
+
+void bib_portrait_cut(int mood, uint32_t *argb, int size)
+{
+    size_t n = (size_t)size * size;
+    uint16_t *px = lv_malloc(2 * n * sizeof *px), *m = px + n; /* the eyes on black, and their shape in white */
+    memset(argb, 0, n * sizeof *argb);
+    if (!px) return;
+    portrait(mood, px, size, 0, 0, true, false);
+    portrait(mood, m, size, 0, 0, true, true);
+    for (size_t i = 0; i < n; i++) {
+        uint32_t a = m[i] >> 5 & 63, c[3] = {(px[i] >> 11) * 255u / 31, (px[i] >> 5 & 63) * 255u / 63, (px[i] & 31) * 255u / 31};
+        if (!a) continue;
+        for (int k = 0; k < 3; k++) c[k] = c[k] * 63 / a > 255 ? 255 : c[k] * 63 / a; /* the black it was mixed with, out */
+        argb[i] = (a * 255 / 63) << 24 | c[0] << 16 | c[1] << 8 | c[2];
+    }
+    lv_free(px);
+}
+
+/* plain: RGB565 whatever the screen's byte order; mask: the eyes' whole shape in white */
+static void portrait(int mood, uint16_t *buf, int size, float dx, float dy, bool plain, bool mask)
 {
     const mood_def_t *m = &moods[mood];
     shape_t sh = mood_shape(m);
@@ -1740,8 +1775,10 @@ void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy)
     float k = EYE_SCALE * size / SCR, c = size / 2.0f;
     for (int i = 0; i < 4; i++) f.drawn[i] = (face_rect_t){0, 0, -1, -1};
     f.blush = m->blush;
-    if (m->tint) f.color = lv_color_to_u16(lv_color_hex(m->tint));
+    if (m->tint && !mask) f.color = lv_color_to_u16(lv_color_hex(m->tint));
     else f.color = 0xFFFF;
+    if (plain) f.swapped = 0, f.blush = 0;
+    if (mask) f.pupil_color = f.heart_color = 0xFFFF;
     for (int i = 0; i < 2; i++) {
         float side = i ? 1 : -1;
         eye_t *e = &f.eye[i];
@@ -1760,8 +1797,8 @@ void bib_portrait_look(int mood, uint16_t *buf, int size, float dx, float dy)
         e->smile = sh.smile;
         e->look_x = fmaxf(-0.85f, fminf(0.85f, m->gx * 0.3f + dx - e->yaw - side * m->cross));
         e->look_y = fmaxf(-0.7f, fminf(0.7f, m->gy * 0.3f + dy));
-        e->pw = sh.pw, e->ph = sh.ph, e->square = sh.square, e->heart = sh.heart, e->glint = sh.glint;
-        e->spiral = sh.spiral, e->veins = sh.veins, e->wet = sh.wet;
+        e->pw = sh.pw, e->ph = sh.ph, e->heart = sh.heart, e->glint = sh.glint;
+        if (!mask) e->veins = sh.veins, e->wet = sh.wet;
     }
     memset(buf, 0, (size_t)size * size * 2);
     face_draw(&f, buf, size, size);

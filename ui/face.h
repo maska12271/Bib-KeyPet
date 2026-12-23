@@ -14,11 +14,9 @@ typedef struct {
     float smile;             /* 0..1, lower edge cut by an arc -> ^ ^ */
     float look_x, look_y;    /* pupil direction on the ball relative to its front, rad */
     float pw, ph;            /* pupil half size, fraction of the ball radius */
-    float square;            /* pupil shape: 0 round .. 1 square */
     float heart;             /* pupil morph into a heart, 0..1, also tints it to heart_color */
     float wobble, wob_t;     /* living outline: amplitude px, and its own clock in s */
     float glint;             /* white catchlights in the pupil, 0..1 */
-    float spiral;            /* hypnotic spiral pupil, 0..1 */
     float veins;             /* red veins on the white, 0..1 */
     float wet;               /* tears welling up on the lower lid, 0..1 */
 } eye_t;

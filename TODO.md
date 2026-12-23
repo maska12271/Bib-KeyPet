@@ -46,6 +46,51 @@ Sizes are rough: **S** small, **M** medium, **L** large.
 - [x] **Weather while the phone sleeps** (S): the forecast's age is checked on Bib's status too (not yet checked
   overnight)
 
+## Improvement plan (review of 2026-12-21, in this order)
+
+Found by reading the code and trying every page in the simulator; nothing here was tried on a keychain.
+
+- [x] **0. Clean-up**
+  - [x] The old Games page (nothing could open it) and the two eye styles no mood used (spiral, square)
+  - [x] One tilt code for the ball, the maze and the alarm's maze (it was written three times)
+  - [x] Coin and dice under «Toys», a row of the games (undone 2026-12-23: the owner wants them in the games' own list)
+- [x] **1. Exits and accidental taps** (M; in the simulator, to be tried on a keychain)
+  - [x] One way back everywhere: a pull down from the top goes back one step, the handle at the top shows it. By touch there
+    was no way out of: the calendar (month, day, event), Ask, Music, Reaction, Torch, the alarm list and editor, Remote,
+    and the notifications opened from a pop-up. Boba's bottom button is cracked, so there it matters most
+  - [x] An event opened from Bib's face goes straight back to his face
+  - [x] Remote: the same pull, straight down from the handle; the rim still scrolls
+  - [x] Left on the button, a pull would be in the way: the alarm editor (its wheels are there); the gallery and the care
+    page keep their flicks
+  - [x] Settings panel -> Torch, Find phone, Bluetooth, About, the alarms: back to the panel, not to Bib's face or the menu
+  - [x] A drag up or down on a short list must not open the row under the finger (alarms, a calendar day)
+  - [x] Tower and runner: the pull that leaves must not drop a block or jump first
+- [x] **2. Timer** (S-M; in the simulator, to be tried on a keychain)
+  - [x] Rings until it is stopped, like the alarm (4 minutes at most, then 00:00 stays under his face), over the page: a game
+    stands still under it. At night and with the volume at 0 it rings too, at night softer
+  - [x] Quick choices: 1, 3, 5, 10 minutes
+- [x] **3. Saved scores and small bugs** (S-M; in the simulator, to be tried on a keychain)
+  - [x] Best scores (ball, reaction, tower, runner) and the maze's level survive a restart (NVS is nearly full: one small blob)
+  - [x] Ball: a rim touch or a heart in the very moment the time runs out restarts the round or adds a point after «game over»
+  - [x] Sound meter: two empty boxes instead of «--» with the microphone off (the big digits' font has no dash)
+  - [x] Magic 8 ball: the hint covers a quick answer
+  - [x] Rock paper scissors: «Scissors» / «Ножницы» barely fit; tic-tac-toe: the bottom chips touch the round edge
+  - [x] Alarm editor: the bottom button drops the changes without a word
+  - [x] Sea battle redraws 10 times a second with nothing happening; the care page twice a second (battery)
+  - [x] Panel: old texts («about two minutes» for an update, «what's new (in Russian)», awake while the timer is open)
+- [x] **4. Page slides** (M; measured on Boba: a slide gets about 6 frames on the calendar, 4-5 on a QR code; weather to be looked at by hand)
+  - [x] Calendar months, days, events; notes; QR codes; weather towns: a short slide the way of the flick (towns and codes since step 5: the whole page slides over the old one, about 60 frames a second on Boba)
+  - [x] Pop-ups slide away as they came; the alarm switch and the notes' boxes move instead of jumping
+- [x] **5. Game animations** (M; not measured on the board yet)
+  - [x] Tic-tac-toe: marks drawn in, a line through the three; rock paper scissors: fists shake, then the reveal
+  - [x] Sea battle: a splash, a hit, a ship going down; ball: a burst and a sound for a heart, a proper end at the rim
+  - [x] Maze: a small celebration, the time and the best time
+  - [x] Bib peeks into the games and reacts to a win or a loss; «z» letters while he sleeps
+- [x] **6. Improvements** (S-M each; simulator only, the app's buttons not tried on the phone)
+  - [x] Clock: the date and the weekday in place of the digital time (it only repeated the hands)
+  - [x] App, Stats: Feed and Play buttons (grey when he is full or tired; firmware from before never says so)
+  - [x] The daily step goal and the morning weather greeting (both under «Next» below)
+
 ## Next (picked)
 
 Now
@@ -74,9 +119,10 @@ Phone and app
   read from CalendarContract.Reminders (S–M). Works on Boba + the S25 (2026-12-10)
 
 Bib
-- [ ] Weather affects his mood, or he greets you with the forecast in the morning (S–M)
+- [x] He greets you with the forecast in the morning (5:00-11:00, once, `ui/day.c`; can be switched off). Simulator only
 - [x] Alarm clock with a wake-up face: built (see «Alarm clock» under Planned)
-- [ ] Daily step goal: he asks for a walk and is happy when it is reached; can be switched off (S–M)
+- [x] Daily step goal, 5000: he asks for a walk (16:00-20:00, under half made) and is happy when it is reached; can be
+  switched off. Simulator only
 
 Games
 - [ ] Tilt to catch falling things (M)
