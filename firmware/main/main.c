@@ -1,7 +1,7 @@
 /* KeyPet firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
    The UI (ui/) is the same code as the simulator; this file only wires the board to it. */
 #include "bsp/esp-bsp.h"
-#include "bsp/touch.h"
+#include "esp_lcd_touch_cst9217.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_co5300.h"
 #include "esp_lcd_panel_ops.h"
@@ -181,7 +181,7 @@ static int64_t render_start;
 static float render_ms; /* LVGL's own drawing, without waiting for the panel */ /* frames that reached the panel, for the status line */
 static float refr_ms; /* LVGL refresh time, see refr_cb */
 static volatile int panel_want = 100, panel_lit = 100; /* the screen: 0 off (asleep), 25 dimmed, 100; the panel task applies it */
-static volatile int pwr_bits = PWR_WAKES | PWR_RADIO | PWR_BATCH | PWR_CALM | PWR_PANEL;
+static volatile int pwr_bits = PWR_WAKES | PWR_RADIO | PWR_BATCH | PWR_CALM | PWR_PANEL | PWR_TOUCH;
 /* PWR_CALM: lit on a plain page (shell_calm), and left alone there for CALM_AFTER_US without steady drawing, the chip
    is let go as in the dark (80 MHz, light sleep between wakeups); a touch, a button or a new page takes it back */
 #define CALM_AFTER_US 1500000
@@ -351,6 +351,9 @@ int qmi_debug(const char *what, int reg, int val, char *out, int size)
 #define AXP_STATUS2 0x01      /* bits 6..5: 01 charging */
 #define AXP_GAUGE_CTRL 0x18   /* bit 3: fuel gauge on */
 #define AXP_ADC_CTRL 0x30     /* bit 0: battery voltage ADC on */
+#define AXP_DCDC_OFF 0x23     /* bits 3..1: DCDC4..2 too low switches everything off */
+#define AXP_DCDC_EN 0x80      /* bits 3..0: DCDC4..1 */
+#define AXP_LDO_EN 0x90       /* bit 0 ALDO1, then ALDO2-4, BLDO1-2, CPUSLDO, DLDO1; DLDO2 is bit 0 of the next */
 #define AXP_IRQ_EN2 0x41      /* bit 3: PWR key short press */
 #define AXP_IRQ_STATUS2 0x49  /* same bit, write 1 to clear */
 #define AXP_BAT_PERCENT 0xA4
@@ -379,6 +382,14 @@ static bool pmu_init(i2c_master_bus_handle_t bus)
     pmu_set(AXP_ADC_CTRL, (uint8_t)(adc | 0x01));
     pmu_set(AXP_IRQ_EN2, (uint8_t)(irq | 0x08));
     pmu_set(AXP_IRQ_STATUS2, 0xFF); /* forget presses from before we started */
+    /* the chip comes up with every output on, but the board (its schematic) uses two: DCDC1, the 3.3 V of everything,
+       and ALDO1, the codecs' analog side. The rest goes off; first their "too low" guard, or it might take that for a fault */
+    int guard = pmu_get(AXP_DCDC_OFF), dcdc = pmu_get(AXP_DCDC_EN);
+    if (guard >= 0 && dcdc >= 0) {
+        pmu_set(AXP_DCDC_OFF, (uint8_t)(guard & ~0x0E));
+        pmu_set(AXP_DCDC_EN, (uint8_t)(dcdc & ~0x0E));
+        pmu_set(AXP_LDO_EN, 0x01), pmu_set(AXP_LDO_EN + 1, 0x00);
+    }
     return true;
 }
 
@@ -1039,6 +1050,35 @@ static esp_err_t touch_read_two(esp_lcd_touch_handle_t tp)
     return ESP_OK;
 }
 
+/* Dark and locked in a pocket, or lying on the glass, no touch counts: the chip sleeps deep (0xD105, from its command
+   mode 0xD101) and is not read. Only its reset wakes it, and it answers ~50 ms later. True: asleep or just waking */
+static bool touch_asleep(void)
+{
+    static bool off;
+    static int64_t back_at;
+    bool want = !panel_want && (pwr_bits & PWR_TOUCH);
+    if (want && !shell_locked()) {
+        bib_info_t in;
+        bib_get_info(&in);
+        want = in.face_down;
+    }
+    if (want && !off) {
+        uint8_t cmd = 0x01, sleep = 0x05;
+        esp_err_t e = esp_lcd_panel_io_tx_param(lcd_touch->io, 0xD1, &cmd, 1);
+        vTaskDelay(pdMS_TO_TICKS(10));
+        if (e == ESP_OK) e = esp_lcd_panel_io_tx_param(lcd_touch->io, 0xD1, &sleep, 1);
+        off = true;
+        ESP_LOGI(TAG, "touch asleep (%s)", esp_err_to_name(e));
+    } else if (!want && off) {
+        gpio_set_level(BSP_LCD_TOUCH_RST, 0);
+        vTaskDelay(pdMS_TO_TICKS(10));
+        gpio_set_level(BSP_LCD_TOUCH_RST, 1);
+        off = false, back_at = esp_timer_get_time() + 50000;
+        ESP_LOGI(TAG, "touch awake");
+    }
+    return off || esp_timer_get_time() < back_at;
+}
+
 #define MENU_DEMO 0 /* 1: a pretend finger scrolls the menu after boot, to time it (bring-up bench) */
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -1054,6 +1094,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 #endif
+    if (touch_asleep()) { data->state = LV_INDEV_STATE_RELEASED; return; }
     esp_lcd_touch_point_data_t p[2] = {0};
     uint8_t n = 0;
     esp_lcd_touch_read_data(lcd_touch);
@@ -1136,8 +1177,15 @@ static lv_display_t *display_start(void)
     lv_display_set_flush_wait_cb(disp, flush_wait);
     th_cover_host(slide_show);
 
-    bsp_display_cfg_t tcfg = {.touch_flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 1}};
-    ESP_ERROR_CHECK(bsp_touch_new(&tcfg, &lcd_touch));
+    /* bsp_touch_new() by hand: its link to the chip waits for an answer for ever, and one lost on the shared bus hung
+       everything (this runs under ui_lock). After 50 ms the read fails, and the next transfer resets the bus */
+    esp_lcd_panel_io_i2c_config_t tio_cfg = ESP_LCD_TOUCH_IO_I2C_CST9217_CONFIG();
+    tio_cfg.scl_speed_hz = 400000, tio_cfg.transaction_timeout_ms = 50;
+    esp_lcd_touch_config_t tcfg = {.x_max = LCD_W, .y_max = LCD_H, .rst_gpio_num = BSP_LCD_TOUCH_RST, .int_gpio_num = BSP_LCD_TOUCH_INT,
+                                   .flags = {.mirror_x = 1, .mirror_y = 1}};
+    esp_lcd_panel_io_handle_t tio;
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(bsp_i2c_get_handle(), &tio_cfg, &tio));
+    ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_cst9217(tio, &tcfg, &lcd_touch));
     touch_read_one = lcd_touch->read_data, lcd_touch->read_data = touch_read_two;
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);

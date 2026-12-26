@@ -98,7 +98,7 @@ static void paint(void)
         lv_obj_t *img = lv_image_create(qr.page);
         lv_image_set_src(img, shell_icon(ICON_QR));
         lv_obj_align(img, LV_ALIGN_CENTER, 0, -60);
-        lv_obj_t *l = th_text(qr.page, th->small, th->dim, th_label(tr(TX_QR_EMPTY)));
+        lv_obj_t *l = th_text(qr.page, th->small, th->dim, tr(TX_QR_EMPTY));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(l, LV_ALIGN_CENTER, 0, 70);
         return;

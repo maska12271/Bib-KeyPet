@@ -508,7 +508,7 @@ static void paint(void)
     lv_obj_align(td.count_label, LV_ALIGN_TOP_MID, 0, 74);
     counted();
     if (!td.count) {
-        lv_obj_t *l = th_text(td.rows, th->small, th->dim, th_label(tr(TX_LIST_EMPTY)));
+        lv_obj_t *l = th_text(td.rows, th->small, th->dim, tr(TX_LIST_EMPTY));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 180);
     }

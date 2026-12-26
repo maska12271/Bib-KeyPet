@@ -21,7 +21,8 @@ enum { PWR_WAKES = 1, /* the sensors, microphone, speaker and LVGL loops wake le
        PWR_CALM = 8,  /* lit on a plain page (shell_calm) and left alone: the chip slows down and light-sleeps between
                          wakeups as in the dark, the accelerometer's FIFO read 20 times a second; a touch, a button or
                          steady drawing brings it back to full speed */
-       PWR_PANEL = 16 /* dark: the panel's controller sleeps, and its task waits to be called */ };
+       PWR_PANEL = 16, /* dark: the panel's controller sleeps, and its task waits to be called */
+       PWR_TOUCH = 32 /* dark and locked in a pocket, or face down: the touch chip sleeps */ };
 void pmu_report(char *out, int size); /* debug "pmu": the power chip's rails, "@U ..." */
 void power_bits_set(int bits);
 int power_bits(void);

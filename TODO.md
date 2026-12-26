@@ -100,20 +100,24 @@ Now
 Fixes
 - [x] Battery drain: a short status every 30 s to the app and the panel; the microphone off with the screen (it kept
   the chip from sleeping); fewer wakeups on the app's link (not yet measured)
-- [x] Phone calls on Bib with Android (switched on in the app; Android 12+): who calls, answer, decline; answered on Bib it
-  goes on the phone's loudspeaker, with «to phone» (the earpiece) and «hang up». Not tried on the phone; not WhatsApp and the like
+- [x] Phone calls on Bib with Android (switched on in the app; Android 12+): who calls, silence, decline; answered on the
+  phone (2026-12: «answer» taken off, Bib cannot carry the sound). Not WhatsApp and the like
 - [x] Android music: the track, its place and the volume on Bib; its buttons drive the playing app (app 1.6.0, firmware 1.7.0)
 - [ ] Battery (2026-12-10, `backup/boba-battery-2026-12-10.csv`): the gauge's percent is not to be trusted (it fell 59 -> 20 % in 3 h
   at a steady drain), so compare hours between the same voltages: dark, 3.97 -> 3.80 V took 8.0 h and 3.80 -> 3.64 V 3.0 h, so a
   whole charge lasts roughly 18-20 h dark, at 80 % asleep and 26 wakeups/s. Built, not measured yet: the pocket lock by itself, and
   the app's link slower while dark (latency 9). Next, in this order:
-  - [ ] 1. The panel's own sleep (0x10) while dark, and its task no longer waking the chip 20 times a second (it was most of the 26).
+  - [x] 1. The panel's own sleep (0x10) while dark, and its task no longer waking the chip 20 times a second (it was most of the 26).
     On Boba since 2026-12-24: that task now wakes once a second, three wakes by button logged no crash. The owner says he lights up well
-    (touch, button, lifting). Left: an unplugged night's log against `backup/boba-battery-2026-12-24.csv`
+    (touch, button, lifting). Measured by an unplugged night (`backup/boba-battery-2026-12-26.csv`, 10.7 h dark): 99 -> 82 % in
+    ~9.6 h against 7.8 h on 1.20.1 (about a quarter longer), 12 wakeups/s against 26, asleep 84 %; only the top, 4.10 -> 3.94 V
     (the pocket lock and latency 9 in it gained nothing: 3.90 -> 3.64 V 8.9 h, 9.1 h before; `pwr 15` switches this step off)
-  - [ ] 2. Which AXP2101 rails and chips can sleep or go off while dark: `pmu` on the debug link lists the rails
-    (Boba: DCDC1-4 and every LDO are on; what each feeds has to come from the board's schematic first); the codecs
-    power down already when closed (read in their drivers); left: the touch chip, the accelerometer, unused rails
+  - [ ] 2. Which AXP2101 rails and chips can sleep or go off while dark. The schematic (2026-12-26): only DCDC1 (3.3 V: the chip,
+    flash, panel, touch, accelerometer, codecs' digital side, amplifier) and ALDO1 (the codecs' analog side) go anywhere; DCDC2-4,
+    ALDO2-4, BLDO1-2, CPUSLDO, DLDO1-2 are on and feed nothing. On Boba since 2026-12-26: those off for good; the touch chip asleep
+    while dark in the pocket lock or face down (`pwr 31` switches that off; on a table it stays on, a tap wakes him).
+    ALDO1 stays: off, the codecs could pull the shared I2C lines down. Left: a night face down against
+    `backup/boba-battery-2026-12-26.csv`
   - [ ] 3. Lit time
 - [x] **Animations** (M; asked 2026-12-24). Small, cheap changes only: nothing hard to build or slow on the board
   - [x] The tongue: he leans back and throws himself after it, it shoots out fast, sticks, comes back slack; food shrinks into

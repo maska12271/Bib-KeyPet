@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090a">
 <title>Bib — panel</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -48,7 +49,7 @@ body:not(.linked) .eyes i{height:8px;opacity:.55;transform:translateY(10px);anim
 /* two tabs over the content: a line under them, the open one underlined in orange */
 .tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);margin:0 0 20px}
 .tabs button{background:none;border:0;border-radius:0;min-height:48px;color:var(--dim);font-size:16px;border-bottom:3px solid transparent;margin-bottom:-1px}
-.tabs button:hover{color:var(--text);border-color:var(--line)}
+@media (hover:hover){.tabs button:hover{color:var(--text);border-color:var(--line)}}
 .tabs button.on{color:var(--text);border-bottom-color:var(--acc)}
 .rail footer{color:var(--dim);font-size:13px}
 /* every text is here in all three languages; the page shows the one in <html lang> */
@@ -82,17 +83,18 @@ main{min-width:0}
 .muted{color:var(--dim);font-size:14px;margin:0}
 .notice{border:1px solid #5a3018;background:#22150e;color:#ffb28f;border-radius:12px;padding:12px 14px;margin:0 0 16px}
 
-button{font:600 15px var(--sans);border-radius:12px;padding:10px 16px;border:1px solid var(--line);background:var(--raised);color:var(--text);cursor:pointer;min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-button:hover{border-color:var(--dim)}
+button{font:600 15px var(--sans);border-radius:12px;padding:10px 16px;border:1px solid var(--line);background:var(--raised);color:var(--text);cursor:pointer;min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px;touch-action:manipulation;transition:transform .16s cubic-bezier(.23,1,.32,1)}
+@media (hover:hover){button:hover{border-color:var(--dim)}}
+button:active:not(:disabled){transform:scale(.97)}
 button.main{background:var(--acc);border-color:var(--acc);color:#000}
-button.main:hover{filter:brightness(1.08)}
+@media (hover:hover){button.main:hover{filter:brightness(1.08)}}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label,.lbl{display:block;font-size:13px;color:var(--dim);margin:0 0 4px}
 input[type=text],select,textarea{width:100%;max-width:100%;font:inherit;font-size:15px;color:var(--text);background:#0d0d0f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
 input:focus,select:focus,textarea:focus{border-color:var(--acc);outline:none}
-input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 .saved{color:var(--good);font-size:14px;opacity:0;transition:opacity .3s}
 .saved.show{opacity:1}
 
@@ -103,8 +105,8 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .toggle small{display:block;color:var(--dim);font-size:13px;line-height:1.35}
 .switch{position:relative;width:48px;height:28px;flex:none}
 .switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.switch span{position:absolute;inset:0;background:#3a3a3e;border-radius:14px;transition:.15s;pointer-events:none}
-.switch span:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.switch span{position:absolute;inset:0;background:#3a3a3e;border-radius:14px;transition:background-color .15s;pointer-events:none}
+.switch span:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:transform .15s cubic-bezier(.23,1,.32,1)}
 .switch input:checked+span{background:var(--good)}
 .switch input:checked+span:before{transform:translateX(20px)}
 .switch input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
@@ -142,6 +144,7 @@ textarea{resize:vertical;min-height:200px;line-height:1.45;margin:8px 0}
 details summary{cursor:pointer;color:var(--text)}
 details p{margin:8px 0 0}
 
+@media (pointer:coarse){.langs button,.menu li button,.x{min-width:44px;min-height:44px}} /* a finger, not a mouse */
 @media (max-width:1100px){.toggles{grid-template-columns:1fr}}
 @media (max-width:900px){
   .app{grid-template-columns:minmax(0,1fr);padding:16px}
@@ -193,8 +196,8 @@ details p{margin:8px 0 0}
     </div>
 
     <nav id="tabs" class="tabs gated" role="tablist">
-      <button data-tab="settings" class="on" role="tab"><span lang="en">Settings</span><span lang="et">Seaded</span><span lang="ru">Настройки</span></button>
-      <button data-tab="flash" role="tab"><span lang="en">Update</span><span lang="et">Uuendus</span><span lang="ru">Обновление</span></button>
+      <button data-tab="settings" class="on" role="tab" aria-selected="true"><span lang="en">Settings</span><span lang="et">Seaded</span><span lang="ru">Настройки</span></button>
+      <button data-tab="flash" role="tab" aria-selected="false"><span lang="en">Update</span><span lang="et">Uuendus</span><span lang="ru">Обновление</span></button>
     </nav>
 
     <section data-tab="settings" class="gated">
@@ -249,7 +252,7 @@ details p{margin:8px 0 0}
             <input type="text" id="city" data-ph="Start typing a name|Hakka nime kirjutama|Начни писать название" autocomplete="off" enterkeyhint="search"></div>
           <div class="cities" id="cities"></div>
           <p class="muted" id="wx"><span lang="en">Pick a town: the forecast goes to the “Weather” app on the keychain.</span><span lang="et">Vali linn: ennustus läheb võtmehoidja äppi „Ilm“.</span><span lang="ru">Выбери город: прогноз уйдёт в приложение «Погода» на брелоке.</span></p>
-          <div class="row"><button id="wxRefresh" hidden><span lang="en">Refresh forecast</span><span lang="et">Värskenda ennustust</span><span lang="ru">Обновить прогноз</span></button><span class="saved" id="wxSent"><span lang="en">Sent to the keychain</span><span lang="et">Saadetud võtmehoidjale</span><span lang="ru">Отправлено на брелок</span></span></div>
+          <div class="row"><button id="wxRefresh" hidden><span lang="en">Refresh forecast</span><span lang="et">Värskenda ennustust</span><span lang="ru">Обновить прогноз</span></button><span class="saved" role="status" id="wxSent"><span lang="en">Sent to the keychain</span><span lang="et">Saadetud võtmehoidjale</span><span lang="ru">Отправлено на брелок</span></span></div>
           <p class="muted" style="font-size:12px"><span lang="en">The <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> forecast reaches the keychain while this page is connected to it. The service gets only the coordinates of the towns picked. On the keychain a swipe sideways changes the town.</span><span lang="et"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> ennustus jõuab võtmehoidjasse, kui see leht on temaga ühendatud. Teenusele lähevad ainult valitud linnade koordinaadid. Võtmehoidjal saab linnu vahetada küljele tõmmates.</span><span lang="ru">Прогноз <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> приходит на брелок, когда эта страница к нему подключена. Сервису уходят только координаты выбранных городов. На брелоке города листаются свайпом в сторону.</span></p>
         </div>
 
@@ -267,7 +270,7 @@ details p{margin:8px 0 0}
         <div class="card">
           <h3><span lang="en">Find the keychain</span><span lang="et">Leia võtmehoidja</span><span lang="ru">Найти брелок</span></h3>
           <p class="muted"><span lang="en">Bib squeaks at full volume and blinks until touched (for a minute at most).</span><span lang="et">Bib piiksub täie häälega ja vilgub, kuni teda puudutatakse (kõige kauem minuti).</span><span lang="ru">Биб запищит на полной громкости и замигает, пока его не тронут (не дольше минуты).</span></p>
-          <div class="row"><button id="find"><span lang="en">Call Bib</span><span lang="et">Kutsu Bibi</span><span lang="ru">Позвать Биба</span></button><span class="saved" id="found"><span lang="en">Found it!</span><span lang="et">Leitud!</span><span lang="ru">Нашёлся!</span></span></div>
+          <div class="row"><button id="find"><span lang="en">Call Bib</span><span lang="et">Kutsu Bibi</span><span lang="ru">Позвать Биба</span></button><span class="saved" role="status" id="found"><span lang="en">Found it!</span><span lang="et">Leitud!</span><span lang="ru">Нашёлся!</span></span></div>
         </div>
 
         <div class="card" id="friendCard" hidden>
@@ -282,7 +285,7 @@ details p{margin:8px 0 0}
           <h3><span lang="en">Bluetooth name</span><span lang="et">Bluetoothi nimi</span><span lang="ru">Имя в Bluetooth</span></h3>
           <div><label for="btname"><span lang="en">How phones and computers will see the keychain</span><span lang="et">Nii näevad võtmehoidjat telefonid ja arvutid</span><span lang="ru">Так брелок увидят телефоны и компьютеры</span></label>
             <input type="text" id="btname" maxlength="18" placeholder="Bib" autocomplete="off"></div>
-          <div class="row"><button class="main" id="saveBt"><span lang="en">Save name</span><span lang="et">Salvesta nimi</span><span lang="ru">Сохранить имя</span></button><span class="saved" id="savedBt"><span lang="en">Saved</span><span lang="et">Salvestatud</span><span lang="ru">Сохранено</span></span></div>
+          <div class="row"><button class="main" id="saveBt"><span lang="en">Save name</span><span lang="et">Salvesta nimi</span><span lang="ru">Сохранить имя</span></button><span class="saved" role="status" id="savedBt"><span lang="en">Saved</span><span lang="et">Salvestatud</span><span lang="ru">Сохранено</span></span></div>
           <p class="muted" id="btNote"><span lang="en">Latin letters, digits, space and . _ -, up to 18 characters. A phone or computer already connected may show the old name until the keychain is forgotten in its Bluetooth settings and connected again.</span><span lang="et">Ladina tähed, numbrid, tühik ja . _ -, kuni 18 märki. Juba ühendatud telefon või arvuti võib näidata vana nime, kuni võtmehoidja Bluetoothi seadetes unustatakse ja uuesti ühendatakse.</span><span lang="ru">Латинские буквы, цифры, пробел и . _ -, до 18 знаков. Уже подключённый телефон или компьютер может показывать старое имя, пока брелок не забудут в настройках Bluetooth и не подключат заново.</span></p>
         </div>
 
@@ -662,7 +665,8 @@ function qrDraw() {
     else if (data.startsWith('MECARD:')) small.innerHTML = T('Contact', 'Kontakt', 'Контакт');
     else small.textContent = data;
     const b = li.appendChild(document.createElement('button'));
-    b.innerHTML = T('Remove', 'Eemalda', 'Убрать'), b.onclick = () => qrSend(qrCodes.filter((_, k) => k !== i));
+    b.innerHTML = T('Remove', 'Eemalda', 'Убрать');
+    sure(b, ['Really remove?', 'Kas tõesti eemaldada?', 'Точно убрать?'], () => qrSend(qrCodes.filter((_, k) => k !== i)));
   });
   $('qrAdd').hidden = qrCodes.length >= 8;
   $('qrCard').hidden = false;
@@ -813,10 +817,10 @@ function batShow(rows) {
 
 /* ---------- tabs ---------- */
 function showTab(t) {
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('#tabs button').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
   document.querySelectorAll('section[data-tab]').forEach(s => s.hidden = s.dataset.tab !== t);
 }
-$('tabs').onclick = e => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); };
+$('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); }; /* the words are spans inside the button */
 $('fresh').onclick = e => { e.preventDefault(); document.body.classList.add('fresh'); showTab('flash'); }; /* a keychain with no Bib on it yet */
 
 /* ---------- weather (Open-Meteo: free, no account; the same line the Android app sends, ui/weather.h) ---------- */

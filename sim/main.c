@@ -18,15 +18,15 @@
                  Gg / Gc<i>     «Играть»: three toys (ball, laser, bubbles); a finger taps toy i; Gt taps the toy in play
                                 (the dot, the highest bubble), Gf flicks the ball at his face; status play=<mode>:<catches>:<ok|no>:
                                 <his own bumps and pops>
-                 h / g          hiccups now / a daydream now (as if left alone for daydream_s); status dream=0|1 hic=0|1
+                 h / g          hiccups now / a daydream now (they come at random); status dream=0|1 hic=0|1
                                 wish=<none|food|toy> (the daydream's cloud)
                  ^<need>,<v>    set a need: 0 food, 1 energy, 2 fun, 3 love, 4 walk (0..1)
                  o<app>         open an app (clock, care, timer, torch, ball, notify, music, camera)
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
                  R[name]        a rare card now (stoned or pinkeye; random without a name)
-                 L<0..3> N C<0..4> M<0|1>  the fake phone: link off/pairing/iPhone/Android app, a notification, a call (0 missed,
-                                1 rings, 2 answered on the phone, 3 a long name, 4 a long talk answered on Bib), music
+                 L<0..3> N C<0..3> M<0|1>  the fake phone: link off/pairing/iPhone/Android app, a notification, a call (0 missed,
+                                1 rings, 2 answered on the phone, 3 a long name), music
                  X<0|1|2>       a fake computer for the remote: gone, asks to pair, paired and back
                  Z[<step>,<pct>] "Обновление" on top (the panel is about to flash); 1 receiving, 2 installing
                  E<0|1>         energy saving off/on
@@ -281,7 +281,7 @@ static void run_event(const char *ev)
             finger(tx, ty, ev[1] == '0' ? 80 : S / 2, ev[1] == '0' ? 380 : S / 2, 0.6f, 0.8f);
     }
     else if (ev[0] == 'h') bib_hiccups();  /* hiccups now */
-    else if (ev[0] == 'g') bib_daydream(); /* as if nothing had happened for a while */
+    else if (ev[0] == 'g') bib_daydream();
     else if (ev[0] == '^') { /* ^<need>,<v>: set a need (0 food, 1 energy, 2 fun, 3 love, 4 walk), 5: the steps today */
         pet_t *p = bib_pet();
         float *v[5] = {&p->food, &p->energy, &p->fun, &p->love, &p->walk};

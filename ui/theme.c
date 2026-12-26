@@ -253,6 +253,22 @@ void th_cover(lv_obj_t *scr, void (*paint)(void), lv_dir_t way)
     lv_anim_set_completed_cb(lv_anim_get(cover, cover_x), lv_obj_delete_anim_completed_cb);
 }
 
+void th_press(lv_obj_t *o)
+{
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_recolor(o, lv_color_white(), LV_STATE_PRESSED);
+    lv_obj_set_style_recolor_opa(o, LV_OPA_20, LV_STATE_PRESSED);
+}
+
+void th_chip(lv_obj_t *chip, bool on)
+{
+    lv_obj_set_style_bg_color(chip, lv_color_hex(th->accent), 0);
+    lv_obj_set_style_bg_opa(chip, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(chip, 2, 0);
+    lv_obj_set_style_border_color(chip, lv_color_hex(on ? th->accent : th->faint), 0);
+    th_set_color(lv_obj_get_child(chip, 0), on ? th->bg : th->dim);
+}
+
 void th_set_text(lv_obj_t *label, const char *text)
 {
     if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);

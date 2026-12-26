@@ -62,7 +62,8 @@ in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (
 `bright %`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL 5 times a second, the speaker's I2S closed, the panel's controller asleep:
-`PWR_PANEL`, 0x10, so it lights ~0.12 s after waking; the panel task sleeps until `panel_kick()`); Bluetooth uses modem sleep on the main XTAL.
+`PWR_PANEL`, 0x10, so it lights ~0.12 s after waking; the panel task sleeps until `panel_kick()`; dark in the pocket lock or face down the touch chip sleeps too, `PWR_TOUCH`, till its reset).
+Of the AXP2101's outputs the board uses DCDC1 (3.3 V, everything) and ALDO1 (the codecs' analog side); `pmu_init` switches the rest off; Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
 Lit, on a plain page (`shell_calm()`: menu, clock, timer, music, settings, notifications, weather, lists, torch) after
 1.5 s without a touch, button or redraw, main.c goes calm (`PWR_CALM`, bibsim `calm=`): PM locks released, the
@@ -93,8 +94,9 @@ urge's other face) → tired night → a situation (just woke, walking, charging
 in the evening, weighted, never the same twice running). `pet_settle()` remembers what it showed (palette hysteresis,
 how long an urge has held). Every threshold is a knob in `pet_tune`, named in `pet_knobs[]` (debug `set`, bibsim
 `K<name>=<v>`). Reactions (`react()`) override it for seconds. Too tired or not in the mood (`play_mood`, a sour aftertaste) «Играть» brings
-the toys out and he looks them over, then away (play.c `SNUB`, bibsim `play=snub:…`). A daydream while hungry or bored
-sometimes (`wish_chance`) ends in a cloud with food or a ball (`bib_wish()`, bibsim `wish=`, event `^<need>,<v>` sets a need). Touch, IMU (`imu.c`: tilt, shake, face-down, upside
+the toys out and he looks them over, then away (play.c `SNUB`, bibsim `play=snub:…`). A daydream
+(three bubbles, 7 s) comes at random, `dream_per_h`, only left alone in a calm mood, on his plain face; hungry or bored
+sometimes (`wish_chance`) it is of a cloud with food or a ball (`bib_wish()`, bibsim `wish=`, event `^<need>,<v>` sets a need). Touch, IMU (`imu.c`: tilt, shake, face-down, upside
 down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `bib.c`), battery, the phone (`bib_phone`, `bib_note`),
 games (`bib_game`), `bib_seen()` and `bib_wake_up()` (power-on intro) feed it. `bib_feature()` switches inputs off.
 Left alone for `bib_power()` seconds (default 30; touch, buttons, lifting him, notifications count; for pockets, a turn wakes him only after 3 s of stillness and jolting holds the screen 60 s at most) the screen dims, then sleeps; apps with `.awake` (torch, noise, camera, find) or a `.held()` saying so now (a running stopwatch, «Спросить» until the answer is all typed, the friend being introduced) hold it on. Any other page sleeps too and wakes as it was: while dark a see-through cover (`nap()` in shell.c) takes the waking touch, so it does nothing else; dark 5 minutes, the page gives way to his face. Face down for 1 s the screen sleeps (`bib_display_on()`: main.c turns the panel off, bib.c stops drawing, bibsim
@@ -281,11 +283,13 @@ The timer rings as an alarm does (`alarm_timer`, status `alarm=ring:timer:<s>`):
 still under it (`shell_covered()`).
 
 **Calls on Android** (`BibCalls.kt`, app Settings → Phone calls, prefs `calls`, off at first): an `InCallService` that Android 12+
-binds for a wearable's companion app, so switching it on asks for a companion association with the watch profile. Apps cannot
-touch a call's sound: answered on Bib it goes to the phone's loudspeaker (headphones keep it), «to phone» puts it on the
-earpiece. Lines `call ring <uid> name|number`, `call talk <uid> <s> name`, `call over <missed 0|1>`; back `@A call_answer|
-call_decline|call_end|call_phone|call_mute <uid>`. Ringing, Bib shows round buttons without words, big ones, green (answer) at the left, its handset shaking, a smaller cross below (silence: Bib's HID volume-down, which
-Android takes as «silence the ringer» if it listens to Bib's keys, else the app puts the phone on vibrate till the ringing ends), red (decline) at the right; icons from `tools/callicons.py`. Only phone calls, and only those answered on Bib keep his screen (`screen=talk`; bibsim `L3 C1`).
+binds for a wearable's companion app, so switching it on asks for a companion association with the watch profile. As on a
+watch, Bib shows who is calling, silences it or refuses it; it is answered on the phone (Bib's Bluetooth LE carries no call's
+sound, and apps cannot touch it), then his screen goes. Lines `call ring <uid> name|number`, `call over <missed 0|1>`; back
+`@A call_decline|call_mute <uid>`. Two big round buttons without words: a struck-out bell at the left (top button), shaking while it rings, still and
+dim once silenced (Bib's HID volume-down, which Android takes as «silence the ringer» if it listens to Bib's keys, else the app
+puts the phone on vibrate till the ringing ends), red (decline, bottom button) at the right; icons from
+`tools/callicons.py`. An iPhone's call that goes away is no missed call: iOS sends its own notification of those (category 2). bibsim `L3 C1`.
 
 **Calendar** («Календарь», app id `cal`: `ui/cal.c`, `BibCalendar.kt`): the phone's events for last month, this one and the next
 (`CalendarContract.Instances`, READ_CALENDAR; declined ones left out; calendars switched off in the app, prefs `calOff`),
@@ -331,6 +335,8 @@ dark and light): never a fixed white or black for text; icons are drawn by `Ico`
 - Internal RAM is the scarce one (~47 KB free on Bib, 2026-12); allocations ≥ 2 KB go to PSRAM automatically,
   so many small ones (an LVGL object, a draw buffer's header) add up there: group them into one block
   (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048`). Never use `__thread` for buffers (it broke boot).
+- Touch, PMU, accelerometer and codecs share one I2C bus: every transfer needs a timeout (the touch panel IO's default is for
+  ever; under `ui_lock` one lost answer froze the whole chip).
 - No FPU divide/sqrt on the ESP32-S3: avoid them in per-pixel loops (see face.c, the dice rasterizer in apps.c).
 - App icons (`doodle_icon`, SDF) take ~175 ms each on the board: `shell_icon()` draws only the one asked for.
 - Big LVGL circles/transforms/opacity layers are slow; prefer pre-rendered images (cup, grid background).

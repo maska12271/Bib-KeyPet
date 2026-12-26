@@ -435,7 +435,7 @@ static void timer_open(lv_obj_t *scr)
     static const int usual[4] = {1, 3, 5, 10};
     for (int i = 0; i < 4; i++) {
         lv_obj_t *c = th_box(tm_.quick, i * 64, 30, 54, 54, LV_RADIUS_CIRCLE, th->panel);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+        th_press(c), lv_obj_add_flag(c, LV_OBJ_FLAG_GESTURE_BUBBLE);
         lv_obj_set_ext_click_area(c, 5);
         lv_obj_add_event_cb(c, timer_quick, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)usual[i]);
         char s[8];
@@ -1394,7 +1394,7 @@ static void qs_open(lv_obj_t *scr)
     qs.timer = lv_timer_create(qs_clock, 1000, NULL);
     qs_clock(NULL);
     lv_obj_t *i = th_box(scr, SCR / 2 + 68, 32, 36, 36, LV_RADIUS_CIRCLE, well); /* about this Bib */
-    lv_obj_add_flag(i, LV_OBJ_FLAG_CLICKABLE);
+    th_press(i);
     lv_obj_set_ext_click_area(i, 8);
     lv_obj_add_event_cb(i, qs_about, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = th_text(i, th->small, th->dim, "");
@@ -1424,7 +1424,7 @@ static void qs_open(lv_obj_t *scr)
         int size = low ? QS_TILE : QS_TOP, y = QS_TILE_Y + (low ? QS_ROW : (QS_TILE - QS_TOP) / 2);
         int cx = SCR / 2 + (low ? (2 * (t - QS_NIGHT) - 3) * QS_PITCH / 2 : (t - 2) * QS_TOP_PITCH);
         lv_obj_t *b = qs.tile[t] = th_box(scr, cx - size / 2, y, size, size, LV_RADIUS_CIRCLE, well);
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        th_press(b);
         lv_obj_add_event_cb(b, qs_tap, t == QS_BT ? LV_EVENT_SHORT_CLICKED : LV_EVENT_CLICKED, (void *)(intptr_t)t);
         if (t == QS_BT) lv_obj_add_event_cb(b, qs_bt_held, LV_EVENT_LONG_PRESSED, NULL);
         qs.ink[t] = t == QS_SLEEP ? th_text(b, th->mid, th->text, "") : qs_glyph(b, tile_glyphs[t], 38, th->text);
@@ -1687,9 +1687,7 @@ static void xo_draw(void)
     for (int i = 0; i < 3; i++) {
         if (!xo.chips[i]) continue;
         bool on = i == xo.mode;
-        lv_obj_set_style_bg_opa(xo.chips[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(xo.chips[i], on ? 0 : 2, 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(xo.chips[i], 0), lv_color_hex(on ? th->bg : th->dim), 0);
+        th_chip(xo.chips[i], on);
     }
 }
 
@@ -1936,9 +1934,8 @@ static void xo_open(lv_obj_t *scr)
         lv_obj_set_style_pad_hor(c, 12, 0);
         lv_obj_set_style_pad_ver(c, 6, 0);
         lv_obj_set_style_radius(c, th->radius, 0);
-        lv_obj_set_style_bg_color(c, lv_color_hex(th->accent), 0);
-        lv_obj_set_style_border_color(c, lv_color_hex(th->faint), 0);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        th_press(c);
+        lv_obj_set_ext_click_area(c, 7);
         lv_obj_add_event_cb(c, xo_mode, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *name = th_text(c, th->tiny_bold, th->dim, names[i]);
         lv_obj_set_style_max_width(name, known ? 80 : 130, 0); /* two of them have the room for more */
@@ -3009,12 +3006,12 @@ static void dc_open(lv_obj_t *scr)
     }
     /* what is in the cup, at the top: a tap opens the picker */
     dc.chip = th_box(scr, SCR / 2 - 110, 26, 220, 40, 20, th->panel);
-    lv_obj_add_flag(dc.chip, LV_OBJ_FLAG_CLICKABLE);
+    th_press(dc.chip);
     lv_obj_add_event_cb(dc.chip, dc_pick_open, LV_EVENT_CLICKED, NULL);
     lv_obj_center(th_text(dc.chip, th->small, th->text, ""));
     /* the tally, under the cup: a tap starts it over */
     dc.tally = th_box(scr, SCR / 2 - 145, 346, 290, 64, 22, th->panel);
-    lv_obj_add_flag(dc.tally, LV_OBJ_FLAG_CLICKABLE);
+    th_press(dc.tally);
     lv_obj_add_event_cb(dc.tally, dc_tally_reset, LV_EVENT_CLICKED, NULL);
     dc.tally_text = th_text(dc.tally, th->body, th->text, "");
     lv_obj_align(dc.tally_text, LV_ALIGN_TOP_MID, 0, 4);

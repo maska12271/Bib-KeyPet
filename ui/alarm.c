@@ -632,7 +632,7 @@ static void list_paint(void)
     for (int i = 0; i < al_n; i++, y += ROW_H) {
         const alarm_t *a = &al[i];
         lv_obj_t *b = th_box(list, (SCR - ROW_W) / 2, y, ROW_W, ROW_H - 8, 14, th->panel);
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+        th_press(b), lv_obj_add_flag(b, LV_OBJ_FLAG_GESTURE_BUBBLE);
         lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, row_tap, LV_EVENT_SHORT_CLICKED, NULL);
@@ -757,7 +757,8 @@ static void edit_paint(void)
     for (int i = 0; i < 7; i++) {
         lv_obj_t *c = pg.day[i] = th_box(pg.scr, 75 + i * 46, 232, 40, 40, LV_RADIUS_CIRCLE, th->bg);
         lv_obj_set_style_border_width(c, 2, 0);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        th_press(c);
+        lv_obj_set_ext_click_area(c, 3); /* they stand 46 apart */
         lv_obj_add_event_cb(c, day_tap, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_center(th_text(c, th->small, th->text, tr((tx_t)(TX_DAY1 + i))));
         day_paint(i);

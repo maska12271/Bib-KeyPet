@@ -171,7 +171,8 @@ static struct {
     int draws, last_gap;            /* face frames started this second; the gap the last one waited for */
     float draws_t, ffps;            /* that second's start; face frames a second, for the simulator */
     float hic_left, hic_next, hic_roll; /* hiccups: how long they go on, the next one, the next roll of the dice */
-    float untouched, dream_k;           /* nothing has happened this long; the daydream fading in (0..1) */
+    float untouched, dream_k;           /* nothing has happened this long; the daydream fading in and out (0..1) */
+    float dream_left, dream_roll;       /* s of this one still to go; the next roll of the dice */
     bool dream;
     lv_obj_t *drool, *dream_bub[3];
     int wish;                           /* WISH_*: what this daydream dreams of */
@@ -278,7 +279,7 @@ static void say(int sound)
 static void react(int mood, float secs, const char *name)
 {
     bool fresh = mood != s.react_mood || name != s.react_name;
-    s.untouched = 0, s.dream = false; /* something happened: no daydreaming */
+    s.untouched = 0, s.dream = false, s.dream_left = s.dream_k = 0; /* something happened: no daydreaming */
     stir(secs + STIR_S);
     s.react_mood = mood;
     s.react_left = secs;
@@ -361,7 +362,7 @@ void bib_action(int act)
 #define MOUTH_Y (SCR / 2 + 56)
 #define TREAT 84
 enum { FEED_OFF, FEED_PICK, FEED_ON };
-typedef struct { lv_obj_t *o; lv_draw_buf_t *b; int kind; bool falling; float gulp, x, y, hx, hy, vx, vy; } food_t; /* gulp: seconds left of being swallowed */
+typedef struct { lv_obj_t *o; int kind; bool falling; float gulp, x, y, hx, hy, vx, vy; } food_t; /* gulp: seconds left of being swallowed */
 static struct {
     int mode, cur, last, bites, chews, crumbs; /* crumbs: to fly out now (effects) */
     bool held, finger; /* held: the food follows the finger; finger: this press took food (its release is no poke) */
@@ -369,6 +370,15 @@ static struct {
     float held_t, patience; /* how long the food has been held out to him, and how long he can bear it */
     food_t f[FEED_OPTS];
 } feed = {.cur = -1};
+/* the ten foods' pictures. One takes the board ~0.1 s or more, and three at once stopped the scene for as long: so they are
+   drawn once, a row a tick while his face is on, and kept */
+static lv_draw_buf_t *food_b[FOOD_COUNT];
+static int food_rows; /* rows done, one food after another */
+static void food_paint(int rows)
+{
+    for (; rows > 0 && food_rows < FOOD_COUNT * TREAT; rows--, food_rows++)
+        doodle_food_rows(food_rows / TREAT, (uint32_t *)food_b[food_rows / TREAT]->data, TREAT, food_rows % TREAT, food_rows % TREAT + 1);
+}
 static lv_obj_t *tongue, *tongue_tip;
 static lv_point_precise_t tongue_pts[TONGUE_PTS];
 static float tongue_far; /* how far out it has been this time */
@@ -419,15 +429,16 @@ static void feed_end(bool drop) /* drop: whatever food is out falls off the glas
 
 static void feed_pick(int not) /* three different foods rise along the bottom of the glass, none of them `not` */
 {
+    food_paint((FEED_OPTS + 1) * TREAT - food_rows); /* only right after a start: enough to choose from */
+    int ready = food_rows / TREAT;
     for (int i = 0; i < FEED_OPTS; i++) {
         food_t *f = &feed.f[i];
         bool again;
         do {
-            f->kind = (int)lv_rand(0, FOOD_COUNT - 1), again = f->kind == not;
+            f->kind = (int)lv_rand(0, ready - 1), again = f->kind == not;
             for (int j = 0; j < i; j++) again |= feed.f[j].kind == f->kind;
         } while (again);
-        doodle_food(f->kind, (uint32_t *)f->b->data, TREAT, TREAT);
-        lv_obj_invalidate(f->o);
+        lv_image_set_src(f->o, food_b[f->kind]);
         float a = 1.5708f + (i - 1) * 0.62f;
         f->hx = f->x = SCR / 2 + cosf(a) * 158, f->hy = SCR / 2 + sinf(a) * 158, f->y = f->hy + 90; /* they rise into view */
         f->falling = false, f->gulp = 0;
@@ -605,7 +616,7 @@ void bib_game(int result)
 void bib_phone(int what)
 {
     static const struct { int mood; const char *name; } r[] = {
-        {BIB_YES, "answered"}, {BIB_NO, "declined"}, {BIB_PUZZLED, "missed call"}, {BIB_YES, "paired"}};
+        {BIB_NO, "declined"}, {BIB_PUZZLED, "missed call"}, {BIB_YES, "paired"}};
     if (!s.pet.asleep) react(r[what].mood, 2.5f, r[what].name);
 }
 
@@ -729,12 +740,15 @@ static void hiccups(float dt)
 
 bool bib_hiccupping(void) { return s.hic_left > 0; }
 
-/* ---------- daydreaming: nothing has happened for a while (daydream_s), his eyes drift slowly off, lids heavy, little
-   thought bubbles rise; a touch snaps him out of it ---------- */
-void bib_daydream(void) { s.untouched = pet_tune.daydream_s + 1, s.react_mood = -1; }
+/* ---------- daydreaming: now and then (dream_per_h), left alone in a calm mood, his eyes drift slowly off for DREAM_S and
+   little thought bubbles rise; a touch snaps him out of it. Never over a bad mood ---------- */
+#define DREAM_S 7
+#define DREAM_QUIET_S 5 /* not right after something happened */
+static int wish_pick(void);
+void bib_daydream(void) { s.dream_left = DREAM_S, s.react_mood = -1, s.wish = wish_pick(); }
 bool bib_dreaming(void) { return s.dream; }
 
-/* A wish: hungry or bored, now and then (wish_chance) a daydream's bubbles rise between his eyes to a cloud with food
+/* A wish: hungry or bored, some of the daydreams (wish_chance) are of that: the bubbles rise between his eyes to a cloud with food
    or a toy in it, and he gazes up at it. The cloud is drawn once, the thing in it each time. */
 #define WISH_W 128
 #define WISH_H 76
@@ -789,10 +803,19 @@ static void daydream(float dt)
     s.untouched += dt;
     bool can = !s.pet.asleep && !s.dark && s.react_mood < 0 && feed.mode == FEED_OFF && !play_busy() && s.hic_left <= 0 &&
                s.intro < 0 && !s.touching;
-    bool was = s.dream;
-    s.dream = can && s.untouched > pet_tune.daydream_s;
-    if (s.dream && !was) s.wish = wish_pick();
-    s.dream_k = s.dream ? fminf(1, s.dream_k + dt / 1.5f) : 0;
+    if ((s.dream_roll -= dt) <= 0) { /* a roll a second */
+        s.dream_roll = 1;
+        bool calm = s.mood == BIB_NEUTRAL || s.mood == BIB_HAPPY || s.mood == BIB_CONTENT || s.mood == BIB_COMFY || s.mood == BIB_CURIOUS;
+        bool wants = s.mood == BIB_HUNGRY || s.mood == BIB_BORED;
+        if (can && s.dream_left <= 0 && s.dream_k <= 0 && s.auto_mood && (calm || wants) && s.untouched > DREAM_QUIET_S && s.glance_left <= 0 && !pw.dim &&
+            lv_rand(0, 999999) < pet_tune.dream_per_h / 3600 * 1000000) {
+            s.wish = wish_pick();
+            if (calm || s.wish != WISH_NONE) s.dream_left = DREAM_S; /* hungry or bored, only of what he misses */
+        }
+    }
+    s.dream_left = can && s.glance_left <= 0 ? fmaxf(0, s.dream_left - dt) : 0;
+    s.dream = s.dream_left > 0;
+    s.dream_k = s.dream ? fminf(1, s.dream_k + dt / 1.5f) : can ? fmaxf(0, s.dream_k - dt / 0.5f) : 0;
     static const float bx[2][3] = {{186, 154, 118}, {240, 234, 0}}, by[2][3] = {{84, 66, 56}, {126, 102, 0}}, br[3] = {7, 11, 16}; /* over his
         left eye, toward where he gazes; a wish's rise between his eyes to the cloud */
     bool wish = s.wish != WISH_NONE;
@@ -1098,7 +1121,7 @@ static void effects(int fx, float dt)
         static int n;
         if (!(p = free_part(crumbs, N_CRUMBS))) { feed.crumbs = 0; break; }
         float a = ++n * 2.4f; /* any spot on the food will do for the colour */
-        const uint32_t *px = (const uint32_t *)feed.f[feed.cur < 0 ? 0 : feed.cur].b->data;
+        const uint32_t *px = (const uint32_t *)food_b[feed.last]->data;
         lv_obj_set_style_bg_color(p->o, lv_color_hex(px[(TREAT / 2 + (int)(sinf(a) * 14)) * TREAT + TREAT / 2 + (int)(cosf(a) * 14)] & 0xFFFFFF), 0);
         launch(p, SCR / 2 + s.lunge_x.x, MOUTH_Y + 14, (n & 1 ? 1 : -1) * (130 + 60 * sinf(a)), -170 + 70 * cosf(a), 0.6f);
     }
@@ -1260,10 +1283,9 @@ static void update(float dt)
     }
     daydream(dt);
     static mood_def_t dream;
-    if (s.dream_k > 0) { /* lids heavier, slower, blinks far apart */
-        dream = *m;
-        dream.s.lid = m->s.lid + (fmaxf(m->s.lid, 0.3f) - m->s.lid) * s.dream_k;
-        dream.slow = fmaxf(m->slow, 0.7f * s.dream_k), dream.blink = 0.35f;
+    if (s.dream) { /* his plain face with open eyes, slower, blinks far apart: a dream never looks like a bad mood */
+        dream = moods[BIB_NEUTRAL];
+        dream.slow = 0.6f, dream.blink = 0.35f;
         m = &dream;
     }
     bool awake = m->closed < 1 && s.intro < 0;
@@ -1301,7 +1323,7 @@ static void update(float dt)
         s.idle_roll = 0.08f * sinf(s.t * 0.23f);
     } else if (s.dream) { /* off somewhere: the eyes drift slowly, mostly up and away from the bubbles */
         s.tgx = -0.4f + 0.35f * sinf(s.t * 0.29f);
-        s.tgy = -0.55f + 0.25f * sinf(s.t * 0.21f + 1.3f);
+        s.tgy = -0.45f + 0.15f * sinf(s.t * 0.21f + 1.3f);
         s.idle_roll = 0.12f * sinf(s.t * 0.17f);
     } else if (mood == BIB_DIZZY) {
         s.tgx = cosf(s.t * 6) * 0.6f;
@@ -1602,6 +1624,7 @@ static void tick_cb(lv_timer_t *t)
         s.last_swap = lv_tick_get(); /* and the time away is no slow frame */
         return;
     }
+    if (s.t > 3) food_paint(1); /* after the first look round */
     if (face_start) { /* the firmware draws the next frame in the background while LVGL shows this one */
         if (face_busy) return;
         if (s.pending) { /* it is ready: swap the canvases and redraw where the eyes were and are */
@@ -1783,11 +1806,13 @@ void bib_create(lv_obj_t *parent)
     lv_obj_set_style_bg_color(tongue_tip, lv_color_hex(0xFF6F91), 0);
     lv_obj_set_style_bg_opa(tongue_tip, LV_OPA_COVER, 0);
     tongue_hide();
-    for (int i = 0; i < FEED_OPTS; i++) { /* drawn when «Кормить» picks the foods */
-        feed.f[i].b = lv_draw_buf_create(TREAT, TREAT, LV_COLOR_FORMAT_ARGB8888, 0);
-        LV_ASSERT_MALLOC(feed.f[i].b);
+    for (int i = 0; i < FOOD_COUNT; i++) {
+        food_b[i] = lv_draw_buf_create(TREAT, TREAT, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(food_b[i]);
+    }
+    for (int i = 0; i < FEED_OPTS; i++) {
         feed.f[i].o = lv_image_create(parent);
-        lv_image_set_src(feed.f[i].o, feed.f[i].b);
+        lv_image_set_src(feed.f[i].o, food_b[i]);
         lv_obj_add_flag(feed.f[i].o, LV_OBJ_FLAG_HIDDEN);
     }
     play_create(parent);

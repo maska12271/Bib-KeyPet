@@ -32,7 +32,7 @@ void bib_feed_start(void);                        /* «Кормить»: three f
 bool bib_feed_pos(int i, int *x, int *y);         /* where food i of the three hangs while picking, -1: the chosen one (false: none) */
 void bib_hiccups(void);                           /* hiccups start now (they also come on by themselves now and then) */
 bool bib_hiccupping(void);
-void bib_daydream(void);                          /* as if nothing had happened for a while: he drifts off */
+void bib_daydream(void);                          /* one now: he drifts off for a few seconds */
 bool bib_dreaming(void);
 enum { WISH_NONE, WISH_FOOD, WISH_TOY };
 int bib_wish(void); /* what the daydream now going on wishes for (a cloud over him), WISH_NONE: nothing */
@@ -88,7 +88,7 @@ bool bib_display_on(void);                        /* false: lying face down, the
 void bib_seen(void);                              /* someone touched him or pressed a button: after hours alone he greets or sulks */
 enum { BIB_GAME_WON, BIB_GAME_LOST, BIB_GAME_RECORD };
 void bib_game(int result);                        /* BIB_GAME_*, his side: he beat you, you beat him, a new best with him */
-enum { BIB_CALL_ANSWERED, BIB_CALL_DECLINED, BIB_CALL_MISSED, BIB_PAIRED };
+enum { BIB_CALL_DECLINED, BIB_CALL_MISSED, BIB_PAIRED };
 void bib_phone(int what);                         /* BIB_CALL_*: how a call went, the phone paired */
 void bib_note(void);                              /* a new notification: a pile of them at once dismays him */
 void bib_friend(int near);                        /* the other Bib's distance, PET_NEAR_* (pet.h): his mood tree reads it */

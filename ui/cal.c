@@ -319,7 +319,7 @@ static void day_paint(lv_obj_t *pg)
     for (int k = 0; k < n; k++) {
         const ev_t *e = &cal.now->ev[idx[k]];
         lv_obj_t *b = rows[k] = th_box(list, (SCR - ROW_W) / 2, y, ROW_W, 64, 14, th->panel);
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+        th_press(b), lv_obj_add_flag(b, LV_OBJ_FLAG_GESTURE_BUBBLE);
         lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_user_data(b, (void *)(intptr_t)k);
         lv_obj_add_event_cb(b, row_tap, LV_EVENT_SHORT_CLICKED, NULL);

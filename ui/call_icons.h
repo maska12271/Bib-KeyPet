@@ -2,11 +2,9 @@
 #pragma once
 #include "lvgl.h"
 
-extern const lv_image_dsc_t icon_answer;
-extern const lv_image_dsc_t icon_answer_l2;
-extern const lv_image_dsc_t icon_answer_l1;
-extern const lv_image_dsc_t icon_answer_r1;
-extern const lv_image_dsc_t icon_answer_r2;
-extern const lv_image_dsc_t icon_hang_up;
 extern const lv_image_dsc_t icon_silence;
-extern const lv_image_dsc_t icon_to_phone;
+extern const lv_image_dsc_t icon_silence_l2;
+extern const lv_image_dsc_t icon_silence_l1;
+extern const lv_image_dsc_t icon_silence_r1;
+extern const lv_image_dsc_t icon_silence_r2;
+extern const lv_image_dsc_t icon_hang_up;

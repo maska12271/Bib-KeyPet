@@ -34,6 +34,8 @@ void th_cover_host(void (*show)(const uint16_t *page, int x));
 void th_move(lv_obj_t *o, lv_anim_exec_xcb_t exec, int from, int to, uint32_t ms); /* one eased property */
 void th_pop_out(lv_obj_t *o, lv_anim_exec_xcb_t exec, int from, int to); /* th_move, then it is deleted; it answers no touch meanwhile */
 void th_exec_y(void *o, int32_t v); /* translate_y */
+void th_press(lv_obj_t *o); /* it can be tapped, and lights up a little while a finger is on it */
+void th_chip(lv_obj_t *chip, bool on); /* one of a row to pick from: filled when it is the one, else outlined; the same size */
 void th_set_text(lv_obj_t *label, const char *text); /* only when it changes: a set redraws the label even with the same text */
 void th_set_color(lv_obj_t *obj, uint32_t color);    /* the text colour, the same way */
 lv_obj_t *th_box(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint32_t color); /* a plain filled rectangle */

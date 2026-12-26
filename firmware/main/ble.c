@@ -1,7 +1,7 @@
 /* The iPhone link over BLE (NimBLE), with nothing to install on the phone.
    Bib advertises asking for Apple's notification and media services; the phone pairs once (numeric comparison: the
    same 6 digits on both screens) and bonds. Then, as a GATT client of the phone:
-     ANCS  notifications and incoming calls -> phone_note / phone_call; dismiss, answer, decline go back
+     ANCS  notifications and incoming calls -> phone_note / phone_call; dismiss, decline go back
      AMS   now playing (title, artist, duration, position, volume, shuffle, repeat) -> phone_track, phone_queue;
            play/pause, tracks, volume, the next shuffle and repeat modes go back
      CTS   the phone's clock and time zone -> the system clock (Bib's day and the clock app)
@@ -140,6 +140,7 @@ static void ui_note(void *a)
         phone_call(n->uid, n->title[0] ? n->title : tr(TX_CALL), tr(TX_INCOMING));
         return;
     }
+    if (n->category == 2 && !n->quiet) bib_phone(BIB_CALL_MISSED); /* the iPhone says so itself; an answered call just goes */
     int h = 0, m = 0;
     if (strlen(n->date) >= 13) sscanf(n->date + 9, "%2d%2d", &h, &m); /* yyyyMMdd'T'HHmmSS */
     phone_note(n->uid, app_name(n->app), n->title[0] ? n->title : app_name(n->app), n->text, h, m, n->quiet);
@@ -181,7 +182,7 @@ static void ancs_data(const uint8_t *d, int len) /* Data Source: replies may spa
 static void ui_gone(void *a)
 {
     uint32_t uid = *(uint32_t *)a;
-    if (uid == b.call_uid) phone_call(0, NULL, NULL), b.call_uid = 0;
+    if (uid == b.call_uid) phone_call_gone(), b.call_uid = 0;
     phone_note_gone(uid);
 }
 
@@ -197,7 +198,7 @@ static void ancs_source(const uint8_t *d, int len) /* Notification Source: event
     ancs_fetch();
 }
 
-static void ancs_action(uint32_t uid, uint8_t action) /* 0 positive (answer), 1 negative (clear, decline) */
+static void ancs_action(uint32_t uid, uint8_t action) /* 1 negative: clear, decline */
 {
     if (!b.cp) return;
     uint8_t cmd[6] = {2, 0, 0, 0, 0, action};
@@ -263,7 +264,7 @@ static void command(int cmd, uint32_t uid)
         }
         return;
     }
-    if (app_phone && cmd <= PHONE_VOL_DOWN) { /* dismiss, a call answered or declined, music: back to the app */
+    if (app_phone && cmd <= PHONE_VOL_DOWN) { /* dismiss, a call declined, music: back to the app */
         char t[48];
         snprintf(t, sizeof t, "@A %s %u\n", phone_command_name(cmd), (unsigned)uid);
         debug_put(t);
@@ -272,7 +273,6 @@ static void command(int cmd, uint32_t uid)
     static const uint8_t remote[] = {[PHONE_PLAY_PAUSE] = 2, [PHONE_NEXT] = 3, [PHONE_PREV] = 4, [PHONE_VOL_UP] = 5, [PHONE_VOL_DOWN] = 6};
     switch (cmd) {
     case PHONE_NOTE_DISMISS: ancs_action(uid, 1); break;
-    case PHONE_CALL_ANSWER: ancs_action(uid, 0); break;
     case PHONE_CALL_DECLINE: ancs_action(uid, 1); break;
     case PHONE_PLAY_PAUSE:
     case PHONE_NEXT:

@@ -43,9 +43,8 @@ static void who_build(lv_obj_t *scr, lv_obj_t **chips, int y, lv_event_cb_t cb)
         lv_obj_set_style_pad_hor(c, 12, 0);
         lv_obj_set_style_pad_ver(c, 6, 0);
         lv_obj_set_style_radius(c, th->radius, 0);
-        lv_obj_set_style_bg_color(c, lv_color_hex(th->accent), 0);
-        lv_obj_set_style_border_color(c, lv_color_hex(th->faint), 0);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        th_press(c);
+        lv_obj_set_ext_click_area(c, 7);
         lv_obj_add_event_cb(c, cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = th_text(c, th->tiny_bold, th->dim, names[i]);
         lv_obj_set_style_max_width(l, 110, 0);
@@ -59,10 +58,8 @@ static void who_paint(lv_obj_t **chips, int mode)
     for (int i = 0; i < 2; i++) {
         if (!chips[i]) continue;
         bool on = i == mode;
-        if (lv_obj_get_style_bg_opa(chips[i], 0) == (on ? LV_OPA_COVER : LV_OPA_TRANSP) && lv_obj_get_style_border_width(chips[i], 0) == (on ? 0 : 2)) continue;
-        lv_obj_set_style_bg_opa(chips[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(chips[i], on ? 0 : 2, 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(chips[i], 0), lv_color_hex(on ? th->bg : th->dim), 0);
+        if (lv_obj_get_style_bg_opa(chips[i], 0) == (on ? LV_OPA_COVER : LV_OPA_TRANSP) && lv_obj_get_style_border_width(chips[i], 0)) continue;
+        th_chip(chips[i], on);
     }
 }
 
@@ -386,7 +383,7 @@ void rps_open(lv_obj_t *scr)
     rps.score = th_text_at(scr, th->body, th->text, "", -1, 222);
     for (int k = 0; k < 3; k++) {
         lv_obj_t *b = rps.btn[k] = th_box(scr, SCR / 2 - 176 + k * 120, 268, RPS_BTN_W, RPS_BTN, th->radius ? 22 : 0, th->panel);
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        th_press(b);
         lv_obj_add_event_cb(b, rps_pick, LV_EVENT_CLICKED, (void *)(intptr_t)(k + 1));
         lv_obj_t *box = hand_box(b, (RPS_BTN_W - 54) / 2, 4, 54);
         hand(box, 2 + k, k + 1, 54, th->text);

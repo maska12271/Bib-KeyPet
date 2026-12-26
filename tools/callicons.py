@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The call screen's icons (ui/call_icons.c) from FontAwesome 5 Free (the copy LVGL ships, SIL OFL 1.1 / CC BY 4.0):
-the handset to answer, the same handset turned to hang up, a cross to silence, a phone to hand the call over.
+a struck-out bell to silence, the handset turned to hang up.
 Each is drawn once here as an A8 picture (8 x 8 samples a pixel), so the board does no work and the glyph can be turned.
 Usage: python tools/callicons.py   (needs fontTools and numpy)"""
 import math, os
@@ -11,14 +11,12 @@ from fontTools.pens.basePen import BasePen
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 FONT = os.path.join(ROOT, "third_party/lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff")
 ICONS = [  # name, code point, size in px, turn in degrees (clockwise), mirrored, tilt, how much of the size it fills
-    ("icon_answer", 0xF095, 72, 0, True, 0, 0.77),
-    ("icon_answer_l2", 0xF095, 72, 0, True, -14, 0.77),  # as it shakes while ringing
-    ("icon_answer_l1", 0xF095, 72, 0, True, -7, 0.77),
-    ("icon_answer_r1", 0xF095, 72, 0, True, 7, 0.77),
-    ("icon_answer_r2", 0xF095, 72, 0, True, 14, 0.77),
+    ("icon_silence", 0xF1F6, 80, 0, False, 0, 0.9),
+    ("icon_silence_l2", 0xF1F6, 80, 0, False, -12, 0.9),  # as it shakes while ringing
+    ("icon_silence_l1", 0xF1F6, 80, 0, False, -6, 0.9),
+    ("icon_silence_r1", 0xF1F6, 80, 0, False, 6, 0.9),
+    ("icon_silence_r2", 0xF1F6, 80, 0, False, 12, 0.9),
     ("icon_hang_up", 0xF095, 74, 135, True),
-    ("icon_silence", 0xF00D, 36, 0, False),
-    ("icon_to_phone", 0xF3CD, 58, 0, False),
 ]
 SS = 8
 

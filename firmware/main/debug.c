@@ -652,15 +652,11 @@ static bool app_line(char *line)
         ui_lock(), phone_note(uid, app, title, text, hh, mm, quiet != 0), ui_unlock();
         return true;
     }
-    /* a phone call: "call ring <uid> name|number", "call talk <uid> <s> name" (answered on Bib), "call over <missed 0|1>" */
-    int talk_s, call_at = 0;
+    /* a phone call: "call ring <uid> name|number", "call over <missed 0|1>" */
+    int call_at = 0;
     if (sscanf(line, "call ring %u %n", &uid, &call_at) == 1 && call_at) {
         char *s = line + call_at, *name = next_field(&s);
         ui_lock(), phone_call(uid, name, s), ui_unlock();
-        return true;
-    }
-    if (sscanf(line, "call talk %u %d %n", &uid, &talk_s, &call_at) == 2 && call_at) {
-        ui_lock(), phone_call_talk(uid, line + call_at, talk_s), ui_unlock();
         return true;
     }
     if (!strncmp(line, "call over ", 10)) {
@@ -756,7 +752,7 @@ static void command(char *line)
         return;
     }
     if (!strcmp(c, "timers")) { esp_timer_dump(stdout); return; } /* every esp_timer: period, times armed and fired (with ESP_TIMER_PROFILING) */
-    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2, PWR_BATCH 4, PWR_CALM 8, PWR_PANEL 16 (all by default), for measuring; answers "@P <bits>" */
+    if (!strcmp(c, "pwr")) { /* "pwr <bits>": PWR_WAKES 1, PWR_RADIO 2, PWR_BATCH 4, PWR_CALM 8, PWR_PANEL 16, PWR_TOUCH 32 (all by default), for measuring; answers "@P <bits>" */
         if (n > 1) power_bits_set(atoi(arg[1]));
         char t[24];
         snprintf(t, sizeof t, "@P %d\n", power_bits());

@@ -112,7 +112,7 @@ typedef struct {
     float waking_min, walk_now;         /* sleepy after waking up; steps lately that make a walk */
     float away_h, sulk_love;            /* back after hours alone: sulks if love is under sulk_love, glad otherwise */
     float after_win, after_lose, after_record, after_fright, after_flood, after_sulk, after_missed, after_fed_up, after_gag, after_overslept; /* s */
-    float daydream_s;                   /* nothing has happened this long (no touch, no reaction): his eyes drift off, dreaming */
+    float dream_per_h;                  /* daydreams: how often one comes on, a chance per hour on show, left alone and in a calm mood */
     float wish_chance;                  /* a daydream while hungry or bored: the chance its bubbles end in a cloud with food or a toy */
     float hic_per_h;                    /* hiccups: how often they come on, a chance per hour awake */
     float loud_db, loud_jump, shock_db; /* a bang: this loud, this much over the room; shocked over shock_db */

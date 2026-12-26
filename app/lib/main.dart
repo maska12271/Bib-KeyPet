@@ -195,7 +195,7 @@ class _HomePageState extends State<HomePage> {
       Text(tr('On the keychain now: ${up['bib'] ?? '—'}', 'Võtmehoidjal praegu: ${up['bib'] ?? '—'}', 'Сейчас на брелоке: ${up['bib'] ?? '—'}'), style: TextStyle(color: P.sub)),
       if (newest != null)
         Text(onBib != null && !offer ? tr('This is the latest version', 'See on uusim versioon', 'Это последняя версия') : tr('Latest version: $newest', 'Uusim versioon: $newest', 'Последняя версия: $newest'),
-            style: TextStyle(color: offer ? _accent : P.sub)),
+            style: TextStyle(color: offer ? P.accentText : P.sub)),
       if (offer) _Notes(_newerNotes(rel['firmwareNotes'], onBib)),
       if (loading) Padding(padding: EdgeInsets.only(top: 8), child: Text(tr('Downloading the firmware…', 'Laadin püsivara alla…', 'Скачиваю прошивку…'))),
       if (error.isNotEmpty) Text(error, style: TextStyle(color: P.accentText)),
@@ -218,7 +218,7 @@ class _HomePageState extends State<HomePage> {
       if (note.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(note, style: TextStyle(color: stage == 'done' ? _good : _accent)),
+          child: Text(note, style: TextStyle(color: stage == 'done' ? P.good : P.accentText)),
         ),
       Row(children: [
         TextButton(onPressed: busy ? null : () => _call('pickFirmware'), child: Text(tr('From a file', 'Failist', 'Из файла'))),
@@ -248,10 +248,10 @@ class _HomePageState extends State<HomePage> {
       ];
     }
     final (text, color) = switch (st['farState'] as String? ?? 'off') {
-      'peer' => (tr('friend is online', 'sõber on võrgus', 'друг в сети'), _good),
-      'on' => (tr('connected to the server, no friend yet', 'serveriga ühendatud, sõpra veel pole', 'на связи с сервером, друга пока нет'), P.sub),
-      'connecting' => (tr('connecting to the server…', 'ühendan serveriga…', 'подключаюсь к серверу…'), _accent),
-      _ => (state == 'on' ? tr('not connected', 'pole ühendatud', 'не подключено') : tr('starts when the keychain is connected', 'käivitub, kui võtmehoidja on ühendatud', 'заработает, когда брелок на связи'), P.sub),
+      'peer' => (tr('Friend is online', 'Sõber on võrgus', 'Друг в сети'), P.good),
+      'on' => (tr('Connected to the server, no friend yet', 'Serveriga ühendatud, sõpra veel pole', 'На связи с сервером, друга пока нет'), P.sub),
+      'connecting' => (tr('Connecting to the server…', 'Ühendan serveriga…', 'Подключаюсь к серверу…'), P.accentText),
+      _ => (state == 'on' ? tr('Not connected', 'Pole ühendatud', 'Не подключено') : tr('Starts when the keychain is connected', 'Käivitub, kui võtmehoidja on ühendatud', 'Заработает, когда брелок на связи'), P.sub),
     };
     return [
       Text(text, style: TextStyle(color: color, fontSize: 16)),
@@ -302,16 +302,21 @@ class _HomePageState extends State<HomePage> {
     final hours = Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const SizedBox(width: 50),
-          Text(tr('from', 'alates', 'с'), style: TextStyle(fontSize: 16, color: P.sub)),
-          const SizedBox(width: 10),
-          hour(from, (h) => set(sched, h, to)),
-          const SizedBox(width: 18),
-          Text(tr('to', 'kuni', 'до'), style: TextStyle(fontSize: 16, color: P.sub)),
-          const SizedBox(width: 10),
-          hour(to, (h) => set(sched, from, h)),
-        ]),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.only(left: 50),
+          child: Wrap(spacing: 18, children: [ // with large letters the second goes under the first
+            for (final (word, value, pick) in [
+              (tr('from', 'alates', 'с'), from, (int h) => set(sched, h, to)),
+              (tr('to', 'kuni', 'до'), to, (int h) => set(sched, from, h)),
+            ])
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(word, style: TextStyle(fontSize: 16, color: P.sub)),
+                const SizedBox(width: 10),
+                hour(value, pick),
+              ]),
+          ]),
+        ),
         if (from == to)
           Padding(
             padding: const EdgeInsets.only(left: 50, bottom: 4),
@@ -368,7 +373,7 @@ class _HomePageState extends State<HomePage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(42, 0, 2, 6),
-          child: Slider(
+          child: Semantics(label: tr('Brightness at night', 'Heledus öösel', 'Яркость ночью'), child: Slider(
             value: shown.toDouble(),
             min: 5,
             max: 100,
@@ -378,7 +383,7 @@ class _HomePageState extends State<HomePage> {
               await set(sched, from, to, v.round());
               if (mounted) setState(() => nightDrag = null);
             },
-          ),
+          )),
         ),
       ]),
     ];
@@ -721,10 +726,10 @@ class _HomePageState extends State<HomePage> {
       ),
       if (state == 'on')
         Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+          padding: const EdgeInsets.only(top: 2),
+          child: Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
             if (_pct >= 0)
-              _Chip(onTap: () => _push(_BatteryPage(host: this)), children: [_Battery(percent: _pct, charging: st['bibCharging'] == true)]),
+              _Chip(label: tr('Bib’s battery', 'Bibi aku', 'Батарея Биба'), onTap: () => _push(_BatteryPage(host: this)), children: [_Battery(percent: _pct, charging: st['bibCharging'] == true)]),
             if (friend.isNotEmpty && st['farState'] == 'peer')
               _Chip(onTap: _openFriend, children: [
                 Container(width: 7, height: 7, decoration: BoxDecoration(color: P.good, shape: BoxShape.circle)),
@@ -733,7 +738,7 @@ class _HomePageState extends State<HomePage> {
               ]),
           ]),
         ),
-      const SizedBox(height: 16),
+      SizedBox(height: state == 'on' ? 8 : 16),
       if (name == null)
         _Pill(label: tr('Find Bib', 'Leia Bib', 'Найти Биба'), icon: 'search', onTap: _pick)
       else
@@ -765,7 +770,10 @@ class _HomePageState extends State<HomePage> {
 
   Widget _cityChip(String name, bool on, VoidCallback tap) => Padding(
         padding: const EdgeInsets.only(right: 6),
-        child: Material(
+        child: _Roomy(
+          selected: on,
+          onTap: tap,
+          child: Material(
           color: on ? (P.dark ? const Color(0x24FFFFFF) : Colors.white) : Colors.transparent,
           elevation: on && !P.dark ? 1 : 0,
           shape: const StadiumBorder(),
@@ -778,6 +786,7 @@ class _HomePageState extends State<HomePage> {
               alignment: Alignment.center,
               child: Text(name, style: TextStyle(fontSize: 14, fontWeight: on ? FontWeight.w500 : FontWeight.w400, color: on ? P.wxText : P.wxSub)),
             ),
+          ),
           ),
         ),
       );
@@ -828,11 +837,15 @@ class _HomePageState extends State<HomePage> {
             ]),
           ),
         );
-    return GestureDetector(
-      onTap: _openWeather,
-      child: Container(
-        decoration: box,
-        padding: const EdgeInsets.all(18),
+    return Container(
+      decoration: box,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: _openWeather,
+        child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(
@@ -841,20 +854,24 @@ class _HomePageState extends State<HomePage> {
                 child: Row(children: [
                   for (final (i, t) in cities.indexed) _cityChip(t['name'] as String, i == wxShown, () => setState(() => wxShown = i)),
                   if (cities.length < 3)
-                    Material(
-                      color: Colors.transparent,
-                      shape: CircleBorder(side: BorderSide(color: P.wxSub.withAlpha(110))),
-                      child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: _pickCity,
-                          child: SizedBox.square(dimension: 32, child: Center(child: Ico('plus', size: 16, color: P.wxSub)))),
+                    _Roomy(
+                      label: tr('Add a town', 'Lisa linn', 'Добавить город'),
+                      onTap: _pickCity,
+                      child: Material(
+                        color: Colors.transparent,
+                        shape: CircleBorder(side: BorderSide(color: P.wxSub.withAlpha(110))),
+                        child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _pickCity,
+                            child: SizedBox.square(dimension: 32, child: Center(child: Ico('plus', size: 16, color: P.wxSub)))),
+                      ),
                     ),
                 ]),
               ),
             ),
             if (when.isNotEmpty) Text(when, style: TextStyle(fontSize: 12, color: P.wxSub)),
           ]),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
           if (!ready)
             Text(tr('Loading the forecast…', 'Laadin prognoosi…', 'Загружаю прогноз…'), style: TextStyle(fontSize: 15, color: P.wxSub))
           else ...[
@@ -879,6 +896,8 @@ class _HomePageState extends State<HomePage> {
             ]),
           ],
         ]),
+        ),
+        ),
       ),
     );
   }
@@ -895,7 +914,7 @@ class _HomePageState extends State<HomePage> {
         border: Border.all(color: P.line),
         gradient: P.dark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF18181C), Color(0xFF141416)]) : null,
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Material(type: MaterialType.transparency, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(tr('Notes', 'Märkmed', 'Заметки'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: P.text))),
           if (notes.isNotEmpty && notes.length < 30)
@@ -934,7 +953,7 @@ class _HomePageState extends State<HomePage> {
           TextButton(
               onPressed: () => _push(_NotesPage(call: _call, items: todo)),
               child: Text(tr('All notes (${notes.length})', 'Kõik märkmed (${notes.length})', 'Все заметки (${notes.length})'))),
-      ]),
+      ])),
     );
   }
 
@@ -956,7 +975,7 @@ class _HomePageState extends State<HomePage> {
         border: Border.all(color: P.line),
         gradient: P.dark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF18181C), Color(0xFF141416)]) : null,
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Material(type: MaterialType.transparency, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -998,11 +1017,14 @@ class _HomePageState extends State<HomePage> {
                         style: TextStyle(fontSize: 13, color: P.sub)),
                   ]),
                 ),
-                Switch(value: a['on'] == true, onChanged: (v) => _alarmsSave([for (final (k, b) in list.indexed) k == i ? {...b, 'on': v} : b])),
+                Semantics(
+                  label: _hm(a),
+                  child: Switch(value: a['on'] == true, onChanged: (v) => _alarmsSave([for (final (k, b) in list.indexed) k == i ? {...b, 'on': v} : b])),
+                ),
               ]),
             ),
           ),
-      ]),
+      ])),
     );
   }
 
@@ -1084,9 +1106,9 @@ class _HomePageState extends State<HomePage> {
         return [
           const _Big('phone', Color(0xFF3FBF7F)),
           Text(
-              tr('Bib shows who is calling, and you answer or decline on him. A call answered on Bib plays on the phone’s loudspeaker; “To phone” on Bib moves it to the phone, so you can hold it to your ear.',
-                  'Bib näitab, kes helistab, ja temal saab vastata või keelduda. Bibil vastatud kõne kostab telefoni valjuhääldist; „Telefoni“ Bibil viib selle telefoni, et saaksid selle kõrva juurde tõsta.',
-                  'Биб показывает, кто звонит, и на нём можно ответить или отклонить. Звонок, принятый на Бибе, идёт по громкой связи телефона; «На телефон» на Бибе переводит его в трубку — подноси телефон к уху.'),
+              tr('Bib shows who is calling. You can silence the ringing or decline on him; you answer on the phone.',
+                  'Bib näitab, kes helistab. Temal saad helina vaigistada või kõnest keelduda; vastad telefonis.',
+                  'Биб показывает, кто звонит. На нём можно выключить звук звонка или отклонить; ответить — на телефоне.'),
               style: TextStyle(fontSize: 16, height: 1.4, color: P.text)),
           const SizedBox(height: 16),
           _Section(title: tr('Calls', 'Kõned', 'Звонки'), children: [
@@ -1411,7 +1433,7 @@ class _SettingsPageState extends State<_SettingsPage> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(42, 0, 2, 6),
-            child: Slider(
+            child: Semantics(label: tr('Brightness', 'Heledus', 'Яркость'), child: Slider(
               value: bright.toDouble(),
               min: 10,
               max: 100,
@@ -1421,7 +1443,7 @@ class _SettingsPageState extends State<_SettingsPage> {
                 await h._call('bibSetting', {'line': 'bright ${v.round()}'});
                 if (mounted) setState(() => dragged = null);
               },
-            ),
+            )),
           ),
         ]),
         _Row(
@@ -1487,7 +1509,7 @@ class _SettingsPageState extends State<_SettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(leading: const _Back(), title: Text(tr('${h.st['name'] ?? ''} settings', 'Seaded ${h.st['name'] ?? ''}', 'Настройки ${h.st['name'] ?? ''}').trim())),
+        appBar: AppBar(leading: const _Back(), title: Text(tr('${h.st['name'] ?? ''} settings', '${h.st['name'] ?? ''} seaded', 'Настройки ${h.st['name'] ?? ''}').trim())),
         body: ListenableBuilder(
           listenable: Listenable.merge([h.changes, h.bib]),
           builder: (_, __) {
@@ -1633,6 +1655,14 @@ class _MenuPageState extends State<_MenuPage> {
       );
 }
 
+/// What was just removed with one tap, and a way back.
+void _undo(BuildContext context, String what, VoidCallback back) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(
+      persist: false,
+      content: Text(what),
+      action: SnackBarAction(label: tr('Undo', 'Võta tagasi', 'Вернуть'), onPressed: back)));
+
 /// What a camera reads in these codes: the special letters of their forms are escaped with a backslash.
 String _qrEscape(String s) => s.replaceAllMapped(RegExp(r'[\\;,:"]'), (m) => '\\${m[0]}');
 
@@ -1735,7 +1765,11 @@ class _GalleryPageState extends State<_GalleryPage> {
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
                   for (final it in items)
-                    GestureDetector(
+                    Semantics(
+                      label: tr('Photo', 'Foto', 'Фото'),
+                      button: true,
+                      selected: picked.contains((it['id'] as num).toInt()),
+                      child: GestureDetector(
                       onTap: () => setState(() {
                         final id = (it['id'] as num).toInt();
                         if (!picked.remove(id)) picked.add(id);
@@ -1764,7 +1798,7 @@ class _GalleryPageState extends State<_GalleryPage> {
                                   child: const Ico('check', size: 16, color: _onAccent))),
                         ],
                       ]),
-                    ),
+                    )),
                 ],
               ),
               if (items.isNotEmpty)
@@ -1894,7 +1928,10 @@ class _QrPage extends StatelessWidget {
                         ]),
                       ),
                     ),
-                    IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('trash', size: 20, color: P.sub), onPressed: () => _save([...codes]..removeAt(i))),
+                    IconButton(tooltip: tr('Remove', 'Eemalda', 'Убрать'), icon: Ico('trash', size: 20, color: P.sub), onPressed: () {
+                      _save([...codes]..removeAt(i));
+                      _undo(context, tr('“${c[0]}” removed', '„${c[0]}“ eemaldatud', '«${c[0]}» убран'), () => _save(codes));
+                    }),
                   ]),
                 const SizedBox(height: 10),
                 if (codes.length < _qrMax)
@@ -2066,7 +2103,7 @@ class _CityDialogState extends State<_CityDialog> {
               onSubmitted: (_) => _go(),
               decoration: InputDecoration(
                 hintText: tr('For example, Tartu', 'Näiteks Tartu', 'Например, Тарту'),
-                suffixIcon: IconButton(icon: Ico('search', color: P.sub), onPressed: _go),
+                suffixIcon: IconButton(tooltip: tr('Search', 'Otsi', 'Найти'), icon: Ico('search', color: P.sub), onPressed: _go),
               ),
             ),
             const SizedBox(height: 8),
@@ -2576,7 +2613,7 @@ class _NoteEditorState extends State<_NoteEditor> {
                     builder: (_, v, __) {
                       final n = _letters(v.text);
                       return Text('$n / $_noteLetters',
-                          style: TextStyle(fontSize: 13, color: n > _noteLetters - 200 ? _accent : P.sub, fontFeatures: const [FontFeature.tabularFigures()]));
+                          style: TextStyle(fontSize: 13, color: n > _noteLetters - 200 ? P.accentText : P.sub, fontFeatures: const [FontFeature.tabularFigures()]));
                     },
                   ),
                   const SizedBox(width: 12),
@@ -2599,7 +2636,7 @@ class _Pick extends StatelessWidget {
 
   Widget _tile(int i) {
     final on = i == value;
-    return Material(
+    return Semantics(button: true, selected: on, child: Material(
       color: on ? P.accentSoft : P.chip,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -2621,7 +2658,7 @@ class _Pick extends StatelessWidget {
           ]),
         ),
       ),
-    );
+    ));
   }
 
   @override
@@ -2760,8 +2797,11 @@ class _AlarmPageState extends State<_AlarmPage> {
   }
 
   Future<void> _delete() async {
-    await _store([for (final (i, b) in widget.alarms.value.indexed) if (i != widget.index) b]);
-    if (mounted) Navigator.pop(context);
+    final all = widget.alarms.value;
+    await _store([for (final (i, b) in all.indexed) if (i != widget.index) b]);
+    if (!mounted) return;
+    _undo(context, tr('Alarm removed', 'Äratus eemaldatud', 'Будильник удалён'), () => _store(all));
+    Navigator.pop(context);
   }
 
   Future<void> _time() async {
@@ -2828,9 +2868,12 @@ class _AlarmPageState extends State<_AlarmPage> {
           const SizedBox(height: 20),
           _Group(tr('Days', 'Päevad', 'Дни'), [
             _box([
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Row(children: [
                 for (var i = 0; i < 7; i++)
-                  Material(
+                  Expanded(child: _Roomy(
+                    selected: (days >> i) & 1 == 1,
+                    onTap: () => setState(() => a['days'] = days ^ (1 << i)),
+                    child: Material(
                     color: (days >> i) & 1 == 1 ? P.accentSoft : P.chip,
                     shape: const CircleBorder(),
                     child: InkWell(
@@ -2846,9 +2889,9 @@ class _AlarmPageState extends State<_AlarmPage> {
                                     color: (days >> i) & 1 == 1 ? P.accentText : P.sub))),
                       ),
                     ),
-                  ),
+                  ))),
               ]),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               _Pick(
                   labels: [for (final (l, _) in shortcuts) l],
                   value: shortcuts.indexWhere((x) => x.$2 == days),
@@ -2862,12 +2905,12 @@ class _AlarmPageState extends State<_AlarmPage> {
               Row(children: [
                 Ico('volume', size: 22, color: P.sub),
                 Expanded(
-                  child: Slider(
+                  child: Semantics(label: tr('Volume', 'Helitugevus', 'Громкость'), child: Slider(
                       value: (a['vol'] as int).toDouble(),
                       min: 1,
                       max: 5,
                       divisions: 4,
-                      onChanged: (v) => setState(() => a['vol'] = v.round())),
+                      onChanged: (v) => setState(() => a['vol'] = v.round()))),
                 ),
                 IconButton(
                   tooltip: tr('Listen on Bib', 'Kuula Bibil', 'Послушать на Бибе'),
@@ -2875,7 +2918,7 @@ class _AlarmPageState extends State<_AlarmPage> {
                   onPressed: widget.linked ? () => widget.call('alarmTest', {'tune': a['tune'], 'vol': a['vol']}) : null,
                 ),
               ]),
-              Row(children: [
+              MergeSemantics(child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(tr('Gently', 'Sujuvalt', 'Плавно'), style: TextStyle(fontSize: 16, color: P.text)),
@@ -2883,7 +2926,7 @@ class _AlarmPageState extends State<_AlarmPage> {
                   ]),
                 ),
                 Switch(value: a['ramp'] == true, onChanged: (v) => setState(() => a['ramp'] = v)),
-              ]),
+              ])),
             ]),
           ]),
           _Group(tr('How to switch off', 'Kuidas välja lülitada', 'Как выключить'), [
@@ -3436,6 +3479,12 @@ class _EyesState extends State<_Eyes> with SingleTickerProviderStateMixin {
     ticker = createTicker(_tick)..start();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) == ticker.isActive) ticker.isActive ? ticker.stop() : ticker.start(); // the phone asks for no motion: still eyes
+  }
+
   void _tick(Duration now) {
     final dt = min(0.05, (now - last).inMicroseconds / 1e6);
     last = now;
@@ -3577,7 +3626,7 @@ const _lightPal = Pal(false,
     line: Color(0xFFECE6DD),
     text: Color(0xFF161514),
     sub: Color(0xFF5E5A54),
-    faint: Color(0xFF8A857D),
+    faint: Color(0xFF6F6A62),
     chip: Color(0xFFEFEAE2),
     field: Color(0xFFF4F0EA),
     glow: Color(0x2EFF5A1F),
@@ -3598,8 +3647,8 @@ final appTheme = ValueNotifier<String>('system'); // system | light | dark, kept
 
 ThemeData _theme(Pal p) {
   final scheme = p.dark
-      ? ColorScheme.dark(primary: _accent, secondary: _accent, surface: p.card, onPrimary: _onAccent, onSurface: p.text)
-      : ColorScheme.light(primary: _accent, secondary: _accent, surface: p.card, onPrimary: _onAccent, onSurface: p.text);
+      ? ColorScheme.dark(primary: _accent, secondary: _accent, surface: p.card, onPrimary: _onAccent, onSurface: p.text, outline: p.faint)
+      : ColorScheme.light(primary: _accent, secondary: _accent, surface: p.card, onPrimary: _onAccent, onSurface: p.text, outline: p.faint);
   return ThemeData(
     brightness: p.dark ? Brightness.dark : Brightness.light,
     scaffoldBackgroundColor: p.bg,
@@ -4046,7 +4095,7 @@ class _Pill extends StatelessWidget {
   // The glow sits outside the Material: drawn as its ink it was clipped to the button's box, a square shadow.
   Widget build(BuildContext context) => Opacity(
         opacity: onTap == null ? 0.45 : 1,
-        child: DecoratedBox(
+        child: Semantics(button: true, enabled: onTap != null, child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(26),
             boxShadow: const [BoxShadow(color: Color(0x40FF5A1F), blurRadius: 24, offset: Offset(0, 8))],
@@ -4070,7 +4119,7 @@ class _Pill extends StatelessWidget {
             ),
           ),
         ),
-        ),
+        )),
       );
 }
 
@@ -4083,13 +4132,41 @@ class _GhostPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Opacity(
         opacity: onTap == null ? 0.45 : 1,
-        child: Material(
+        child: Semantics(button: true, enabled: onTap != null, child: Material(
           color: Colors.transparent,
           shape: StadiumBorder(side: BorderSide(color: P.dark ? const Color(0x33FFFFFF) : const Color(0xFFD9D1C5), width: 1.4)),
           child: InkWell(
             customBorder: const StadiumBorder(),
             onTap: onTap,
             child: SizedBox(height: 52, child: Center(child: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: P.text)))),
+          ),
+        )),
+      );
+}
+
+/// Room for a finger round a small button: it looks as it did, but answers to 48 px of height and width.
+class _Roomy extends StatelessWidget {
+  const _Roomy({required this.child, required this.onTap, this.label, this.selected});
+  final Widget child; // with its own ripple and the same action
+  final VoidCallback? onTap;
+  final String? label;
+  final bool? selected;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: Semantics(
+          button: true,
+          enabled: onTap != null,
+          label: label,
+          selected: selected,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(widthFactor: 1, heightFactor: 1, child: child),
+            ),
           ),
         ),
       );
@@ -4102,7 +4179,7 @@ class _SmallPill extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => _Roomy(onTap: onTap, child: Material(
         color: P.accentSoft,
         shape: const StadiumBorder(),
         child: InkWell(
@@ -4115,7 +4192,7 @@ class _SmallPill extends StatelessWidget {
             child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: P.accentText)),
           ),
         ),
-      );
+      ));
 }
 
 /// A round icon button at the top of the home screen; a dot when something waits there.
@@ -4150,12 +4227,13 @@ class _Back extends StatelessWidget {
 
 /// A rounded chip with a few words, maybe tappable.
 class _Chip extends StatelessWidget {
-  const _Chip({required this.children, this.onTap});
+  const _Chip({required this.children, this.onTap, this.label});
   final List<Widget> children;
   final VoidCallback? onTap;
+  final String? label; // said before its words by a screen reader
 
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => _Roomy(onTap: onTap, label: label, child: Material(
         color: P.chip,
         shape: const StadiumBorder(),
         child: InkWell(
@@ -4166,7 +4244,7 @@ class _Chip extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: children),
           ),
         ),
-      );
+      ));
 }
 
 /// Bib's face, small: a black disc and two eyes.
@@ -4241,9 +4319,9 @@ class _Group extends StatelessWidget {
           Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(color: P.card, borderRadius: BorderRadius.circular(22), border: Border.all(color: P.line)),
-            child: Column(children: [
+            child: Material(type: MaterialType.transparency, child: Column(children: [ // a row's ripple shows on the card
               for (final (i, c) in children.indexed) ...[if (i > 0) Divider(height: 1, thickness: 1, color: P.line), c],
-            ]),
+            ])),
           ),
         ]),
       );
@@ -4260,7 +4338,7 @@ class _Row extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => InkWell(
+  Widget build(BuildContext context) => MergeSemantics(child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 64),
@@ -4290,7 +4368,7 @@ class _Row extends StatelessWidget {
             ]),
           ),
         ),
-      );
+      ));
 }
 
 /// One of a few, side by side.
@@ -4308,7 +4386,7 @@ class _Seg extends StatelessWidget {
         child: Row(children: [
           for (final (i, (v, label)) in options.indexed)
             Expanded(
-              child: Material(
+              child: Semantics(button: true, selected: v == value, child: Material(
                 color: v == value ? P.segOn : Colors.transparent,
                 elevation: v == value && !P.dark ? 1 : 0,
                 borderRadius: BorderRadius.circular(10),
@@ -4316,7 +4394,7 @@ class _Seg extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   onTap: () => onPick(v),
                   child: SizedBox(
-                    height: 40,
+                    height: 44,
                     child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       if (icons != null) ...[Ico(icons![i], size: 17, color: v == value ? P.text : P.sub), const SizedBox(width: 6)],
                       Flexible(
@@ -4330,7 +4408,7 @@ class _Seg extends StatelessWidget {
                     ]),
                   ),
                 ),
-              ),
+              )),
             ),
         ]),
       );
@@ -4538,7 +4616,7 @@ class _AppSettingsPage extends StatelessWidget {
             icon: 'phone',
             tint: const Color(0xFF3FBF7F),
             title: tr('Phone calls', 'Telefonikõned', 'Звонки'),
-            sub: st['calls'] == true ? tr('Answer and decline on Bib', 'Vasta ja keeldu Bibil', 'Ответить или отклонить на Бибе') : tr('Off', 'Väljas', 'Выключены'),
+            sub: st['calls'] == true ? tr('Silence or decline on Bib', 'Vaigista või keeldu Bibil', 'Без звука или отклонить на Бибе') : tr('Off', 'Väljas', 'Выключены'),
             good: st['calls'] == true,
             onTap: h._openCalls),
         _Row(

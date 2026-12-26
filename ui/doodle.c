@@ -359,13 +359,15 @@ const char *doodle_food_name(int food)
     return food >= 0 && food < FOOD_COUNT ? n[food] : "?";
 }
 
-void doodle_food(int food, uint32_t *px, int w, int h)
+void doodle_food(int food, uint32_t *px, int w, int h) { doodle_food_rows(food, px, w, 0, h); }
+
+void doodle_food_rows(int food, uint32_t *px, int w, int y0, int y1)
 {
-    memset(px, 0, (size_t)w * h * 4);
+    memset(px + y0 * w, 0, (size_t)w * (y1 - y0) * 4);
     float c = w / 2.0f, r = c - 2;
 #define PAINT(col, d) over(p, col, clamp01(0.5f - (d) * r))
 #define PAINT_IN(col, d, m) over(p, col, clamp01(0.5f - (d) * r) * (m)) /* only inside m (a coverage) */
-    for (int y = 0; y < h; y++)
+    for (int y = y0; y < y1; y++)
         for (int x = 0; x < w; x++) {
             uint32_t *p = &px[y * w + x];
             float u = (x + 0.5f - c) / r, v = (y + 0.5f - c) / r;

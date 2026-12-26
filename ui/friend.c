@@ -893,7 +893,7 @@ static void build(int view)
         lv_obj_set_style_pad_hor(chip, 12, 0);
         lv_obj_center(th_text(chip, th->tiny ? th->tiny : th->small, th->dim, tr(TX_FORGET_CHIP)));
         lv_obj_align(chip, LV_ALIGN_TOP_MID, 0, CHIP_Y);
-        lv_obj_add_flag(chip, LV_OBJ_FLAG_CLICKABLE);
+        th_press(chip);
         lv_obj_set_ext_click_area(chip, 6);
         lv_obj_add_event_cb(chip, forget_tap, LV_EVENT_CLICKED, NULL);
         fr.word = th_text(scr, th->body, th->text, "");

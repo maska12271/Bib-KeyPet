@@ -82,7 +82,7 @@ select{width:auto}
       <div class="small" id="pools"></div>
     </div>
     <div class="small">Поверх этого — реакции на секунды: погладили, тычки (angry → furious → rage → swearing), тряска, подули, громкий звук,
-      уронили, вверх ногами, знакомство (love / shy / suspicious / angry / belligerent), звонок (yes / no / puzzled), игры, кормёжка.</div>
+      уронили, вверх ногами, знакомство (love / shy / suspicious / angry / belligerent), звонок (no / puzzled), игры, кормёжка.</div>
   </section>
   <section style="margin-top:16px">
     <h2>Последние сутки <button id="loadh" style="margin-left:10px">загрузить</button> <span class="small" id="hinfo"></span></h2>
@@ -165,7 +165,7 @@ const KNOB = {
   after_missed: ['послевкусие, с', 'вернулись → happy'], after_fed_up: ['послевкусие, с', 'тычки → annoyed'], after_gag: ['послевкусие, с', 'растрясли → nauseous'],
   after_overslept: ['послевкусие, с', 'проспал → groggy'],
   play_mood: ['игра', 'не в духе: валентность ниже — отворачивается'],
-  daydream_s: ['мелочи', 'мечтает, если ничего не было, с'], wish_chance: ['мелочи', 'мечта о еде или игре: шанс, если голоден или скучает'], hic_per_h: ['мелочи', 'икота: шанс за час'],
+  dream_per_h: ['мелочи', 'мечты: шанс за час на экране, в спокойном настроении'], wish_chance: ['мелочи', 'мечта о еде или игре: шанс, если голоден или скучает'], hic_per_h: ['мелочи', 'икота: шанс за час'],
   loud_db: ['звук', 'хлопок громче, дБ'], loud_jump: ['звук', 'и выше комнаты на, дБ'], shock_db: ['звук', 'shocked громче, дБ'],
   flood_n: ['уведомления', 'пачка: штук'], flood_s: ['уведомления', 'за, с'],
   furious: ['тычки', 'furious при раздражении ≥'], rage: ['тычки', 'rage ≥'], swear: ['тычки', 'swearing ≥'],

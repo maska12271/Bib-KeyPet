@@ -8,6 +8,7 @@ void doodle_rain_cloud(uint32_t *px, int w, int h); /* dark rain cloud, about 17
 enum { FOOD_COOKIE, FOOD_APPLE, FOOD_CHEESE, FOOD_CARROT, FOOD_DONUT, FOOD_STRAWBERRY, FOOD_BANANA, FOOD_PIZZA, FOOD_CANDY,
        FOOD_WATERMELON, FOOD_COUNT };
 void doodle_food(int food, uint32_t *px, int w, int h);
+void doodle_food_rows(int food, uint32_t *px, int w, int y0, int y1); /* only rows y0..y1-1: to draw it a little at a time */
 const char *doodle_food_name(int food); /* "cookie", "apple"...: for the simulator's status */
 
 /* toys for playing with him, each filling a square: the picker's three (a beach ball, a laser dot, bubbles), then the
